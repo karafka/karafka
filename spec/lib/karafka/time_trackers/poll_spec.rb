@@ -6,7 +6,7 @@ RSpec.describe_current do
   let(:times) { [1, 1.002] }
 
   before do
-    allow(Process).to receive(:clock_gettime).and_return(*times.map { |time| time * 1_000 })
+    allow(tracker).to receive(:monotonic_now).and_return(*times.map { |time| time * 1_000 })
   end
 
   context "when we still have time after 2 ms and it is first attempt" do
