@@ -84,4 +84,96 @@ RSpec.describe_current do
       end
     end
   end
+
+  describe "#register" do
+    context "when many listener threads register at once" do
+      let(:topics) { Array.new(50) { build(:routing_topic) } }
+      let(:clients) do
+        topics.map do |topic|
+          instance_double(
+            Karafka::Connection::ConsumerGroups::Client,
+            subscription_group: topic.subscription_group,
+            assignment: {}
+          )
+        end
+      end
+
+      # Without a GVL (JRuby) concurrent in-place Hash writes can lose entries
+      it "keeps every subscription group registered" do
+        2_000.times do
+          instance = Class.new(described_class).instance
+          go = false
+
+          threads = clients.each_slice(25).map do |slice|
+            Thread.new do
+              Thread.pass until go
+              slice.each { |client| instance.register(client) }
+            end
+          end
+
+          go = true
+          threads.each(&:join)
+
+          topics.each { |topic| instance.clear(topic.subscription_group) }
+
+          expect(topics.map { |topic| instance.find(topic, 0) }).to all(be(false))
+        end
+      end
+    end
+
+    context "when a subscription group registers again while its lock is held" do
+      let(:statuses) { [] }
+
+      before do
+        allow(client).to receive(:assignment)
+          .and_return(topic.name => [Rdkafka::Consumer::Partition.new(0, 0)])
+
+        allow(client).to receive(:committed) do
+          fetcher.register(client)
+          thread = Thread.new { fetcher.clear(topic.subscription_group) }
+          100.times { thread.stop? ? break : sleep(0.01) }
+          statuses << [thread, thread.status]
+
+          { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, "test")] }
+        end
+      end
+
+      it "keeps using the lock that is held" do
+        expect(fetcher.find(topic, 0)).to eq("test")
+        statuses.each { |thread, _| thread.join }
+        expect(statuses.map(&:last)).to eq(["sleep"])
+      end
+    end
+  end
+
+  describe "#find with cache" do
+    context "when another thread refreshes the cache" do
+      let(:statuses) { [] }
+      let(:committed_calls) { [] }
+
+      before do
+        allow(client).to receive(:assignment)
+          .and_return(topic.name => [Rdkafka::Consumer::Partition.new(0, 0)])
+
+        allow(client).to receive(:committed) do
+          committed_calls << true
+
+          if committed_calls.size == 2
+            thread = Thread.new { fetcher.find(topic, 0) }
+            100.times { thread.stop? ? break : sleep(0.01) }
+            statuses << [thread, thread.status]
+          end
+
+          { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, "test")] }
+        end
+      end
+
+      it "reads the cache under the subscription group lock" do
+        expect(fetcher.find(topic, 0)).to eq("test")
+        expect(fetcher.find(topic, 0, cache: false)).to eq("test")
+        statuses.each { |thread, _| thread.join }
+        expect(statuses.map(&:last)).to eq(["sleep"])
+      end
+    end
+  end
 end
