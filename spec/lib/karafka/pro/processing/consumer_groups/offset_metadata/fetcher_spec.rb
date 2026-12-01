@@ -83,6 +83,53 @@ RSpec.describe_current do
         expect(fetcher.find(topic, 0)).to be(false)
       end
     end
+
+    context "when another thread refreshes the cache" do
+      let(:results) { [] }
+      let(:committed_calls) { [] }
+
+      before do
+        allow(client).to receive(:assignment)
+          .and_return(topic.name => [Rdkafka::Consumer::Partition.new(0, 0)])
+
+        allow(client).to receive(:committed) do
+          committed_calls << true
+
+          if committed_calls.size == 2
+            thread = Thread.new { fetcher.find(topic, 0) }
+            100.times { thread.stop? ? break : sleep(0.01) }
+            results << [thread, thread.status]
+          end
+
+          { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, "test")] }
+        end
+      end
+
+      it "reads the cache without waiting for the refresh" do
+        expect(fetcher.find(topic, 0)).to eq("test")
+        expect(fetcher.find(topic, 0, cache: false)).to eq("test")
+        expect(results.map(&:last)).to eq([false])
+        expect(results.map { |thread, _| thread.value }).to eq(["test"])
+      end
+    end
+
+    context "when the cache was refreshed and then cleared" do
+      before do
+        allow(client).to receive_messages(
+          assignment: { topic.name => [Rdkafka::Consumer::Partition.new(0, 0)] },
+          committed: { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, "test")] }
+        )
+      end
+
+      it "queries Kafka again" do
+        fetcher.find(topic, 0)
+        fetcher.find(topic, 0)
+        fetcher.clear(topic.subscription_group)
+        fetcher.find(topic, 0)
+
+        expect(client).to have_received(:committed).twice
+      end
+    end
   end
 
   describe "#register" do
@@ -98,7 +145,6 @@ RSpec.describe_current do
         end
       end
 
-      # Without a GVL (JRuby) concurrent in-place Hash writes can lose entries
       it "keeps every subscription group registered" do
         2_000.times do
           instance = Class.new(described_class).instance
@@ -165,7 +211,6 @@ RSpec.describe_current do
       end
     end
 
-    # Runs the block for each topic in its own thread, all released together
     def in_parallel(topics)
       go = false
 
@@ -207,55 +252,6 @@ RSpec.describe_current do
         metadata[0] = "new"
 
         expect(topics.map { |topic| instance.find(topic, 0) }).to all(eq("old"))
-      end
-    end
-  end
-
-  describe "#find with cache" do
-    context "when another thread refreshes the cache" do
-      let(:results) { [] }
-      let(:committed_calls) { [] }
-
-      before do
-        allow(client).to receive(:assignment)
-          .and_return(topic.name => [Rdkafka::Consumer::Partition.new(0, 0)])
-
-        allow(client).to receive(:committed) do
-          committed_calls << true
-
-          if committed_calls.size == 2
-            thread = Thread.new { fetcher.find(topic, 0) }
-            100.times { thread.stop? ? break : sleep(0.01) }
-            results << [thread, thread.status]
-          end
-
-          { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, "test")] }
-        end
-      end
-
-      it "reads the cache without waiting for the refresh" do
-        expect(fetcher.find(topic, 0)).to eq("test")
-        expect(fetcher.find(topic, 0, cache: false)).to eq("test")
-        expect(results.map(&:last)).to eq([false])
-        expect(results.map { |thread, _| thread.value }).to eq(["test"])
-      end
-    end
-
-    context "when the cache was refreshed and then cleared" do
-      before do
-        allow(client).to receive_messages(
-          assignment: { topic.name => [Rdkafka::Consumer::Partition.new(0, 0)] },
-          committed: { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, "test")] }
-        )
-      end
-
-      it "queries Kafka again" do
-        fetcher.find(topic, 0)
-        fetcher.find(topic, 0)
-        fetcher.clear(topic.subscription_group)
-        fetcher.find(topic, 0)
-
-        expect(client).to have_received(:committed).twice
       end
     end
   end
