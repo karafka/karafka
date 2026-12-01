@@ -158,6 +158,39 @@ RSpec.describe_current do
         it { expect(coordinator.collapsed?).to be(true) }
       end
     end
+
+    context "when many virtual partitions fail at the same time" do
+      let(:threads_count) { 8 }
+      let(:failures_per_thread) { 1_000 }
+      let(:errors) { [ArgumentError, KeyError, IOError] }
+
+      before do
+        gate = Queue.new
+
+        threads = Array.new(threads_count) do |index|
+          vp_consumer = instance_double(Karafka::BaseConsumer)
+
+          Thread.new do
+            gate.pop
+
+            failures_per_thread.times do |count|
+              coordinator.failure!(vp_consumer, errors[(index + count) % errors.size].new)
+            end
+          end
+        end
+
+        threads_count.times { gate << true }
+        threads.each(&:join)
+      end
+
+      it "expect to count every error" do
+        expect(coordinator.errors_tracker.size).to eq(threads_count * failures_per_thread)
+      end
+
+      it "expect not to exceed the errors storage limit" do
+        expect(coordinator.errors_tracker.all.size).to eq(100)
+      end
+    end
   end
 
   describe "#active_within?" do
