@@ -46,7 +46,7 @@ module Karafka
         def call(action = "report")
           case action
           when "report"
-            EstimateReport.new(report_path).call
+            Report.new(report_path).call
           when "help"
             Help.new.call
           else

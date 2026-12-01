@@ -30,7 +30,7 @@
 RSpec.describe_current do
   subject(:command) { described_class.new }
 
-  let(:report_cmd) { Karafka::Pro::Cli::VirtualPartitions::EstimateReport }
+  let(:report_cmd) { Karafka::Pro::Cli::VirtualPartitions::Report }
   let(:report_instance) { instance_double(report_cmd, call: nil) }
 
   before { allow(report_cmd).to receive(:new).and_return(report_instance) }

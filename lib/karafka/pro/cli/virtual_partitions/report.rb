@@ -33,7 +33,7 @@ module Karafka
     module Cli
       class VirtualPartitions < Karafka::Cli::Base
         # Reads and validates a Virtual Partitions Estimator JSON report and prints it as plain text
-        class EstimateReport
+        class Report
           # @param path [String, nil] report file path. When nil,
           #   `consumer_groups.virtual_partitions.estimator.report_file` is used.
           def initialize(path = nil)
