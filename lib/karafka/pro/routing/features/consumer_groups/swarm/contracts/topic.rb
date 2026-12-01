@@ -49,8 +49,9 @@ module Karafka
 
                   required(:nodes) do |val|
                     next true if val.is_a?(Range)
-                    next true if val.is_a?(Array) && val.all?(Integer)
+                    next true if val.is_a?(Array) && !val.empty? && val.all?(Integer)
                     next false unless val.is_a?(Hash)
+                    next false if val.empty?
                     next false unless val.keys.all?(Integer)
 
                     values = val.values
@@ -63,7 +64,7 @@ module Karafka
                   end
                 end
 
-                # Make sure that if range is defined it fits number of nodes (except infinity)
+                # Make sure that nodes include at least one existing node
                 # As it may be a common error to accidentally define a node that will never be
                 # reached
                 virtual do |data, errors|
@@ -73,9 +74,6 @@ module Karafka
                   # Hash can be used when we use direct assignments. In such cases nodes ids are
                   # keys in the hash and values are partitions
                   nodes = nodes.keys if nodes.is_a?(Hash)
-
-                  # Defaults
-                  next if nodes.first.zero? && nodes.include?(Float::INFINITY)
 
                   # If our expectation towards which node should run things matches at least one
                   # node, then it's ok

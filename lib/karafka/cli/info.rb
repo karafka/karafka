@@ -57,7 +57,7 @@ module Karafka
       # Kafka config keys whose values must be redacted in log output.
       # Matches librdkafka keys that carry passwords, tokens, or key material.
       # Public, so other outputs (like Pro `karafka query`) redact the same keys.
-      SENSITIVE_KAFKA_CONFIG_PATTERN = /password|secret|token|sasl\.oauthbearer\.client/i
+      SENSITIVE_KAFKA_CONFIG_PATTERN = /password|passphrase|secret|token|sasl\.oauthbearer\.client|private\.key\.pem|ssl\.key\.pem|ssl_key/i
 
       private_constant :CORE_TOPIC_ATTRIBUTES, :CORE_CONSUMER_GROUP_ATTRIBUTES
 
