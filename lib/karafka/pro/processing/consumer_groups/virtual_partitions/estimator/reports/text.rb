@@ -228,9 +228,18 @@ module Karafka
                 # @return [Array<String>] suggestions naming the partitioner (or the reducer) as the
                 #   cause of the collapsed batches instead of key skew
                 def partly_collapsed(stats)
-                  templates = custom_reducer? ? PARTLY_COLLAPSED_REDUCER_SUGGESTIONS : PARTLY_COLLAPSED_SUGGESTIONS
+                  templates = if custom_reducer?
+                    PARTLY_COLLAPSED_REDUCER_SUGGESTIONS
+                  else
+                    PARTLY_COLLAPSED_SUGGESTIONS
+                  end
+
                   counts = { collapsed: stats["collapsed_batches"], batches: stats["batches"] }
-                  lines = templates.map { |template| format(template, counts) }
+                  # Only some lines have placeholders and formatting the others warns about unused
+                  # arguments
+                  lines = templates.map do |template|
+                    template.include?("%<") ? format(template, counts) : template
+                  end
 
                   return lines unless stats["verdict"] == "recommended"
 
