@@ -118,4 +118,5 @@ assert_equal "#{errors}\n", report
 help, status = run_cli("vps", "help")
 
 assert_equal 0, status
-assert help.include?("report [path]")
+assert help.match?(/^ +report \[path\] +#/)
+assert !help.include?("estimate-report")

@@ -94,7 +94,7 @@ RSpec.describe_current do
     context 'when action is "help"' do
       it "prints the available actions" do
         expect { command.call("help") }
-          .to output(/report \[path\].*\n.*help/).to_stdout
+          .to output(/^ +report \[path\] +#.*\n +help +#/).to_stdout
       end
     end
 

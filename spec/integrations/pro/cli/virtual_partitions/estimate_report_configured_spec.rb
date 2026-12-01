@@ -54,8 +54,9 @@ draw_routes do
   end
 end
 
-DT.uuids(20).each do |key|
-  produce(DT.topic, key, partition: 0, key: key)
+# One key scores low, so only the configured thresholds make it recommended
+20.times do
+  produce(DT.topic, "payload", partition: 0, key: "one-key")
 end
 
 result = Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
