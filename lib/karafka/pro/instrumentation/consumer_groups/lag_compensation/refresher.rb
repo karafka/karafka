@@ -143,7 +143,8 @@ module Karafka
 
             # @param subscription_group_id [String]
             # @return [Hash] mutable state of a given subscription group. The mutex guards only
-            #   the cross-thread auto-building; access to the pause tracking needs `#with_state`.
+            #   the cross-thread auto-building; access to the pause tracking needs `@mutex`
+            #   (`#with_state` or a direct `@mutex.synchronize`).
             def state_for(subscription_group_id)
               @mutex.synchronize do
                 @states[subscription_group_id]
