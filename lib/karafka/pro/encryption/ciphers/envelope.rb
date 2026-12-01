@@ -107,9 +107,11 @@ module Karafka
           # @param version [String] encryption version
           # @param content [String] binary envelope
           # @return [String] decrypted content
-          # @note All failure paths stay within the `OpenSSL::PKey` error family: the explicit
-          #   guards raise `RSAError`, while an OAEP unwrap failure (e.g. non-matching private
-          #   key) surfaces from the EVP API as its parent `PKeyError`
+          # @note On MRI all failure paths stay within the `OpenSSL::PKey` error family: the
+          #   explicit guards raise `RSAError`, while an OAEP unwrap failure (e.g. non-matching
+          #   private key) surfaces from the EVP API as its parent `PKeyError`. On JRuby,
+          #   JRuby-OpenSSL has no `PKey#decrypt`, so an envelope that passes the guards raises
+          #   `NoMethodError`
           def decrypt(version, content)
             content = content.b
 
