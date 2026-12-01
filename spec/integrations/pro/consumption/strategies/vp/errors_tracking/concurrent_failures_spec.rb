@@ -28,7 +28,6 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-
 # When many virtual partitions fail at the same time, the collapsed run should see every one of
 # their errors in the errors tracker
 
