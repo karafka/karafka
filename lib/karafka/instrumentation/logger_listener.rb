@@ -304,13 +304,13 @@ module Karafka
         topic = consumer.topic.name
         message = event[:message]
         offset = message.offset
-        dlq_topic = consumer.topic.dead_letter_queue.topic
+        dead_letter_queue_topic = consumer.topic.dead_letter_queue.topic
         partition = message.partition
 
         info <<~MSG.tr("\n", " ").strip!
           [#{consumer.id}] Dispatched message #{offset}
           from #{topic}-#{partition}
-          to DLQ topic: #{dlq_topic}
+          to DLQ topic: #{dead_letter_queue_topic}
         MSG
       end
 
@@ -492,6 +492,11 @@ module Karafka
           error backtrace
         when "connection.client.unsubscribe.error"
           error "Client unsubscribe error occurred: #{details}"
+          error backtrace
+        when "connection.client.commit_offsets.error"
+          error "Offsets commit error occurred: #{details}"
+        when "callbacks.offset_commit.error"
+          error "callbacks.offset_commit processing failed due to an error: #{details}"
           error backtrace
         when "parallel_segments.reducer.error"
           error "Parallel segments reducer error occurred: #{details}"

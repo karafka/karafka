@@ -84,6 +84,10 @@ module Karafka
             @subscription_group,
             id
           )
+          @offset_commit_callback = Instrumentation::Callbacks::ConsumerGroups::OffsetCommit.new(
+            @subscription_group,
+            id
+          )
           @mode = Mode.new
 
           @interval_runner = Helpers::IntervalRunner.new do
@@ -344,7 +348,7 @@ module Karafka
 
             unsubscribe
 
-            until assignment.empty?
+            until assignment.empty? && left_group?
               used += monotonic_now - stopped_at
               stopped_at = monotonic_now
 
@@ -747,6 +751,8 @@ module Karafka
 
           # Any fatal error should always cause early report
           early_report = true if e.fatal?
+          # Partition errors may skip their message on retry, so we report them
+          early_report = true if e.details.key?(:offset)
 
           if early_report || !retryable
             Karafka.monitor.instrument(
@@ -784,6 +790,7 @@ module Karafka
 
           config = Rdkafka::Config.new(@subscription_group.kafka)
           config.consumer_rebalance_listener = @rebalance_callback
+          config.consumer_offset_commit_listener = @offset_commit_callback
           # We want to manage the events queue independently from the messages queue. Thanks to that
           # we can ensure, that we get statistics and errors often enough even when not polling
           # new messages. This allows us to report statistics while data is still being processed
@@ -870,6 +877,19 @@ module Karafka
           # done, we could not intercept the invocations to kafka via client methods.
           @kafka.start
           @kafka
+        end
+
+        # @return [Boolean] true when this member is no longer in the group. The assignment is
+        #   empty while the revoke-time offset commit is still in flight, and the classic protocol
+        #   sends the `LeaveGroup` only after that commit. A close in between drops the leave and
+        #   the other members wait for `session.timeout.ms`. librdkafka clears the member id when
+        #   it sends the `LeaveGroup`, so we wait for that.
+        # @note The KIP-848 consumer protocol keeps its client-generated member id after the
+        #   leave, and librdkafka leaves on close there, so we do not wait for it.
+        def left_group?
+          return true if @subscription_group.kafka[:"group.protocol"].to_s.casecmp?("consumer")
+
+          kafka.member_id.to_s.empty?
         end
 
         # Decides whether or not we should unsubscribe prior to closing.

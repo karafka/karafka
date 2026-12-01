@@ -32,6 +32,66 @@ RSpec.describe_current do
     end
   end
 
+  describe "#stop" do
+    let(:kafka) { instance_double(Rdkafka::Consumer) }
+    let(:full) { instance_double(Rdkafka::Consumer::TopicPartitionList, empty?: false) }
+    let(:none) { instance_double(Rdkafka::Consumer::TopicPartitionList, empty?: true) }
+
+    before do
+      allow(client).to receive(:build_consumer).and_return(kafka)
+      allow(kafka).to receive_messages(
+        start: nil, name: "test-consumer", unsubscribe: nil, close: nil
+      )
+      allow(kafka).to receive(:assignment).and_return(full, none)
+      allow(client).to receive(:ping)
+      allow(client).to receive(:sleep)
+    end
+
+    context "when the member id is cleared only after the assignment is empty" do
+      before { allow(kafka).to receive(:member_id).and_return("member-1", "member-1", "") }
+
+      it "expect to keep pinging until the member id is cleared and only then close" do
+        client.stop
+
+        expect(client).to have_received(:ping).twice
+        expect(kafka).to have_received(:close).once
+      end
+    end
+
+    context "when the KIP-848 consumer protocol is used" do
+      let(:subscription_group) do
+        build(:routing_subscription_group).tap do |sub_group|
+          allow(sub_group)
+            .to receive(:kafka)
+            .and_return(sub_group.kafka.merge("group.protocol": "consumer"))
+        end
+      end
+
+      before { allow(kafka).to receive(:member_id).and_return("client-generated-id") }
+
+      it "expect not to wait for the member id that this protocol keeps after the leave" do
+        client.stop
+
+        expect(kafka).not_to have_received(:member_id)
+        expect(client).not_to have_received(:ping)
+        expect(kafka).to have_received(:close).once
+      end
+    end
+
+    context "when the member id is never cleared" do
+      before do
+        allow(kafka).to receive(:member_id).and_return("member-1")
+        allow(client).to receive(:shutdown_timeout).and_return(0)
+      end
+
+      it "expect to still close within the unsubscribe time cap" do
+        client.stop
+
+        expect(kafka).to have_received(:close).once
+      end
+    end
+  end
+
   describe "#assignment" do
     let(:kafka) { instance_double(Rdkafka::Consumer) }
 
@@ -253,6 +313,63 @@ RSpec.describe_current do
         end
       end
     end
+
+    context "when a retryable error is raised once" do
+      before do
+        # Long enough for a retry
+        allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
+        allow(kafka).to receive(:poll).and_invoke(->(_) { raise error }, ->(_) {})
+
+        client.batch_poll
+      end
+
+      context "when a message cannot be built and the retry skips it" do
+        let(:error) do
+          # -199 is bad_msg
+          Rdkafka::RdkafkaError.new(-199, details: { topic: topic_name, partition: 0, offset: 2 })
+        end
+
+        it "expect to report it as an error with its details" do
+          expect(Karafka.monitor).to have_received(:instrument).with(
+            "error.occurred",
+            caller: client,
+            error: error,
+            type: "connection.client.poll.error"
+          ).once
+        end
+
+        it "expect to retry the poll" do
+          expect(kafka).to have_received(:poll).at_least(:twice)
+        end
+      end
+
+      context "when a partition error (msg_size_too_large) has no message position" do
+        let(:error) do
+          # 10 is msg_size_too_large
+          Rdkafka::RdkafkaError.new(
+            10,
+            details: { topic: topic_name, partition: 0, offset: Rdkafka::Bindings::RD_KAFKA_OFFSET_INVALID }
+          )
+        end
+
+        it "expect to report it as an error with its details" do
+          expect(Karafka.monitor).to have_received(:instrument).with(
+            "error.occurred",
+            caller: client,
+            error: error,
+            type: "connection.client.poll.error"
+          ).once
+        end
+      end
+
+      context "when the error has no offset in its details" do
+        let(:error) { Rdkafka::RdkafkaError.new(-199) }
+
+        it "expect not to report it" do
+          expect(Karafka.monitor).not_to have_received(:instrument).with("error.occurred", any_args)
+        end
+      end
+    end
   end
 
   describe "#reset" do
@@ -314,7 +431,7 @@ RSpec.describe_current do
 
     before do
       allow(client).to receive(:build_consumer).and_return(kafka)
-      allow(kafka).to receive_messages(start: nil, unsubscribe: nil, close: nil)
+      allow(kafka).to receive_messages(start: nil, unsubscribe: nil, close: nil, member_id: "")
       allow(kafka).to receive(:assignment).and_return(assigned, unassigned, assigned, unassigned)
     end
 
