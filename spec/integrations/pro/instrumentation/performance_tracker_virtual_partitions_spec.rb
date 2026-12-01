@@ -31,17 +31,22 @@
 # Virtual Partitions consume jobs of one partition run on many workers at once and all of them
 # record processing times of the same partition, while the listener reads them when scheduling.
 # No error may be raised and the samples must stay readable.
+# Offsets are collected under a lock: the workers append to one shared Array, which is not safe
+# without it on JRuby.
 
 setup_karafka do |config|
   config.concurrency = 10
   config.max_messages = 1_000
 end
 
+MUTEX = Mutex.new
+
 class Consumer < Karafka::BaseConsumer
   def consume
     DT[:sg_id] = topic.subscription_group.id
 
-    messages.each { |message| DT[:offsets] << message.offset }
+    offsets = messages.map(&:offset)
+    MUTEX.synchronize { DT[:offsets].concat(offsets) }
   end
 end
 
@@ -58,7 +63,7 @@ end
 20.times { produce_many(DT.topic, DT.uuids(1_000)) }
 
 start_karafka_and_wait_until do
-  next false unless DT[:offsets].size >= 20_000
+  next false unless MUTEX.synchronize { DT[:offsets].size } >= 20_000
 
   DT[:p95] = Karafka::Pro::Instrumentation::PerformanceTracker
     .instance
