@@ -74,6 +74,26 @@ RSpec.describe_current do
     end
   end
 
+  context "when nodes array is empty" do
+    let(:nodes) { [] }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("non-empty")
+    end
+  end
+
+  context "when nodes hash is empty" do
+    let(:nodes) { {} }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("non-empty")
+    end
+  end
+
   context "when nodes hash contains non-integer nodes" do
     let(:nodes) { { "test" => [1] } }
 
@@ -137,6 +157,34 @@ RSpec.describe_current do
 
     it "passes validation" do
       expect(validation).to be_success
+    end
+  end
+
+  context "with a beginless range" do
+    let(:nodes) { ..1 }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "with a beginless range not matching any existing node" do
+    let(:nodes) { ..-1 }
+
+    it "fails validation due to non-existent nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "with an endless range" do
+    let(:nodes) { 1.. }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "with an empty range" do
+    let(:nodes) { 3..1 }
+
+    it "fails validation due to non-existent nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
     end
   end
 end

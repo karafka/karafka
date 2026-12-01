@@ -220,9 +220,9 @@ module Karafka
         )
       end
 
-      # Removes given group (if exists)
+      # Removes given consumer group
       #
-      # @param group_id [String] group name
+      # @param group_id [String] consumer group name
       # @see ConsumerGroups.delete
       def delete_consumer_group(group_id)
         new.delete_consumer_group(group_id)
@@ -247,7 +247,7 @@ module Karafka
         new.list_consumer_groups
       end
 
-      # Describes consumer groups: their state, assignor, coordinator and members
+      # Describes consumer groups: their state, type, assignor, coordinator and members
       #
       # @param group_ids [Array<String>] consumer groups to describe
       # @return [Array<Hash>] consumer group details in the order of `group_ids`
@@ -279,6 +279,16 @@ module Karafka
           groups_with_topics,
           active_topics_only: active_topics_only
         )
+      end
+
+      # Reads all committed offsets of given consumer groups
+      #
+      # @param group_ids [Array<String>] consumer groups to read
+      # @return [Hash{String => Hash{String => Hash{Integer => Integer}}}] committed offsets per
+      #   consumer group, topic name and partition
+      # @see ConsumerGroups.read_committed_offsets
+      def read_committed_offsets(group_ids)
+        new.read_committed_offsets(group_ids)
       end
 
       # Plans a replication factor increase for a topic that can be used with Kafka's
@@ -506,6 +516,12 @@ module Karafka
         groups_with_topics,
         active_topics_only: active_topics_only
       )
+    end
+
+    # @param group_ids [Array<String>] consumer groups to read
+    # @see ConsumerGroups#read_committed_offsets
+    def read_committed_offsets(group_ids)
+      consumer_groups_admin.read_committed_offsets(*group_ids)
     end
 
     # @param topic [String] topic name to plan replication for
