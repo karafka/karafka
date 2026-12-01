@@ -50,8 +50,8 @@ module Karafka
                     required(:report_file) do |val|
                       val.is_a?(Pathname) || (val.is_a?(String) && !val.empty?)
                     end
-                    required(:min_recommended_score) { |val| val.is_a?(Integer) && val.between?(0, 100) }
-                    required(:min_maybe_score) { |val| val.is_a?(Integer) && val.between?(0, 100) }
+                    required(:recommended_threshold) { |val| val.is_a?(Integer) && val.between?(0, 100) }
+                    required(:maybe_threshold) { |val| val.is_a?(Integer) && val.between?(0, 100) }
 
                     nested(:score_weights) do
                       required(:utilization) { |val| val.is_a?(Integer) && val >= 0 }
@@ -69,9 +69,9 @@ module Karafka
 
                 estimator = data.fetch(:consumer_groups).fetch(:virtual_partitions).fetch(:estimator)
 
-                next if estimator.fetch(:min_maybe_score) <= estimator.fetch(:min_recommended_score)
+                next if estimator.fetch(:maybe_threshold) <= estimator.fetch(:recommended_threshold)
 
-                [[%i[consumer_groups virtual_partitions estimator min_maybe_score], :above_recommended]]
+                [[%i[consumer_groups virtual_partitions estimator maybe_threshold], :above_recommended]]
               end
 
               # Scores are in the 0-100 range only when the weights sum up to 100

@@ -51,11 +51,11 @@ module Karafka
                 # given
                 setting(:report_file, default: "report.json")
 
-                # Minimum score for the `:recommended` verdict
-                setting(:min_recommended_score, default: 70)
+                # Score at or above which the verdict is `:recommended`
+                setting(:recommended_threshold, default: 70)
 
-                # Minimum score for the `:maybe` verdict
-                setting(:min_maybe_score, default: 30)
+                # Score at or above which the verdict is `:maybe`
+                setting(:maybe_threshold, default: 30)
 
                 # Weights of the score components. They need to sum up to 100. Parallelization
                 # is the speedup gain over sequential processing, so it weighs the most. The others

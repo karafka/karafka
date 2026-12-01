@@ -38,8 +38,8 @@ setup_karafka do |config|
   config.consumer_groups.virtual_partitions.estimator.report_file = report_file
   config.consumer_groups.virtual_partitions.estimator.sample_size = 5
   config.consumer_groups.virtual_partitions.estimator.distribution = :balanced
-  config.consumer_groups.virtual_partitions.estimator.min_recommended_score = 0
-  config.consumer_groups.virtual_partitions.estimator.min_maybe_score = 0
+  config.consumer_groups.virtual_partitions.estimator.recommended_threshold = 0
+  config.consumer_groups.virtual_partitions.estimator.maybe_threshold = 0
 end
 
 draw_topics do
