@@ -155,6 +155,16 @@ module Karafka
         MSG
       end
 
+      # Prints info about a subscribed topic that does not exist yet
+      #
+      # @param event [Karafka::Core::Monitoring::Event] event details including payload
+      def on_client_topics_unknown(event)
+        topic = event[:topic] || "unknown"
+        client = event[:caller]
+
+        info "[#{client.id}] Topic #{topic} does not exist yet. Waiting for it to be created."
+      end
+
       # Prints info about retry of processing after an error
       #
       # @param event [Karafka::Core::Monitoring::Event] event details including payload
@@ -294,13 +304,13 @@ module Karafka
         topic = consumer.topic.name
         message = event[:message]
         offset = message.offset
-        dlq_topic = consumer.topic.dead_letter_queue.topic
+        dead_letter_queue_topic = consumer.topic.dead_letter_queue.topic
         partition = message.partition
 
         info <<~MSG.tr("\n", " ").strip!
           [#{consumer.id}] Dispatched message #{offset}
           from #{topic}-#{partition}
-          to DLQ topic: #{dlq_topic}
+          to DLQ topic: #{dead_letter_queue_topic}
         MSG
       end
 
@@ -334,6 +344,17 @@ module Karafka
         info <<~MSG.tr("\n", " ").strip!
           [#{consumer.id}] Post-filtering seeking to message #{offset}
           on #{topic}-#{partition}
+        MSG
+      end
+
+      # Logs info about messages removed by the Pro expiring filter
+      #
+      # @param event [Karafka::Core::Monitoring::Event] event details including payload
+      def on_filtering_expired(event)
+        info <<~MSG.tr("\n", " ").strip!
+          [#{event[:subscription_group].id}] Expired #{event[:count]} messages
+          (offsets #{event[:first_offset]}-#{event[:last_offset]}, ttl: #{event[:ttl]} ms)
+          on #{event[:topic]}-#{event[:partition]}
         MSG
       end
 
@@ -472,6 +493,11 @@ module Karafka
         when "connection.client.unsubscribe.error"
           error "Client unsubscribe error occurred: #{details}"
           error backtrace
+        when "connection.client.commit_offsets.error"
+          error "Offsets commit error occurred: #{details}"
+        when "callbacks.offset_commit.error"
+          error "callbacks.offset_commit processing failed due to an error: #{details}"
+          error backtrace
         when "parallel_segments.reducer.error"
           error "Parallel segments reducer error occurred: #{details}"
           error backtrace
@@ -522,6 +548,9 @@ module Karafka
           {}
         end
 
+        # Our own context (consumer, client, listener) stays first and wins on overlapping keys
+        details = details.merge(extract_rdkafka_error_details(event[:error])) { |_, own, _| own }
+
         return nil if details.empty?
 
         "[#{details.map { |label, value| "#{label}: #{value}" }.join(", ")}]"
@@ -556,6 +585,21 @@ module Karafka
           consumer_group: listener.subscription_group.group.id,
           subscription_group: listener.subscription_group.id
         }
+      end
+
+      # Topic, partition and offset of the message a librdkafka error is about (e.g. a
+      # decompression failure). Only librdkafka errors are used: other errors, including those
+      # raised in user code, can define `#details` with any content, and it must not reach the
+      # logs or replace our own context.
+      #
+      # @param error [Object] error from the event payload
+      # @return [Hash] message location details or an empty hash
+      def extract_rdkafka_error_details(error)
+        return {} unless error.is_a?(Rdkafka::RdkafkaError)
+
+        # Negative values (e.g. -1001 for no position) are kept: they carry information and match
+        # how we log offsets elsewhere
+        error.details.slice(:topic, :partition, :offset)
       end
     end
   end

@@ -30,39 +30,22 @@
 
 module Karafka
   module Pro
-    module ActiveJob
-      # Contract for validating the options that can be altered with `#karafka_options` per job
-      # class that works with Pro features.
-      class JobOptionsContract < Contracts::Base
-        configure do |config|
-          config.error_messages = YAML.safe_load_file(
-            File.join(Karafka.gem_root, "config", "locales", "errors.yml")
-          ).fetch("en").fetch("validations").fetch("job_options")
-        end
+    module Cli
+      class VirtualPartitions < Karafka::Cli::Base
+        # Virtual Partitions CLI sub-help
+        class Help
+          # Displays help information for all available Virtual Partitions commands
+          def call
+            puts <<~HELP
+              Karafka vps commands:
+                estimate-report [path]  # Displays a Virtual Partitions Estimator JSON report
+                help                    # Describes available Virtual Partitions commands
 
-        optional(:producer) { |val| val.nil? || val.respond_to?(:call) }
-        optional(:partitioner) { |val| val.respond_to?(:call) }
-        optional(:partition_key_type) { |val| %i[key partition_key partition].include?(val) }
-
-        # Whether this is a legit scheduled messages topic will be validated during the first
-        # dispatch, so we do not repeat validations here
-        optional(:scheduled_messages_topic) do |val|
-          (val.is_a?(String) || val.is_a?(Symbol)) &&
-            ::Karafka::Contracts::TOPIC_REGEXP.match?(val.to_s)
-        end
-
-        optional(:dispatch_method) do |val|
-          %i[
-            produce_async
-            produce_sync
-          ].include?(val)
-        end
-
-        optional(:dispatch_many_method) do |val|
-          %i[
-            produce_many_async
-            produce_many_sync
-          ].include?(val)
+              Examples:
+                karafka vps estimate-report
+                karafka vps estimate-report path/to/report.json
+            HELP
+          end
         end
       end
     end

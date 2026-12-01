@@ -19,7 +19,27 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
     context "when given consumer group does not exist" do
       it "expect not to throw error and operate" do
-        expect { seeking }.not_to raise_error
+        expect(seeking).to be(true)
+      end
+    end
+
+    context "when seeking to an unknown target" do
+      let(:offset) { "earliestt" }
+
+      it { expect { seeking }.to raise_error(TypeError) }
+    end
+
+    context "when seeking to a Float offset" do
+      let(:offset) { 5.0 }
+
+      before { PRODUCERS.regular.produce_many_sync(Array.new(10) { { topic: topic, payload: "1" } }) }
+
+      it "expect to change the offset to it" do
+        seeking
+
+        expect(described_class.read_lags_with_offsets({ cg_id => [topic] })).to eq(
+          cg_id => { topic => { 0 => { offset: 5, lag: 5 } } }
+        )
       end
     end
 
@@ -37,6 +57,105 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
       it "expect not to throw error and operate" do
         expect { seeking }.not_to raise_error
+      end
+    end
+
+    context "when there is nothing to seek" do
+      let(:map) { {} }
+
+      it { expect(seeking).to be(true) }
+    end
+
+    context "when seeking to a negative offset" do
+      let(:offset) { -1 }
+
+      it "expect to skip it" do
+        seeking
+
+        expect(described_class.read_lags_with_offsets({ cg_id => [topic] })).to eq(
+          cg_id => { topic => { 0 => { offset: -1, lag: -1 } } }
+        )
+      end
+    end
+
+    context "when altering the offsets" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::AlterConsumerGroupOffsetsHandle) }
+      let(:error) do
+        Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE).tap do |rdkafka_error|
+          allow(rdkafka_error).to receive(:code).and_return(:unknown_member_id)
+        end
+      end
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:alter_consumer_group_offsets).and_return(handle)
+      end
+
+      context "when seeking to a time" do
+        let(:offset) { Time.now - 60 }
+        let(:list_handle) { instance_double(Rdkafka::Admin::ListOffsetsHandle) }
+        let(:report) { instance_double(Rdkafka::Admin::ListOffsetsReport) }
+
+        before do
+          allow(admin).to receive(:list_offsets).and_return(list_handle)
+          allow(list_handle).to receive(:wait).and_return(report)
+          allow(report).to receive(:offsets).and_return([{ topic: topic, partition: 0, offset: 2 }])
+          allow(handle).to receive(:wait)
+        end
+
+        it "expect to resolve it with the configured isolation level" do
+          seeking
+
+          expect(admin)
+            .to have_received(:list_offsets)
+            .with(anything, isolation_level: Karafka::Admin::IsolationLevels::READ_COMMITTED)
+        end
+      end
+
+      context "when the consumer group has active members" do
+        before { allow(handle).to receive(:wait).and_raise(error) }
+
+        it "expect to raise a consumer group not empty error" do
+          expect { seeking }.to raise_error(
+            Karafka::Errors::ConsumerGroupNotEmptyError,
+            /#{cg_id}/
+          )
+        end
+      end
+
+      context "when Kafka rejects the change with another error" do
+        let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE) }
+
+        before { allow(handle).to receive(:wait).and_raise(error) }
+
+        it { expect { seeking }.to raise_error(error) }
+      end
+
+      context "when the coordinator is not ready yet and then becomes ready" do
+        let(:error) do
+          Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE).tap do |rdkafka_error|
+            allow(rdkafka_error).to receive(:code).and_return(:not_coordinator)
+          end
+        end
+
+        before do
+          allow(described_class).to receive(:retry_backoff).and_return(1)
+
+          calls = 0
+          allow(handle).to receive(:wait) do
+            calls += 1
+            raise(error) if calls == 1
+          end
+        end
+
+        it "expect to retry the alter" do
+          seeking
+
+          expect(handle).to have_received(:wait).twice
+        end
       end
     end
   end
@@ -98,6 +217,32 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       it { expect { rename }.not_to raise_error }
       it { expect(rename).to be(false) }
     end
+
+    context "when the previous consumer group has active members" do
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:describe).with(previous_name).and_return([{ members: [{}] }])
+        allow(instance).to receive(:copy)
+      end
+
+      it "expect to raise a consumer group not empty error without copying" do
+        expect { rename }.to raise_error(Karafka::Errors::ConsumerGroupNotEmptyError, previous_name)
+        expect(instance).not_to have_received(:copy)
+      end
+
+      context "when the previous consumer group should not be deleted" do
+        subject(:rename) do
+          described_class.rename(previous_name, new_name, topics, delete_previous: false)
+        end
+
+        it "expect to raise a consumer group not empty error without copying" do
+          expect { rename }.to raise_error(Karafka::Errors::ConsumerGroupNotEmptyError, previous_name)
+          expect(instance).not_to have_received(:copy)
+        end
+      end
+    end
   end
 
   describe "#delete" do
@@ -111,8 +256,166 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
     end
 
+    context "when Kafka rejects the deletion" do
+      let(:cg_id) { SecureRandom.uuid }
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::DeleteGroupsHandle) }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:delete_group).and_return(handle)
+        allow(handle).to receive(:wait).and_raise(error)
+      end
+
+      context "when the consumer group has active members" do
+        let(:error) { Rdkafka::RdkafkaError.new(68) }
+
+        it "expect to raise a consumer group not empty error" do
+          expect { deletion }.to raise_error(Karafka::Errors::ConsumerGroupNotEmptyError, cg_id)
+        end
+      end
+
+      context "when it fails with another error" do
+        let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE) }
+
+        it { expect { deletion }.to raise_error(error) }
+      end
+    end
+
     # The case where given consumer group exists we check in the integrations, because it is
     # much easier to test with integrations on created consumer group
+  end
+
+  describe "#delete_offsets" do
+    subject(:deletion) { described_class.delete_offsets(cg_id, topics) }
+
+    let(:cg_id) { SecureRandom.uuid }
+    let(:offsets) { described_class.read_lags_with_offsets({ cg_id => [name, name2] })[cg_id] }
+
+    before do
+      Karafka::Admin::Topics.create(name, 2, 1)
+      Karafka::Admin::Topics.create(name2, 1, 1)
+      described_class.seek(cg_id, { name => { 0 => 1, 1 => 2 }, name2 => { 0 => 3 } })
+    end
+
+    context "when deleting offsets of all the partitions of a topic" do
+      let(:topics) { [name] }
+
+      it "expect to delete them and keep offsets of other topics" do
+        expect(deletion).to be(true)
+        expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => -1, 1 => -1)
+        expect(offsets[name2][0][:offset]).to eq(3)
+      end
+    end
+
+    context "when deleting offsets of selected partitions of a topic" do
+      let(:topics) { { name => [1] } }
+
+      it "expect to delete only them" do
+        expect(deletion).to be(true)
+        expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => -1)
+        expect(offsets[name2][0][:offset]).to eq(3)
+      end
+    end
+
+    context "when no topics are given" do
+      let(:topics) { [] }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect not to call Kafka" do
+        expect(deletion).to be(true)
+        expect(instance).not_to have_received(:with_admin)
+      end
+    end
+
+    context "when requested consumer group does not exist" do
+      subject(:deletion) { described_class.delete_offsets(SecureRandom.uuid, [name]) }
+
+      it { expect { deletion }.to raise_error(Rdkafka::RdkafkaError) }
+    end
+
+    context "when Kafka rejects the deletion" do
+      let(:topics) { { name => [0, 1] } }
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::DeleteConsumerGroupOffsetsHandle) }
+      let(:report) { instance_double(Rdkafka::Admin::DeleteConsumerGroupOffsetsReport) }
+      let(:partitions) { [] }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:delete_consumer_group_offsets).and_return(handle)
+        allow(report).to receive(:partitions).and_return(partitions)
+        allow(handle).to receive(:wait).with(hash_including(raise_response_error: false)).and_return(report)
+      end
+
+      context "when the consumer group is subscribed to some of the topics" do
+        let(:subscribed) { Rdkafka::RdkafkaError.new(86) }
+        let(:partitions) do
+          [
+            { topic: name, partition: 0, offset: -1, error: subscribed },
+            { topic: name, partition: 1, offset: -1, error: subscribed },
+            { topic: name2, partition: 0, offset: -1, error: nil }
+          ]
+        end
+
+        it "expect to raise an error naming every rejected partition only" do
+          expect { deletion }.to raise_error(
+            Karafka::Errors::ConsumerGroupSubscribedToTopicError,
+            "#{cg_id}: #{name}#0, #{name}#1"
+          )
+        end
+      end
+
+      context "when a partition is rejected with another error" do
+        let(:error) { Rdkafka::RdkafkaError.new(3) }
+        let(:partitions) { [{ topic: name, partition: 9, offset: -1, error: error }] }
+
+        before { allow(handle).to receive(:wait).with(max_wait_timeout_ms: anything).and_raise(error) }
+
+        it "expect to raise the rdkafka error, not the subscribed one" do
+          expect { deletion }.to raise_error do |raised|
+            expect(raised).to be(error)
+            expect(raised.code).to eq(:unknown_topic_or_part)
+          end
+        end
+      end
+
+      context "when Kafka rejects it with another error" do
+        let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE) }
+
+        before { allow(handle).to receive(:wait).with(max_wait_timeout_ms: anything).and_raise(error) }
+
+        it { expect { deletion }.to raise_error(error) }
+      end
+
+      context "when the coordinator is not ready yet and then becomes ready" do
+        let(:error) { Rdkafka::RdkafkaError.new(16) }
+
+        before do
+          allow(described_class).to receive(:retry_backoff).and_return(1)
+
+          calls = 0
+          allow(handle).to receive(:wait).with(max_wait_timeout_ms: anything) do
+            calls += 1
+            raise(error) if calls == 1
+          end
+        end
+
+        it "expect to retry the deletion" do
+          expect(deletion).to be(true)
+          expect(admin).to have_received(:delete_consumer_group_offsets).twice
+        end
+      end
+    end
   end
 
   describe "#read_lags_with_offsets" do
@@ -135,6 +438,70 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       it { expect(results).to eq("doesnotexist" => { name => { 0 => { lag: -1, offset: -1 } } }) }
     end
 
+    context "when querying existing topic with a CG that consumed it" do
+      before do
+        Karafka::Admin::Topics.create(name, 2, 1)
+        3.times { PRODUCERS.regular.produce_sync(topic: name, payload: "1", partition: 0) }
+        described_class.seek(cg_id, name => { 0 => 1 })
+      end
+
+      let(:cg_id) { SecureRandom.uuid }
+      let(:cgs_t) { { cg_id => [name] } }
+
+      it "expect to return committed offsets and lags" do
+        expect(results).to eq(
+          cg_id => { name => { 0 => { offset: 1, lag: 2 }, 1 => { offset: -1, lag: -1 } } }
+        )
+      end
+    end
+
+    context "when the committed offsets are not stable yet and then become stable" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::ListConsumerGroupOffsetsHandle) }
+      let(:cgs_t) { { "group" => [name] } }
+      let(:error) do
+        Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE).tap do |rdkafka_error|
+          allow(rdkafka_error).to receive(:code).and_return(:unstable_offset_commit)
+        end
+      end
+      let(:report) do
+        instance_double(
+          Rdkafka::Admin::ListConsumerGroupOffsetsReport,
+          partitions: [{ topic: name, partition: 0, offset: nil, metadata: nil, error: nil }]
+        )
+      end
+
+      before do
+        allow(described_class).to receive_messages(new: instance, retry_backoff: 1)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive_messages(
+          metadata: instance_double(
+            Rdkafka::Metadata,
+            topics: [{ topic_name: name, partition_count: 1 }]
+          ),
+          list_consumer_group_offsets: handle
+        )
+
+        calls = 0
+        allow(handle).to receive(:wait) do
+          calls += 1
+          raise(error) if calls == 1
+
+          report
+        end
+      end
+
+      it "expect to retry and ask for stable offsets" do
+        expect(results).to eq("group" => { name => { 0 => { offset: -1, lag: -1 } } })
+        expect(handle).to have_received(:wait).twice
+        expect(admin)
+          .to have_received(:list_consumer_group_offsets)
+          .with("group", topic_partition_list: anything, require_stable_offsets: true)
+          .twice
+      end
+    end
+
     context "when running on an external client" do
       subject(:results) do
         described_class
@@ -145,6 +512,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       before do
         Karafka::Admin::Topics.create(name, 1, 1)
         PRODUCERS.regular.produce_sync(topic: name, payload: "1")
+        allow(external_client).to receive(:committed).and_call_original
       end
 
       after { external_client.close }
@@ -157,9 +525,196 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
       let(:cgs_t) { { "doesnotexist" => [name] } }
 
-      it "expect to read via the external client and leave it open" do
+      it "expect to read via the admin API and leave the external client untouched and open" do
         expect(results).to eq("doesnotexist" => { name => { 0 => { lag: -1, offset: -1 } } })
+        expect(external_client).not_to have_received(:committed)
         expect(external_client.closed?).to be(false)
+      end
+    end
+  end
+
+  describe "#read_committed_offsets" do
+    subject(:results) { described_class.read_committed_offsets(*group_ids) }
+
+    let(:cg_id) { SecureRandom.uuid }
+    let(:cg_id2) { SecureRandom.uuid }
+
+    context "when no consumer groups are requested" do
+      let(:group_ids) { [] }
+
+      it { expect(results).to eq({}) }
+    end
+
+    context "when a consumer group has no committed offsets" do
+      let(:group_ids) { [cg_id] }
+
+      it { expect(results).to eq(cg_id => {}) }
+    end
+
+    context "when several consumer groups committed offsets" do
+      before do
+        Karafka::Admin::Topics.create(name, 3, 1)
+        Karafka::Admin::Topics.create(name2, 1, 1)
+        3.times { PRODUCERS.regular.produce_sync(topic: name, payload: "1", partition: 0) }
+        2.times { PRODUCERS.regular.produce_sync(topic: name, payload: "1", partition: 2) }
+        PRODUCERS.regular.produce_sync(topic: name2, payload: "1")
+        described_class.seek(cg_id, name => { 0 => 3, 2 => 1 }, name2 => { 0 => 1 })
+        described_class.seek(cg_id2, name => { 2 => 2 })
+      end
+
+      let(:group_ids) { [cg_id2, "never-consumed-#{cg_id}", cg_id] }
+
+      it "returns only committed partitions of each of them in the requested order" do
+        expect(results).to eq(
+          cg_id2 => { name => { 2 => 2 } },
+          "never-consumed-#{cg_id}" => {},
+          cg_id => { name => { 0 => 3, 2 => 1 }, name2 => { 0 => 1 } }
+        )
+        expect(results.keys).to eq(group_ids)
+      end
+    end
+
+    context "when the consumer groups are requested as an array" do
+      subject(:results) { described_class.read_committed_offsets(group_ids) }
+
+      let(:group_ids) { [cg_id, cg_id2] }
+
+      it { expect(results).to eq(cg_id => {}, cg_id2 => {}) }
+    end
+
+    context "when a coordinator is not ready yet and then becomes ready" do
+      let(:group_ids) { [cg_id, cg_id2] }
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::ListConsumerGroupOffsetsHandle) }
+      let(:error) { Rdkafka::RdkafkaError.new(14) }
+      let(:report) do
+        instance_double(
+          Rdkafka::Admin::ListConsumerGroupOffsetsReport,
+          partitions: [
+            { topic: name, partition: 0, offset: 5, metadata: nil, error: nil },
+            { topic: name, partition: 1, offset: nil, metadata: nil, error: nil }
+          ]
+        )
+      end
+
+      before do
+        allow(described_class).to receive_messages(new: instance, retry_backoff: 1)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:list_consumer_group_offsets).and_return(handle)
+
+        calls = 0
+        allow(handle).to receive(:wait) do
+          calls += 1
+          raise(error) if calls == 1
+
+          report
+        end
+      end
+
+      it "retries and asks for stable offsets without a partition list" do
+        expect(results).to eq(cg_id => { name => { 0 => 5 } }, cg_id2 => { name => { 0 => 5 } })
+        expect(handle).to have_received(:wait).exactly(3).times
+        expect(admin)
+          .to have_received(:list_consumer_group_offsets)
+          .with(cg_id, require_stable_offsets: true)
+          .twice
+        expect(admin)
+          .to have_received(:list_consumer_group_offsets)
+          .with(cg_id2, require_stable_offsets: true)
+          .once
+        expect(instance).to have_received(:with_admin).once
+      end
+    end
+
+    context "when the committed offsets are not stable yet and then become stable" do
+      let(:group_ids) { [cg_id] }
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::ListConsumerGroupOffsetsHandle) }
+      let(:error) { Rdkafka::RdkafkaError.new(88) }
+      let(:report) do
+        instance_double(
+          Rdkafka::Admin::ListConsumerGroupOffsetsReport,
+          partitions: [{ topic: name, partition: 0, offset: 7, metadata: nil, error: nil }]
+        )
+      end
+
+      before do
+        allow(described_class).to receive_messages(new: instance, retry_backoff: 1)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:list_consumer_group_offsets).and_return(handle)
+
+        calls = 0
+        allow(handle).to receive(:wait) do
+          calls += 1
+          raise(error) if calls == 1
+
+          report
+        end
+      end
+
+      it "retries and asks for stable offsets" do
+        expect(results).to eq(cg_id => { name => { 0 => 7 } })
+        expect(handle).to have_received(:wait).twice
+        expect(admin)
+          .to have_received(:list_consumer_group_offsets)
+          .with(cg_id, require_stable_offsets: true)
+          .twice
+      end
+    end
+
+    context "when the isolation level is read_uncommitted" do
+      let(:group_ids) { [cg_id] }
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::ListConsumerGroupOffsetsHandle) }
+      let(:report) do
+        instance_double(
+          Rdkafka::Admin::ListConsumerGroupOffsetsReport,
+          partitions: [{ topic: name, partition: 0, offset: 3, metadata: nil, error: nil }]
+        )
+      end
+
+      let(:original_kafka) { Karafka::App.config.kafka.dup }
+
+      before do
+        original_kafka
+        Karafka::App.config.kafka[:"isolation.level"] = "read_uncommitted"
+
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:list_consumer_group_offsets).and_return(handle)
+        allow(handle).to receive(:wait).and_return(report)
+      end
+
+      after { Karafka::App.config.kafka.replace(original_kafka) }
+
+      it "does not ask for stable offsets" do
+        expect(results).to eq(cg_id => { name => { 0 => 3 } })
+        expect(admin)
+          .to have_received(:list_consumer_group_offsets)
+          .with(cg_id, require_stable_offsets: false)
+      end
+    end
+
+    context "when fetching the committed offsets fails with a non-transient error" do
+      let(:group_ids) { [cg_id] }
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE) }
+      let(:handle) { instance_double(Rdkafka::Admin::ListConsumerGroupOffsetsHandle) }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:list_consumer_group_offsets).and_return(handle)
+        allow(handle).to receive(:wait).and_raise(error)
+      end
+
+      it "raises the error without retrying" do
+        expect { results }.to raise_error(error)
+        expect(handle).to have_received(:wait).once
       end
     end
   end
@@ -311,6 +866,31 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
     end
 
+    context "when a consumer group id has UTF-8 non-ASCII characters" do
+      let(:group_ids) { ["#{SecureRandom.uuid}-zażółć", SecureRandom.uuid] }
+
+      before { allow(described_class).to receive(:new).and_call_original }
+
+      it "describes it and keeps the requested order" do
+        expect(descriptions.map { |group| group[:group_id].b }).to eq(group_ids.map(&:b))
+        expect(descriptions.map { |group| group[:state] }).to eq(%i[dead dead])
+      end
+
+      it { expect(descriptions.first[:group_id].encoding).to eq(Encoding::BINARY) }
+    end
+
+    context "when the same UTF-8 non-ASCII id is requested in UTF-8 and in BINARY" do
+      let(:non_ascii_id) { "#{SecureRandom.uuid}-zażółć" }
+      let(:group_ids) { [non_ascii_id, non_ascii_id.b, group_id] }
+
+      before { allow(described_class).to receive(:new).and_call_original }
+
+      it "describes it once and returns it for each request" do
+        expect(descriptions.map { |group| group[:group_id].b }).to eq(group_ids.map(&:b))
+        expect(descriptions.map { |group| group[:state] }).to eq(%i[dead dead dead])
+      end
+    end
+
     context "when building the consumer group description" do
       let(:group) do
         described_group(group_id, state: Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_STATE_STABLE)
@@ -336,6 +916,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
             {
               group_id: group_id,
               state: :stable,
+              type: :classic,
               partition_assignor: "range",
               coordinator: coordinator,
               members: [
@@ -351,6 +932,28 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
             }
           ]
         )
+      end
+    end
+
+    context "when mapping the librdkafka numeric types" do
+      let(:group_ids) { %w[g-consumer g-unknown g-weird] }
+
+      before do
+        allow(admin)
+          .to receive(:describe_consumer_groups)
+          .and_return(
+            group_report(
+              described_group("g-consumer")
+                .merge(type: Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_TYPE_CONSUMER),
+              described_group("g-unknown")
+                .merge(type: Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_TYPE_UNKNOWN),
+              described_group("g-weird").merge(type: 99)
+            )
+          )
+      end
+
+      it "maps each numeric type to its symbol and unknown codes to :unknown" do
+        expect(descriptions.map { |group| group[:type] }).to eq(%i[consumer unknown unknown])
       end
     end
 
