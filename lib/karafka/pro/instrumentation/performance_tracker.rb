@@ -34,8 +34,9 @@ module Karafka
     module Instrumentation
       # Tracker used to keep track of performance metrics
       # It provides insights that can be used to optimize processing flow
-      # @note Even if we have some race-conditions here it is relevant due to the quantity of data.
-      #   This is why we do not mutex it.
+      # @note Workers write it, while listeners read it when scheduling and evict on revocation,
+      #   so all the access is synchronized. Without it, concurrent writes can corrupt the samples
+      #   (on JRuby a corrupted array raises on every later read).
       class PerformanceTracker
         include Singleton
 
@@ -50,6 +51,7 @@ module Karafka
         #   topic name keep independent measurements - and so revoking a partition in one group
         #   never drops samples another group is still using.
         def initialize
+          @mutex = Mutex.new
           @processing_times = Hash.new do |groups_hash, group_id|
             groups_hash[group_id] = Hash.new do |topics_hash, topic|
               topics_hash[topic] = Hash.new do |partitions_hash, partition|
@@ -64,12 +66,14 @@ module Karafka
         # @param partition [Integer]
         # @return [Float] p95 processing time of a single message from a single topic partition
         def processing_time_p95(group_id, topic_name, partition)
-          values = @processing_times[group_id][topic_name][partition]
+          @mutex.synchronize do
+            values = @processing_times[group_id][topic_name][partition]
 
-          return 0 if values.empty?
-          return values.first if values.size == 1
+            return 0 if values.empty?
+            return values.first if values.size == 1
 
-          percentile(0.95, values)
+            percentile(0.95, values)
+          end
         end
 
         # @private
@@ -82,12 +86,14 @@ module Karafka
           topic = messages.metadata.topic
           partition = messages.metadata.partition
 
-          samples = @processing_times[group_id][topic][partition]
-          samples << (event[:time] / messages.size)
+          @mutex.synchronize do
+            samples = @processing_times[group_id][topic][partition]
+            samples << (event[:time] / messages.size)
 
-          return unless samples.size > SAMPLES_COUNT
+            return unless samples.size > SAMPLES_COUNT
 
-          samples.shift
+            samples.shift
+          end
         end
 
         # @param event [Karafka::Core::Monitoring::Event] rebalance revoked event details
@@ -100,20 +106,22 @@ module Karafka
         def on_rebalance_partitions_revoked(event)
           group_id = event[:subscription_group_id]
 
-          # Do not auto-vivify a branch for a group we have never tracked
-          return unless @processing_times.key?(group_id)
+          @mutex.synchronize do
+            # Do not auto-vivify a branch for a group we have never tracked
+            return unless @processing_times.key?(group_id)
 
-          group_times = @processing_times[group_id]
+            group_times = @processing_times[group_id]
 
-          event[:tpl].to_h.each do |topic, partitions|
-            next unless group_times.key?(topic)
+            event[:tpl].to_h.each do |topic, partitions|
+              next unless group_times.key?(topic)
 
-            topic_times = group_times[topic]
-            partitions.each { |partition| topic_times.delete(partition.partition) }
-            group_times.delete(topic) if topic_times.empty?
+              topic_times = group_times[topic]
+              partitions.each { |partition| topic_times.delete(partition.partition) }
+              group_times.delete(topic) if topic_times.empty?
+            end
+
+            @processing_times.delete(group_id) if group_times.empty?
           end
-
-          @processing_times.delete(group_id) if group_times.empty?
         end
 
         private

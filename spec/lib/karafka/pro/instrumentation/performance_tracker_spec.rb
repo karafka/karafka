@@ -208,6 +208,144 @@ RSpec.describe_current do
     end
   end
 
+  describe "concurrent access" do
+    # A fresh instance, so the singleton used by other examples stays clean
+    subject(:fresh_tracker) { described_class.send(:new) }
+
+    let(:group_id) { SecureRandom.hex(6) }
+    let(:topic) { SecureRandom.hex(6) }
+    let(:metadata) { Struct.new(:topic, :partition).new(topic, 0) }
+    let(:messages) { Struct.new(:metadata, :size).new(metadata, 1) }
+    let(:c_topic) { Struct.new(:subscription_group).new(Struct.new(:id).new(group_id)) }
+    let(:consumer) { Struct.new(:messages, :topic).new(messages, c_topic) }
+    let(:errors) { Queue.new }
+
+    context "when virtual partitions workers write one partition while it is read" do
+      # Virtual partitions workers of one partition write the same samples array while the
+      # listener reads it when scheduling
+      before do
+        writers = Array.new(8) do
+          Thread.new do
+            5_000.times do |i|
+              event = Karafka::Core::Monitoring::Event.new("consumer.consumed",
+                { caller: consumer, time: i + 1 })
+              fresh_tracker.on_consumer_consumed(event)
+            rescue => e
+              errors << e
+            end
+          end
+        end
+
+        reader = Thread.new do
+          while writers.any?(&:alive?)
+            begin
+              fresh_tracker.processing_time_p95(group_id, topic, 0)
+            rescue => e
+              errors << e
+            end
+          end
+        end
+
+        writers.each(&:join)
+        reader.join
+      end
+
+      it "keeps the samples consistent and readable" do
+        expect(errors.size).to eq(0)
+        expect(fresh_tracker.processing_time_p95(group_id, topic, 0)).to be_a(Numeric)
+        samples = fresh_tracker.instance_variable_get(:@processing_times)[group_id][topic][0]
+        expect(samples.size).to eq(200)
+        expect(samples).to all(be_a(Numeric))
+      end
+    end
+
+    context "when another thread calls a locked method from inside one" do
+      let(:probes) { [] }
+
+      # Starts the probe in another thread and returns its status once it blocks or ends:
+      # "sleep" only when the probe waits for the lock
+      let(:probe_status) do
+        lambda do |&probe|
+          thread = Thread.new(&probe)
+          probes << thread
+          200.times do
+            break if thread.stop?
+
+            sleep(0.01)
+          end
+          thread.status
+        end
+      end
+
+      let(:consume) do
+        tracker = fresh_tracker
+        event = Karafka::Core::Monitoring::Event.new(
+          "consumer.consumed", { caller: consumer, time: 10 }
+        )
+
+        -> { tracker.on_consumer_consumed(event) }
+      end
+
+      before { 2.times { consume.call } }
+
+      after { probes.each(&:join) }
+
+      it "blocks readers while samples are written" do
+        status = nil
+        probe = probe_status
+        read = -> { fresh_tracker.processing_time_p95(group_id, topic, 0) }
+        sized = Struct.new(:metadata).new(metadata)
+        sized.define_singleton_method(:size) do
+          status ||= probe.call(&read)
+          1
+        end
+
+        fresh_tracker.on_consumer_consumed(
+          Karafka::Core::Monitoring::Event.new(
+            "consumer.consumed",
+            { caller: Struct.new(:messages, :topic).new(sized, c_topic), time: 10 }
+          )
+        )
+
+        expect(status).to eq("sleep")
+      end
+
+      it "blocks writers while samples are read" do
+        status = nil
+        probe = probe_status
+        write = consume
+        fresh_tracker.define_singleton_method(:percentile) do |*args|
+          status ||= probe.call(&write)
+          super(*args)
+        end
+
+        fresh_tracker.processing_time_p95(group_id, topic, 0)
+
+        expect(status).to eq("sleep")
+      end
+
+      it "blocks writers while samples are evicted" do
+        status = nil
+        probe = probe_status
+        write = consume
+        tpl = Object.new
+        tpl.define_singleton_method(:to_h) do
+          status ||= probe.call(&write)
+          {}
+        end
+
+        fresh_tracker.on_rebalance_partitions_revoked(
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
+            { subscription_group_id: group_id, tpl: tpl }
+          )
+        )
+
+        expect(status).to eq("sleep")
+      end
+    end
+  end
+
   describe "events mapping" do
     it { expect(NotificationsChecker.valid?(tracker)).to be(true) }
   end
