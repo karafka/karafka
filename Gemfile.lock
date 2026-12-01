@@ -56,7 +56,7 @@ GEM
     i18n (1.15.2)
       concurrent-ruby (~> 1.0)
     json (3.1.0)
-    karafka-core (2.6.8)
+    karafka-core (2.6.9)
       karafka-rdkafka (>= 0.20.0)
       logger (>= 1.6.0)
     karafka-rdkafka (0.32.3)
@@ -135,8 +135,8 @@ GEM
       concurrent-ruby (~> 1.0)
     uri (1.1.2)
     warning (1.6.0)
-    waterdrop (2.10.10)
-      karafka-core (>= 2.5.12, < 3.0.0)
+    waterdrop (2.10.12)
+      karafka-core (>= 2.6.8, < 3.0.0)
       karafka-rdkafka (>= 0.32.0)
       zeitwerk (~> 2.3)
     zeitwerk (2.8.3)
@@ -198,7 +198,7 @@ CHECKSUMS
   i18n (1.15.2) sha256=00f9eb62412fe593b2a65a97daa75300d37abb8f7202ec748e94b6d46a9dd1b5
   json (3.1.0) sha256=3ce7ccf8fde58960177a3a756c31f292a4c1e1dedee884547096a5b0604e3bd8
   karafka (2.6.2.alpha1)
-  karafka-core (2.6.8) sha256=6a1fdacedc89148068db8f89550925d7ee5f1781fbed12374e92530a7db424ce
+  karafka-core (2.6.9) sha256=af621329eec711dbb6e6f1921e2c78a8e41ab34e33e299de4b9f2207557bed0c
   karafka-rdkafka (0.32.3) sha256=db76154e98ac830b89fc03868a434ced080a40367039b4d0aa66361c3da2ca9a
   karafka-rdkafka (0.32.3-aarch64-linux-gnu) sha256=cb54667c77b9db57ec2ddfd5c057318a050241b693aca514574b4ea5e37a060d
   karafka-rdkafka (0.32.3-aarch64-linux-musl) sha256=6341d32c5cf4d6177e542a35bfceac5a0f6f16c776ff062f3a50ae76c0282b4c
@@ -236,7 +236,7 @@ CHECKSUMS
   tzinfo (2.0.6) sha256=8daf828cc77bcf7d63b0e3bdb6caa47e2272dcfaf4fbfe46f8c3a9df087a829b
   uri (1.1.2) sha256=89292e98eabbef6248b0a0ed5e7e398e152f83f17560023a6d94a7f492b169fb
   warning (1.6.0) sha256=a49cdfae19fb77d19afff2efbe45f8ab759e9cd25b4e4ce2c79dbaf46bdb6c9e
-  waterdrop (2.10.10) sha256=a1759720ca94033d831b905bf1be3a00c3a14aa4fc156c1eef9811dbf713f107
+  waterdrop (2.10.12) sha256=cbc27dff55cfa71e8300a773fa1d062909bee93959497c135681c4dbdef2baa2
   zeitwerk (2.8.3) sha256=2c85125a8467ce069e20123d1e709a08955c9d29c118c25b46b7b7fafdbb92e5
 
 BUNDLED WITH
