@@ -75,9 +75,6 @@ module Karafka
                   # keys in the hash and values are partitions
                   nodes = nodes.keys if nodes.is_a?(Hash)
 
-                  # Defaults. `#include?` and not `#first` as a beginless range has no first node
-                  next if nodes.include?(0) && nodes.include?(Float::INFINITY)
-
                   # If our expectation towards which node should run things matches at least one
                   # node, then it's ok
                   next if Karafka::App.config.swarm.nodes.times.any? do |node_id|
