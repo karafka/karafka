@@ -69,10 +69,13 @@ module Karafka
           @mutex.synchronize do
             values = @processing_times[group_id][topic_name][partition]
 
-            return 0 if values.empty?
-            return values.first if values.size == 1
-
-            percentile(0.95, values)
+            if values.empty?
+              0
+            elsif values.size == 1
+              values.first
+            else
+              percentile(0.95, values)
+            end
           end
         end
 
@@ -89,10 +92,7 @@ module Karafka
           @mutex.synchronize do
             samples = @processing_times[group_id][topic][partition]
             samples << (event[:time] / messages.size)
-
-            return unless samples.size > SAMPLES_COUNT
-
-            samples.shift
+            samples.shift if samples.size > SAMPLES_COUNT
           end
         end
 
@@ -108,19 +108,19 @@ module Karafka
 
           @mutex.synchronize do
             # Do not auto-vivify a branch for a group we have never tracked
-            return unless @processing_times.key?(group_id)
+            if @processing_times.key?(group_id)
+              group_times = @processing_times[group_id]
 
-            group_times = @processing_times[group_id]
+              event[:tpl].to_h.each do |topic, partitions|
+                next unless group_times.key?(topic)
 
-            event[:tpl].to_h.each do |topic, partitions|
-              next unless group_times.key?(topic)
+                topic_times = group_times[topic]
+                partitions.each { |partition| topic_times.delete(partition.partition) }
+                group_times.delete(topic) if topic_times.empty?
+              end
 
-              topic_times = group_times[topic]
-              partitions.each { |partition| topic_times.delete(partition.partition) }
-              group_times.delete(topic) if topic_times.empty?
+              @processing_times.delete(group_id) if group_times.empty?
             end
-
-            @processing_times.delete(group_id) if group_times.empty?
           end
         end
 
