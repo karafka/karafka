@@ -59,7 +59,7 @@ module Karafka
               @mutexes = {}
               @clients = {}
               @tpls = {}
-              @register_mutex = Mutex.new
+              @mutex = Mutex.new
             end
 
             # Registers a client of a given subscription group, so we can use it for queries later
@@ -73,7 +73,7 @@ module Karafka
             def register(client)
               subscription_group = client.subscription_group
 
-              @register_mutex.synchronize do
+              @mutex.synchronize do
                 @clients = @clients.merge(subscription_group => client)
                 # We use one mutex per SG because independent SGs can query in parallel. We keep
                 # the existing one, so a worker that holds it still excludes the others.
@@ -117,7 +117,7 @@ module Karafka
             #   that we want to clear.
             def clear(subscription_group)
               @mutexes.fetch(subscription_group).synchronize do
-                @tpls[subscription_group].clear
+                update_cache(subscription_group) { {} }
               end
             end
 
@@ -134,11 +134,9 @@ module Karafka
             # @param cache [Boolean] should we return cached data if present
             def fetch(topic, cache)
               subscription_group = topic.subscription_group
-              mutex = @mutexes.fetch(subscription_group)
 
               if cache
-                # Read under the lock, as other workers write and the rebalance callback clears
-                t_tpl = mutex.synchronize { @tpls.fetch(subscription_group)[topic] }
+                t_tpl = @tpls.fetch(subscription_group)[topic]
 
                 return t_tpl if t_tpl
               end
@@ -150,14 +148,29 @@ module Karafka
               return false unless t_tpl
               return false if t_tpl.empty?
 
-              mutex.synchronize do
+              @mutexes.fetch(subscription_group).synchronize do
                 rd_tpl = Rdkafka::Consumer::TopicPartitionList.new(topic.name => t_tpl)
 
                 # While in theory we could lost assignment while being here, this will work and will
                 # return us proper tpl, we do not deal with this case on this layer and report anyhow
                 # There will not be any exception and this will operate correctly
-                @tpls.fetch(subscription_group)[topic] =
-                  @clients.fetch(subscription_group).committed(rd_tpl).to_h
+                t_tpl = @clients.fetch(subscription_group).committed(rd_tpl).to_h
+
+                update_cache(subscription_group) { |t_tpls| t_tpls.merge(topic => t_tpl) }
+
+                t_tpl
+              end
+            end
+
+            # Publishes a new cache of a given subscription group without mutating the current one,
+            # so workers can read it without a lock
+            #
+            # @param subscription_group [Karafka::Routing::SubscriptionGroup]
+            # @yieldparam t_tpls [Hash] current cache of this subscription group
+            # @yieldreturn [Hash] new cache of this subscription group
+            def update_cache(subscription_group)
+              @mutex.synchronize do
+                @tpls = @tpls.merge(subscription_group => yield(@tpls.fetch(subscription_group)))
               end
             end
           end
