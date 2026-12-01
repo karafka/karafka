@@ -146,6 +146,71 @@ RSpec.describe_current do
     end
   end
 
+  describe "#clear and #find from many threads at once" do
+    let(:metadata) { ["old"] }
+    let(:topics) { Array.new(20) { build(:routing_topic) } }
+    let(:clients) do
+      topics.map do |topic|
+        client = instance_double(
+          Karafka::Connection::ConsumerGroups::Client,
+          subscription_group: topic.subscription_group,
+          assignment: { topic.name => [Rdkafka::Consumer::Partition.new(0, 0)] }
+        )
+
+        allow(client).to receive(:committed) do
+          { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, metadata.first)] }
+        end
+
+        client
+      end
+    end
+
+    # Runs the block for each topic in its own thread, all released together
+    def in_parallel(topics)
+      go = false
+
+      threads = topics.map do |topic|
+        Thread.new do
+          Thread.pass until go
+          yield(topic)
+        end
+      end
+
+      go = true
+      threads.each(&:join)
+    end
+
+    # Without a GVL (JRuby) unsynchronized cache publications of different subscription groups
+    # can overwrite each other
+    it "keeps every cleared subscription group cache empty" do
+      1_000.times do
+        instance = Class.new(described_class).instance
+        clients.each { |client| instance.register(client) }
+        metadata[0] = "old"
+        topics.each { |topic| instance.find(topic, 0) }
+        metadata[0] = "new"
+
+        in_parallel(topics) { |topic| instance.clear(topic.subscription_group) }
+
+        expect(topics.map { |topic| instance.find(topic, 0) }).to all(eq("new"))
+      end
+    end
+
+    it "keeps every refreshed subscription group cache" do
+      1_000.times do
+        instance = Class.new(described_class).instance
+        clients.each { |client| instance.register(client) }
+        metadata[0] = "old"
+
+        in_parallel(topics) { |topic| instance.find(topic, 0) }
+
+        metadata[0] = "new"
+
+        expect(topics.map { |topic| instance.find(topic, 0) }).to all(eq("old"))
+      end
+    end
+  end
+
   describe "#find with cache" do
     context "when another thread refreshes the cache" do
       let(:results) { [] }
