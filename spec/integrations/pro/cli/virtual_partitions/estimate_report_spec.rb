@@ -28,7 +28,7 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# karafka vps estimate-report should display a report saved by the Virtual Partitions estimator
+# karafka vps report should display a report saved by the Virtual Partitions estimator
 # and fail with one line of contract errors and a non-zero exit code when the report is malformed.
 # A missing report file raises the system error.
 # karafka vps help should list the available actions
@@ -71,7 +71,7 @@ def run_cli(*args)
   [output, status]
 end
 
-report, status = run_cli("vps", "estimate-report", target_file)
+report, status = run_cli("vps", "report", target_file)
 
 assert_equal 0, status
 assert report.include?("Virtual Partitions estimate for topic: #{DT.topic}")
@@ -80,7 +80,7 @@ assert report.include?("messages: 20")
 assert report.include?("Caveats:")
 assert !report.include?("\e[")
 
-report, status = run_cli("virtual_partitions", "estimate-report", target_file)
+report, status = run_cli("virtual_partitions", "report", target_file)
 
 assert_equal 0, status
 assert report.include?("Virtual Partitions estimate for topic: #{DT.topic}")
@@ -89,7 +89,7 @@ missing = File.join(dir, "missing.json")
 not_found = false
 
 begin
-  run_cli("vps", "estimate-report", missing)
+  run_cli("vps", "report", missing)
 rescue Errno::ENOENT
   not_found = true
 end
@@ -105,7 +105,7 @@ File.write(
     settings: "x"
   )
 )
-report, status = run_cli("vps", "estimate-report", malformed)
+report, status = run_cli("vps", "report", malformed)
 
 assert_equal 1, status
 errors = {
@@ -118,4 +118,4 @@ assert_equal "#{errors}\n", report
 help, status = run_cli("vps", "help")
 
 assert_equal 0, status
-assert help.include?("estimate-report [path]")
+assert help.include?("report [path]")

@@ -38,17 +38,17 @@ RSpec.describe_current do
   it { expect(described_class.names).to include("virtual_partitions", "vps") }
 
   describe "#call" do
-    context 'when action is "estimate-report"' do
-      before { stub_const("ARGV", %w[vps estimate-report]) }
+    context 'when action is "report"' do
+      before { stub_const("ARGV", %w[vps report]) }
 
       it "displays the default report" do
-        command.call("estimate-report")
+        command.call("report")
 
         expect(report_cmd).to have_received(:new).with(nil)
         expect(report_instance).to have_received(:call)
       end
 
-      it 'assumes "estimate-report" as default action when none provided' do
+      it 'assumes "report" as default action when none provided' do
         command.call
 
         expect(report_cmd).to have_received(:new).with(nil)
@@ -56,10 +56,10 @@ RSpec.describe_current do
     end
 
     context "when a path is given after the action" do
-      before { stub_const("ARGV", %w[vps estimate-report path/to/file.json]) }
+      before { stub_const("ARGV", %w[vps report path/to/file.json]) }
 
       it "displays the given report" do
-        command.call("estimate-report")
+        command.call("report")
 
         expect(report_cmd).to have_received(:new).with("path/to/file.json")
       end
@@ -67,14 +67,14 @@ RSpec.describe_current do
 
     context "when the report cannot be displayed" do
       before do
-        stub_const("ARGV", %w[vps estimate-report])
+        stub_const("ARGV", %w[vps report])
         allow(report_instance)
           .to receive(:call)
           .and_raise(Karafka::Errors::CommandValidationError, "Estimate report is not valid: x")
       end
 
       it "prints the error and exits with an error" do
-        expect { command.call("estimate-report") }
+        expect { command.call("report") }
           .to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
           .and output("Estimate report is not valid: x\n").to_stdout
       end
@@ -83,18 +83,18 @@ RSpec.describe_current do
     context "when the report file is missing" do
       before do
         allow(report_cmd).to receive(:new).and_call_original
-        stub_const("ARGV", %w[vps estimate-report /nonexistent/report.json])
+        stub_const("ARGV", %w[vps report /nonexistent/report.json])
       end
 
       it "raises the system error" do
-        expect { command.call("estimate-report") }.to raise_error(Errno::ENOENT)
+        expect { command.call("report") }.to raise_error(Errno::ENOENT)
       end
     end
 
     context 'when action is "help"' do
       it "prints the available actions" do
         expect { command.call("help") }
-          .to output(/estimate-report \[path\].*\n.*help/).to_stdout
+          .to output(/report \[path\].*\n.*help/).to_stdout
       end
     end
 
@@ -102,7 +102,7 @@ RSpec.describe_current do
       it "raises UnrecognizedCommandError with appropriate message" do
         expect { command.call("invalid_action") }.to raise_error(
           Karafka::Errors::UnrecognizedCommandError,
-          "Unrecognized virtual partitions action: invalid_action"
+          "invalid_action"
         )
       end
     end

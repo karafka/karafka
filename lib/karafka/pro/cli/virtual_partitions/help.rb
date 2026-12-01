@@ -38,12 +38,12 @@ module Karafka
           def call
             puts <<~HELP
               Karafka vps commands:
-                estimate-report [path]  # Displays a Virtual Partitions Estimator JSON report
-                help                    # Describes available Virtual Partitions commands
+                report [path]  # Displays a Virtual Partitions Estimator JSON report
+                help           # Describes available Virtual Partitions commands
 
               Examples:
-                karafka vps estimate-report
-                karafka vps estimate-report path/to/report.json
+                karafka vps report
+                karafka vps report path/to/report.json
             HELP
           end
         end

@@ -28,7 +28,7 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# When the partitioner raises in every batch, karafka vps estimate-report should name the
+# When the partitioner raises in every batch, karafka vps report should name the
 # partitioner as the cause and not blame key skew
 
 setup_karafka
@@ -55,7 +55,7 @@ Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
   .new(concurrency: 5, batch_size: 10, partitioner: ->(_) { raise "boom" })
   .call(DT.topic, target_file: target_file)
 
-ARGV.replace(["vps", "estimate-report", target_file])
+ARGV.replace(["vps", "report", target_file])
 
 report = capture_stdout { Karafka::Cli.start }
 

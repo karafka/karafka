@@ -29,7 +29,7 @@
 # Contact: contact@karafka.io
 
 # Estimator defaults and the report file set in the consumer_groups.virtual_partitions.estimator
-# config should be used by the estimator and by karafka vps estimate-report run without a path
+# config should be used by the estimator and by karafka vps report run without a path
 
 dir = Dir.mktmpdir
 report_file = File.join(dir, "configured.json")
@@ -38,6 +38,8 @@ setup_karafka do |config|
   config.consumer_groups.virtual_partitions.estimator.report_file = report_file
   config.consumer_groups.virtual_partitions.estimator.sample_size = 5
   config.consumer_groups.virtual_partitions.estimator.distribution = :balanced
+  config.consumer_groups.virtual_partitions.estimator.min_recommended_score = 0
+  config.consumer_groups.virtual_partitions.estimator.min_maybe_score = 0
 end
 
 draw_topics do
@@ -63,8 +65,9 @@ result = Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
 assert_equal 5, result[:settings][:sample_size]
 assert_equal :balanced, result[:settings][:distribution]
 assert_equal 5, result[:summary][:messages]
+assert_equal :recommended, result[:summary][:verdict]
 
-ARGV.replace(%w[vps estimate-report])
+ARGV.replace(%w[vps report])
 status = 0
 
 report = capture_stdout do
