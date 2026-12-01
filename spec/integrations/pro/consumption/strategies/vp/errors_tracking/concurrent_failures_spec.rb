@@ -45,7 +45,7 @@ FAILED = Queue.new
 class Consumer < Karafka::BaseConsumer
   def consume
     if collapsed?
-      DT[:collapsed] << [errors_tracker.size, errors_tracker.counts.values.sum]
+      DT[:collapsed] << [errors_tracker.size, errors_tracker.all.size]
       return
     end
 
@@ -79,5 +79,5 @@ start_karafka_and_wait_until do
   DT[:collapsed].size >= 1
 end
 
-assert FAILED.size > 1
-assert_equal [FAILED.size, FAILED.size], DT[:collapsed].first
+assert_equal 10, FAILED.size
+assert_equal [10, 10], DT[:collapsed].first

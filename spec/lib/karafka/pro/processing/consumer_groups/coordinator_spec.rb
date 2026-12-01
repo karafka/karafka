@@ -159,6 +159,35 @@ RSpec.describe_current do
       end
     end
 
+    context "when another worker reaches the coordinator while the error is being tracked" do
+      let(:other_consumer) { instance_double(Karafka::BaseConsumer) }
+      let(:threads) { [] }
+      let(:blocked) { [] }
+
+      before do
+        allow(coordinator.errors_tracker).to receive(:<<).and_wrap_original do |original, error|
+          thread = Thread.new { coordinator.success!(other_consumer) }
+          threads << thread
+
+          100.times do
+            break if thread.status == "sleep" || !thread.alive?
+
+            sleep(0.01)
+          end
+
+          blocked << (thread.status == "sleep")
+          original.call(error)
+        end
+
+        coordinator.failure!(consumer, StandardError.new)
+        threads.each(&:join)
+      end
+
+      it "expect to track the error under the coordinator lock" do
+        expect(blocked).to eq([true])
+      end
+    end
+
     context "when many virtual partitions fail at the same time" do
       let(:threads_count) { 8 }
       let(:failures_per_thread) { 1_000 }
