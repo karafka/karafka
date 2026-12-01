@@ -259,6 +259,44 @@ RSpec.describe_current do
     end
   end
 
+  # `client.pause` fires from the worker threads (consumer `#pause`), while the listener thread
+  # refreshes and resets the pause tracking at the same time
+  context "when partitions are paused from many threads while the listener refreshes" do
+    let(:workers) { 4 }
+    let(:pauses_per_worker) { 5_000 }
+
+    before { allow(::Process).to receive(:clock_gettime).and_call_original }
+
+    it "does not raise and does not lose any pause" do
+      errors = Queue.new
+
+      threads = Array.new(workers) do |worker|
+        Thread.new do
+          pauses_per_worker.times do |i|
+            refresher.on_client_pause(pause_event(topic: "t#{worker}-#{i / 50}", partition: i % 50))
+          rescue => e
+            errors << e
+          end
+        end
+      end
+
+      listener = Thread.new do
+        refresher.on_client_events_poll(tick_event) while threads.any?(&:alive?)
+      end
+
+      threads.each(&:join)
+      listener.join
+
+      expect(errors.size).to eq(0)
+
+      # Lets all the pauses reach the pause age and the next refresh become due
+      sleep(0.01)
+      refresher.on_client_events_poll(tick_event)
+
+      expect(registry.fetch(client_name).values.sum(&:size)).to eq(workers * pauses_per_worker)
+    end
+  end
+
   describe "#on_rebalance_partitions_revoked" do
     it "evicts stored data and stops tracking all pauses" do
       refresher.on_client_pause(pause_event)
