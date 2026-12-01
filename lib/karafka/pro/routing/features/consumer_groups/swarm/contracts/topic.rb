@@ -64,7 +64,7 @@ module Karafka
                   end
                 end
 
-                # Make sure that if range is defined it fits number of nodes (except infinity)
+                # Make sure that nodes include at least one existing node
                 # As it may be a common error to accidentally define a node that will never be
                 # reached
                 virtual do |data, errors|
