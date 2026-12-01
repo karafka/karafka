@@ -75,6 +75,7 @@
 - [Fix] Stop one idle or slow connection from blocking the Kubernetes liveness and readiness probe server until it closes: read the request line within `client_read_timeout` (new listener option, 5 seconds by default) and up to 8 KB, then close the connection, so later probes are answered again.
 - [Fix] [Pro] Report a `virtual_partitions` `partitioner` that does not respond to `#call` (e.g. `partitioner: :key`) as a validation error instead of failing with `KeyError`, and say that `delay_by` and `expire_in` need a positive integer (0 is rejected).
 - [Fix] [Pro] Report an empty swarm `nodes` (`swarm(nodes: [])` or `swarm(nodes: {})`) as a validation error instead of failing with `NoMethodError`.
+- [Fix] [Pro] Accept a beginless swarm `nodes` range (e.g. `swarm(nodes: ..2)`) as starting at node 0 instead of failing with `RangeError`, as endless ranges (`1..`) already are.
 - [Fix] [Pro] Unsubscribe again before closing a dynamic multiplexing listener that was scaled down and then scaled up. Before, such a listener skipped the unsubscribe on each later stop.
 - [Fix] [Pro] Do not judge a dynamic multiplexing listener restarted by an upscale on the statistics of its previous consumer. Before, it could be scaled down again at once, before it got an assignment, and cycle between up and down.
 - [Fix] Raise `InvalidLicenseTokenError` on JRuby for a license token whose ciphertext is not below the public key modulus (e.g. one signed with another key). Before, a Java `DataLengthException` or `ArrayIndexOutOfBoundsException` was raised.
