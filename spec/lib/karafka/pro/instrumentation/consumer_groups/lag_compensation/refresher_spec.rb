@@ -259,8 +259,6 @@ RSpec.describe_current do
     end
   end
 
-  # `client.pause` fires from the worker threads (consumer `#pause`), while the listener thread
-  # refreshes and resets the pause tracking at the same time
   context "when partitions are paused from many threads while the listener refreshes" do
     let(:workers) { 4 }
     let(:pauses_per_worker) { 5_000 }
@@ -297,8 +295,6 @@ RSpec.describe_current do
     end
   end
 
-  # Resuming on the listener thread drops topics it empties, while the worker threads add new
-  # partitions to the same topics
   context "when partitions are paused from many threads while the listener resumes others" do
     let(:workers) { 4 }
     let(:pauses_per_worker) { 5_000 }
@@ -313,9 +309,10 @@ RSpec.describe_current do
         Thread.new do
           pauses_per_worker.times do |i|
             topic = "t#{worker}-#{i / 2}"
-            refresher.on_client_pause(pause_event(topic: topic, partition: i % 2))
-            # The first partition of each topic is resumed while its second one gets paused
-            to_resume << topic if i.even?
+            partition = i % 2
+
+            refresher.on_client_pause(pause_event(topic: topic, partition: partition))
+            to_resume << topic if partition.zero?
           rescue => e
             errors << e
           end

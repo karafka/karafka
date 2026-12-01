@@ -73,7 +73,7 @@ module Karafka
             #
             # @param event [Karafka::Core::Monitoring::Event] pause event
             def on_client_pause(event)
-              synchronize(event[:subscription_group].id) do |state|
+              with_state(event[:subscription_group].id) do |state|
                 state[:paused][event[:topic]][event[:partition]] = monotonic_now
                 state[:client_name] = event[:caller].name
               end
@@ -88,7 +88,7 @@ module Karafka
             #
             # @param event [Karafka::Core::Monitoring::Event] resume event
             def on_client_resume(event)
-              synchronize(event[:subscription_group].id) do |state|
+              with_state(event[:subscription_group].id) do |state|
                 # Fetch with a fallback not to auto-build tracking of an untracked topic
                 partitions = state[:paused].fetch(event[:topic], nil)
 
@@ -108,7 +108,7 @@ module Karafka
               # would eat into the shutdown time budget for no benefit
               return if Karafka::App.done?
 
-              state = synchronize(event[:subscription_group].id, &:itself)
+              state = state_for(event[:subscription_group].id)
 
               state[:runner].call(event[:caller], state)
             rescue => e
@@ -130,7 +130,7 @@ module Karafka
             #
             # @param event [Karafka::Core::Monitoring::Event] revocation event
             def on_rebalance_partitions_revoked(event)
-              client_name = synchronize(event[:subscription_group].id) do |state|
+              client_name = with_state(event[:subscription_group].id) do |state|
                 # Clear (instead of a reassignment) preserves the auto-building behavior
                 state[:paused].clear
                 state[:client_name]
@@ -141,14 +141,23 @@ module Karafka
 
             private
 
+            # @param subscription_group_id [String]
+            # @return [Hash] mutable state of a given subscription group. The mutex guards only
+            #   the cross-thread auto-building; access to the pause tracking needs `#with_state`.
+            def state_for(subscription_group_id)
+              @mutex.synchronize do
+                @states[subscription_group_id]
+              end
+            end
+
             # Runs the block with the state of a given subscription group under the mutex. The
-            # mutex guards the cross-thread auto-building and the pause tracking, which changes
-            # from the worker threads (`client.pause`) while the listener thread reads it.
+            # mutex guards the pause tracking, which changes from the worker threads
+            # (`client.pause`) while the listener thread reads it.
             #
             # @param subscription_group_id [String]
             # @yieldparam state [Hash] mutable state of a given subscription group
             # @return [Object] block result
-            def synchronize(subscription_group_id)
+            def with_state(subscription_group_id)
               @mutex.synchronize do
                 yield(@states[subscription_group_id])
               end
@@ -172,7 +181,7 @@ module Karafka
             # @param state [Hash] subscription group state with pause timestamps
             # @return [Hash{String => Array<Integer>}] partitions that stayed paused for at
             #   least the configured pause age
-            # @note Needs to run under the mutex
+            # @note Caller must hold `@mutex` (reads the pause tracking).
             def long_paused_for(state)
               threshold = monotonic_now - pause_age
               result = {}
