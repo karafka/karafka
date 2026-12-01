@@ -75,8 +75,8 @@ module Karafka
                   # keys in the hash and values are partitions
                   nodes = nodes.keys if nodes.is_a?(Hash)
 
-                  # Defaults
-                  next if nodes.first.zero? && nodes.include?(Float::INFINITY)
+                  # Defaults. `#include?` and not `#first` as a beginless range has no first node
+                  next if nodes.include?(0) && nodes.include?(Float::INFINITY)
 
                   # If our expectation towards which node should run things matches at least one
                   # node, then it's ok
