@@ -51,7 +51,6 @@ class Consumer < Karafka::BaseConsumer
 
     return unless DT[:collapsed].empty?
 
-    # Release all the virtual partitions at once, so they fail at the same time
     ARRIVED << true
     10.times { GO << true } if ARRIVED.size == 10
     GO.pop(timeout: 10)
