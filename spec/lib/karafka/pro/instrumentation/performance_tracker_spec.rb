@@ -252,6 +252,19 @@ RSpec.describe_current do
         expect(errors.size).to eq(0)
         expect(tracker.processing_time_p95(group_id, topic, 0)).to be_a(Numeric)
       end
+
+      it "keeps only the last 200 samples" do
+        200.times do
+          tracker.on_consumer_consumed(
+            Karafka::Core::Monitoring::Event.new(
+              "consumer.consumed",
+              { caller: consumer, time: 1 }
+            )
+          )
+        end
+
+        expect(tracker.processing_time_p95(group_id, topic, 0)).to eq(1)
+      end
     end
 
     context "when another thread calls a locked method from inside one" do
