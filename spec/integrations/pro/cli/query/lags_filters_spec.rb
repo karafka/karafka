@@ -85,7 +85,7 @@ assert_equal(
 
 # The not routed consumer group is limited to the topic as well
 assert_equal(
-  [[DT.groups[0], DT.topics[0], 2], [DT.groups[2], DT.topics[0], 1]],
+  [[DT.groups[0], DT.topics[0], 2], [DT.groups[2], DT.topics[0], 1]].sort,
   summary(query("--topic_name", DT.topics[0])).select { |row| DT.groups.first(3).include?(row.first) }
 )
 

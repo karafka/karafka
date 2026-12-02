@@ -708,22 +708,22 @@ end
 # @note `Cli::Query` reopens the process stdout, so we capture it in a file, not a `StringIO`
 def karafka_query(*args)
   ARGV.replace(["query", *args])
-  output = Tempfile.create("query")
-  output.sync = true
   status = 0
-  $stdout = output
 
-  begin
-    Karafka::Cli.start
-  rescue SystemExit => e
-    status = e.status
-  ensure
-    $stdout = STDOUT
+  Tempfile.create("query") do |output|
+    output.sync = true
+    $stdout = output
+
+    begin
+      Karafka::Cli.start
+    rescue SystemExit => e
+      status = e.status
+    ensure
+      $stdout = STDOUT
+    end
+
+    [JSON.parse(File.read(output.path)), status]
   end
-
-  [JSON.parse(File.read(output.path)), status]
-ensure
-  output&.close
 end
 
 # Runs a paginated `karafka query` action and collects the rows of all its pages. Other specs
