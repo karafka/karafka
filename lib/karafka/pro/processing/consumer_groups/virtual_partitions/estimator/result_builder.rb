@@ -150,9 +150,9 @@ module Karafka
               # @param score [Integer]
               # @return [Symbol]
               def verdict(score)
-                if score >= @config.recommended_score
+                if score >= @config.recommended_threshold
                   :recommended
-                elsif score >= @config.maybe_score
+                elsif score >= @config.maybe_threshold
                   :maybe
                 else
                   :not_recommended

@@ -43,16 +43,16 @@ module Karafka
         private_constant :ERROR_EXIT_CODE
 
         # @param action [String] action we want to take
-        def call(action = "estimate-report")
+        def call(action = "report")
           case action
-          when "estimate-report"
-            EstimateReport.new(report_path).call
+          when "report"
+            Report.new(report_path).call
           when "help"
             Help.new.call
           else
             raise(
               Karafka::Errors::UnrecognizedCommandError,
-              "Unrecognized virtual partitions action: #{action}"
+              action
             )
           end
         rescue Karafka::Errors::CommandValidationError => e

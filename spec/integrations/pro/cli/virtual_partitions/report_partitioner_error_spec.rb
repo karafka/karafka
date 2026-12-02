@@ -28,17 +28,10 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# Estimator defaults and the report file set in the consumer_groups.virtual_partitions.estimator
-# config should be used by the estimator and by karafka vps estimate-report run without a path
+# When the partitioner raises in every batch, karafka vps report should name the
+# partitioner as the cause and not blame key skew
 
-dir = Dir.mktmpdir
-report_file = File.join(dir, "configured.json")
-
-setup_karafka do |config|
-  config.consumer_groups.virtual_partitions.estimator.report_file = report_file
-  config.consumer_groups.virtual_partitions.estimator.sample_size = 5
-  config.consumer_groups.virtual_partitions.estimator.distribution = :balanced
-end
+setup_karafka
 
 draw_topics do
   topic DT.topic do
@@ -53,27 +46,21 @@ draw_routes do
 end
 
 DT.uuids(20).each do |key|
-  produce(DT.topic, key, partition: 0, key: key)
+  produce(DT.topic, key, key: key)
 end
 
-result = Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
-  .new(batch_size: 10)
-  .call(DT.topic, target_file: report_file)
+target_file = File.join(Dir.mktmpdir, "report.json")
 
-assert_equal 5, result[:settings][:sample_size]
-assert_equal :balanced, result[:settings][:distribution]
-assert_equal 5, result[:summary][:messages]
+Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
+  .new(concurrency: 5, batch_size: 10, partitioner: ->(_) { raise "boom" })
+  .call(DT.topic, target_file: target_file)
 
-ARGV.replace(%w[vps estimate-report])
-status = 0
+ARGV.replace(["vps", "report", target_file])
 
-report = capture_stdout do
-  Karafka::Cli.start
-rescue SystemExit => e
-  status = e.status
-end
+report = capture_stdout { Karafka::Cli.start }
 
-assert_equal 0, status
-assert report.include?("Virtual Partitions estimate for topic: #{DT.topic}")
-assert report.include?("distribution: balanced")
-assert report.include?("sample_size: 5")
+assert report.include?("collapsed: 2")
+assert report.include?("verdict: not_recommended")
+assert report.include?("The partitioner raised an error in every batch")
+assert report.include?("Fix the partitioner and run the estimate again.")
+assert !report.include?("a few keys hold most of the messages")

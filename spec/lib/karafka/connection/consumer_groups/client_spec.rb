@@ -259,10 +259,15 @@ RSpec.describe_current do
 
     [true, "true"].each do |auto_create|
       context "when subscribed topic does not exist and auto creation is #{auto_create.inspect}" do
-        before do
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": auto_create))
+        # Auto creation is resolved when the client is built, so we stub it before that
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": auto_create))
+          end
+        end
 
+        before do
           client.batch_poll
         end
 
@@ -284,10 +289,15 @@ RSpec.describe_current do
 
     [false, "false"].each do |auto_create|
       context "when subscribed topic does not exist and auto creation is #{auto_create.inspect}" do
-        before do
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": auto_create))
+        # Auto creation is resolved when the client is built, so we stub it before that
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": auto_create))
+          end
+        end
 
+        before do
           # Not running, so the error is not retried
           client.batch_poll
         rescue Rdkafka::RdkafkaError
@@ -368,6 +378,47 @@ RSpec.describe_current do
         it "expect not to report it" do
           expect(Karafka.monitor).not_to have_received(:instrument).with("error.occurred", any_args)
         end
+      end
+    end
+
+    context "when a fatal error is raised" do
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL, fatal: true) }
+
+      before do
+        # Long enough for a retry
+        allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
+        allow(kafka).to receive(:poll).and_invoke(->(_) { raise error }, ->(_) {})
+      end
+
+      it "expect to raise it without retrying" do
+        expect { client.batch_poll }.to raise_error(error)
+        expect(kafka).to have_received(:poll).once
+      end
+
+      it "expect to report it as an error" do
+        expect { client.batch_poll }.to raise_error(error)
+
+        expect(Karafka.monitor).to have_received(:instrument).with(
+          "error.occurred",
+          caller: client,
+          error: error,
+          type: "connection.client.poll.error"
+        ).once
+      end
+    end
+
+    context "when the same error is not fatal" do
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL) }
+
+      before do
+        # Long enough for a retry
+        allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
+        allow(kafka).to receive(:poll).and_invoke(->(_) { raise error }, ->(_) {})
+      end
+
+      it "expect to retry the poll" do
+        client.batch_poll
+        expect(kafka).to have_received(:poll).at_least(:twice)
       end
     end
   end
