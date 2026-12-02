@@ -6,7 +6,7 @@
 # If new consumer is not fenced, it will run forever and spec will timeout
 #
 # Closing the fenced consumer fails and that failure is reported as a librdkafka.error. The fatal
-# poll error is raised, so the listener fetch loop reports it and resets the client
+# poll error is raised, so the listener fetch loop may report it too
 
 GROUP_INSTANCE_ID = SecureRandom.uuid
 

@@ -2,7 +2,8 @@
 
 # A static member fenced by another consumer with the same group.instance.id gets a fatal
 # fenced_instance_id error. Its librdkafka handle is then unusable, so Karafka should raise, reset
-# the client and consume again once the member that fenced it is gone.
+# the client and consume again once the member that fenced it is gone. With the classic protocol,
+# Karafka rejoining after the reset fences that other member in turn.
 
 FENCED_POLL_ERROR = ["connection.client.poll.error", :fenced_instance_id].freeze
 
@@ -43,9 +44,11 @@ start_karafka_and_wait_until do
     deadline = Time.now + 30
 
     begin
-      rogue.poll(500) while Time.now < deadline && !DT[:errors].include?(FENCED_POLL_ERROR)
+      rogue.poll(500) while Time.now < deadline
     rescue Rdkafka::RdkafkaError => e
       raise unless e.code == :fenced_instance_id
+
+      DT[:rogue_fenced] = true
     end
 
     rogue.close
@@ -59,4 +62,5 @@ end
 
 assert DT[:errors].include?(FENCED_POLL_ERROR)
 assert DT[:errors].include?(["connection.listener.fetch_loop.error", :fenced_instance_id])
+assert DT.key?(:rogue_fenced)
 assert_equal [], after - DT[:consumed]
