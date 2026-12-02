@@ -1047,4 +1047,8 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       expect(admin.isolation_level).to eq(Karafka::Admin::IsolationLevels::READ_UNCOMMITTED)
     end
   end
+
+  describe ".isolation_level" do
+    it { expect(described_class.isolation_level).to eq(Karafka::Admin::IsolationLevels::READ_COMMITTED) }
+  end
 end

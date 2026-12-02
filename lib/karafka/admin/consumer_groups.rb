@@ -148,6 +148,11 @@ module Karafka
         def describe(*group_ids)
           new.describe(*group_ids)
         end
+
+        # @see #isolation_level
+        def isolation_level
+          new.isolation_level
+        end
       end
 
       # Moves the offset on a given group and provided topic to the requested location
