@@ -224,6 +224,6 @@ RSpec.describe_current do
       expect(failure.to_h.keys).to eq(%i[schema_version ok error details meta])
     end
 
-    it { expect(Karafka::Pro::Actions::Result::SCHEMA_VERSION).to eq(1) }
+    it { expect(Karafka::Pro::Actions::Result::SCHEMA_VERSION).to eq(2) }
   end
 end

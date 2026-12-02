@@ -51,7 +51,7 @@ $stdout = STDOUT
 
 result = JSON.parse(File.read(output.path))
 
-assert_equal 1, result["schema_version"]
+assert_equal 2, result["schema_version"]
 assert_equal true, result["ok"]
 assert_equal ["broker"], result["meta"]["sources"]
 assert_equal 1, result["meta"]["page"]
