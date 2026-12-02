@@ -406,104 +406,48 @@ module Karafka
       end
     end
 
-    # Instance methods - these use the custom kafka configuration
+    # Instance methods - these use the custom kafka configuration. Those that only forward to
+    # `Topics` and `ConsumerGroups` take the same arguments, so see there for their details.
 
-    # @param topic_name [String, Symbol] topic name
-    # @param partition [Integer] partition
-    # @param count [Integer] how many messages we want to get at most
-    # @param start_offset [Integer, Time] offset from which we should start
-    # @param settings [Hash] kafka extra settings (optional)
     # @see Topics#read
-    def read_topic(topic_name, partition, count, start_offset = -1, settings = {})
-      topics_admin.read(topic_name, partition, count, start_offset, settings)
+    def read_topic(...)
+      topics_admin.read(...)
     end
 
-    # @param topic_name [String] topic name
-    # @param partition_count [Integer] number of partitions for this topic
-    # @param replication_factor [Integer] number of replicas
-    # @param topic_config [Hash] topic config details
-    # @param validate_only [Boolean] should the broker only validate the request
-    # @param operation_timeout_ms [Integer, nil] broker operation timeout
-    # @param request_timeout_ms [Integer, nil] request timeout
-    # @param braceless_topic_config [Hash] topic config details given without braces
-    # @option braceless_topic_config [String] any topic config name, e.g. `"cleanup.policy"`
     # @see Topics#create
-    def create_topic(
-      topic_name,
-      partition_count,
-      replication_factor,
-      topic_config = {},
-      validate_only: false,
-      operation_timeout_ms: nil,
-      request_timeout_ms: nil,
-      **braceless_topic_config
-    )
-      topics_admin.create(
-        topic_name,
-        partition_count,
-        replication_factor,
-        topic_config,
-        validate_only: validate_only,
-        operation_timeout_ms: operation_timeout_ms,
-        request_timeout_ms: request_timeout_ms,
-        **braceless_topic_config
-      )
+    def create_topic(...)
+      topics_admin.create(...)
     end
 
-    # @param topic_name [String] topic name
     # @see Topics#delete
-    def delete_topic(topic_name)
-      topics_admin.delete(topic_name)
+    def delete_topic(...)
+      topics_admin.delete(...)
     end
 
-    # @param topic_name [String] topic name
-    # @param partition_count [Integer] total number of partitions we expect to end up with
-    # @param validate_only [Boolean] should the broker only validate the request
-    # @param operation_timeout_ms [Integer, nil] broker operation timeout
-    # @param request_timeout_ms [Integer, nil] request timeout
     # @see Topics#create_partitions
-    def create_partitions(
-      topic_name,
-      partition_count,
-      validate_only: false,
-      operation_timeout_ms: nil,
-      request_timeout_ms: nil
-    )
-      topics_admin.create_partitions(
-        topic_name,
-        partition_count,
-        validate_only: validate_only,
-        operation_timeout_ms: operation_timeout_ms,
-        request_timeout_ms: request_timeout_ms
-      )
+    def create_partitions(...)
+      topics_admin.create_partitions(...)
     end
 
-    # @param name_or_hash [String, Symbol, Hash] topic name or hash with topics and partitions
-    # @param partition [Integer, nil] partition (nil when using hash format)
     # @see Topics#read_watermark_offsets
-    def read_watermark_offsets(name_or_hash, partition = nil)
-      topics_admin.read_watermark_offsets(name_or_hash, partition)
+    def read_watermark_offsets(...)
+      topics_admin.read_watermark_offsets(...)
     end
 
-    # @param topic_partition_offsets [Hash{String => Array<Hash>}] topics with partition specs
-    # @param isolation_level [Integer, nil] optional isolation level constant
     # @see Topics#read_partition_offsets
-    def read_partition_offsets(topic_partition_offsets, isolation_level: nil)
-      topics_admin.read_partition_offsets(topic_partition_offsets, isolation_level: isolation_level)
+    def read_partition_offsets(...)
+      topics_admin.read_partition_offsets(...)
     end
 
-    # @param topic_partition_offsets [Hash{String => Array<Hash>}] topics with partition specs
-    # @return [Array<Hash>] new low watermark offsets of the partitions
     # @note This operation is destructive and irreversible.
     # @see Topics#delete_records
-    def delete_records(topic_partition_offsets)
-      topics_admin.delete_records(topic_partition_offsets)
+    def delete_records(...)
+      topics_admin.delete_records(...)
     end
 
-    # @param topic_name [String] name of the topic we're interested in
     # @see Topics#info
-    def topic_info(topic_name)
-      topics_admin.info(topic_name)
+    def topic_info(...)
+      topics_admin.info(...)
     end
 
     # @param topic_names [Array<String>] names of the topics to describe
@@ -518,53 +462,31 @@ module Karafka
       )
     end
 
-    # @param group_id [String] group for which we want to move offsets
-    # @param topics_with_partitions_and_offsets [Hash] hash with topics and settings
     # @see ConsumerGroups#seek
-    def seek_consumer_group(group_id, topics_with_partitions_and_offsets)
-      consumer_groups_admin.seek(
-        group_id,
-        topics_with_partitions_and_offsets
-      )
+    def seek_consumer_group(...)
+      consumer_groups_admin.seek(...)
     end
 
-    # @param previous_name [String] old consumer group name
-    # @param new_name [String] new consumer group name
-    # @param topics [Array<String>] topics for which we want to copy offsets
     # @see ConsumerGroups#copy
-    def copy_consumer_group(previous_name, new_name, topics)
-      consumer_groups_admin.copy(previous_name, new_name, topics)
+    def copy_consumer_group(...)
+      consumer_groups_admin.copy(...)
     end
 
-    # @param previous_name [String] old consumer group name
-    # @param new_name [String] new consumer group name
-    # @param topics [Array<String>] topics for which we want to migrate offsets
-    # @param delete_previous [Boolean] should we delete previous consumer group after rename
     # @see ConsumerGroups#rename
-    def rename_consumer_group(previous_name, new_name, topics, delete_previous: true)
-      consumer_groups_admin.rename(
-        previous_name,
-        new_name,
-        topics,
-        delete_previous: delete_previous
-      )
+    def rename_consumer_group(...)
+      consumer_groups_admin.rename(...)
     end
 
-    # @param group_id [String] group name
     # @see ConsumerGroups#delete
-    def delete_consumer_group(group_id)
-      consumer_groups_admin.delete(group_id)
+    def delete_consumer_group(...)
+      consumer_groups_admin.delete(...)
     end
 
-    # @param group_id [String] consumer group id
-    # @param topics_with_partitions [Array<String>, Hash{String => Array<Integer>}] topics or
-    #   topics with partitions for which we want to delete committed offsets
     # @see ConsumerGroups#delete_offsets
-    def delete_consumer_group_offsets(group_id, topics_with_partitions)
-      consumer_groups_admin.delete_offsets(group_id, topics_with_partitions)
+    def delete_consumer_group_offsets(...)
+      consumer_groups_admin.delete_offsets(...)
     end
 
-    # @return [Array<Hash>] array of `{ group_id:, state: }` entries
     # @see ConsumerGroups#list
     def list_consumer_groups
       consumer_groups_admin.list
@@ -577,21 +499,14 @@ module Karafka
       consumer_groups_admin.describe(*group_ids)
     end
 
-    # @param group_id [String] group id to trigger rebalance for
     # @see ConsumerGroups#trigger_rebalance
-    def trigger_rebalance(group_id)
-      consumer_groups_admin.trigger_rebalance(group_id)
+    def trigger_rebalance(...)
+      consumer_groups_admin.trigger_rebalance(...)
     end
 
-    # @param groups_with_topics [Hash{String => Array<String>}] hash with group
-    #   names with array of topics
-    # @param active_topics_only [Boolean] if set to false, will select also inactive topics
     # @see ConsumerGroups#read_lags_with_offsets
-    def read_lags_with_offsets(groups_with_topics = {}, active_topics_only: true)
-      consumer_groups_admin.read_lags_with_offsets(
-        groups_with_topics,
-        active_topics_only: active_topics_only
-      )
+    def read_lags_with_offsets(...)
+      consumer_groups_admin.read_lags_with_offsets(...)
     end
 
     # @param group_ids [Array<String>] consumer groups to read
