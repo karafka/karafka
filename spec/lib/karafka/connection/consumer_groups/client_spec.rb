@@ -370,6 +370,47 @@ RSpec.describe_current do
         end
       end
     end
+
+    context "when a fatal error is raised" do
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL, fatal: true) }
+
+      before do
+        # Long enough for a retry
+        allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
+        allow(kafka).to receive(:poll).and_invoke(->(_) { raise error }, ->(_) {})
+      end
+
+      it "expect to raise it without retrying" do
+        expect { client.batch_poll }.to raise_error(error)
+        expect(kafka).to have_received(:poll).once
+      end
+
+      it "expect to report it as an error" do
+        expect { client.batch_poll }.to raise_error(error)
+
+        expect(Karafka.monitor).to have_received(:instrument).with(
+          "error.occurred",
+          caller: client,
+          error: error,
+          type: "connection.client.poll.error"
+        ).once
+      end
+    end
+
+    context "when the same error is not fatal" do
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL) }
+
+      before do
+        # Long enough for a retry
+        allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
+        allow(kafka).to receive(:poll).and_invoke(->(_) { raise error }, ->(_) {})
+      end
+
+      it "expect to retry the poll" do
+        client.batch_poll
+        expect(kafka).to have_received(:poll).at_least(:twice)
+      end
+    end
   end
 
   describe "#reset" do

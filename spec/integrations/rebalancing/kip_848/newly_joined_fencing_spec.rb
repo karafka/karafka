@@ -5,12 +5,17 @@
 #
 # If new consumer is not fenced, it will run forever and spec will timeout
 #
-# Closing the fenced consumer fails and that failure is reported as a librdkafka.error
+# Closing the fenced consumer fails and that failure is reported as a librdkafka.error. The fatal
+# poll error is raised, so the listener fetch loop may report it too
 
 GROUP_INSTANCE_ID = SecureRandom.uuid
 
 setup_karafka(
-  allow_errors: %w[connection.client.poll.error librdkafka.error],
+  allow_errors: %w[
+    connection.client.poll.error
+    connection.listener.fetch_loop.error
+    librdkafka.error
+  ],
   consumer_group_protocol: true
 ) do |config|
   config.kafka[:"group.instance.id"] = GROUP_INSTANCE_ID

@@ -46,7 +46,7 @@ module Karafka
         COOP_UNSUBSCRIBE_FACTOR = 0.5
 
         # Errors upon which we early report that something is off without retrying prior to the
-        # report. Aside from those we ALWAYS early report on any fatal error.
+        # report. Aside from those we ALWAYS early report and raise on any fatal error.
         EARLY_REPORT_ERRORS = [
           :inconsistent_group_protocol, # 23
           :max_poll_exceeded, # -147
@@ -81,6 +81,10 @@ module Karafka
           @buffer = RawMessagesBuffer.new
           @rebalance_manager = RebalanceManager.new(@subscription_group.id, @buffer)
           @rebalance_callback = Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
+            @subscription_group,
+            id
+          )
+          @offset_commit_callback = Instrumentation::Callbacks::ConsumerGroups::OffsetCommit.new(
             @subscription_group,
             id
           )
@@ -745,8 +749,12 @@ module Karafka
             return e.details
           end
 
-          # Any fatal error should always cause early report
-          early_report = true if e.fatal?
+          # Any fatal error should always cause early report. It also leaves the librdkafka handle
+          # unusable, so we never retry it and let the listener reset the client instead
+          if e.fatal?
+            early_report = true
+            retryable = false
+          end
           # Partition errors may skip their message on retry, so we report them
           early_report = true if e.details.key?(:offset)
 
@@ -786,6 +794,7 @@ module Karafka
 
           config = Rdkafka::Config.new(@subscription_group.kafka)
           config.consumer_rebalance_listener = @rebalance_callback
+          config.consumer_offset_commit_listener = @offset_commit_callback
           # We want to manage the events queue independently from the messages queue. Thanks to that
           # we can ensure, that we get statistics and errors often enough even when not polling
           # new messages. This allows us to report statistics while data is still being processed
