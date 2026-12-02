@@ -17,8 +17,6 @@ end
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    # Blocks the listener past max.poll.interval.ms once, so the next poll returns
-    # max_poll_exceeded
     unless DT.key?(:slept)
       DT[:slept] << Time.now
       sleep(10)
