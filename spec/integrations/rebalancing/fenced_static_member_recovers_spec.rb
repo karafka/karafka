@@ -5,17 +5,13 @@
 # the client and consume again once the member that fenced it is gone. With the classic protocol,
 # Karafka rejoining after the reset fences that other member in turn.
 
-FENCED_POLL_ERROR = ["connection.client.poll.error", :fenced_instance_id].freeze
-
 setup_karafka(allow_errors: true) do |config|
   config.kafka[:"group.instance.id"] = "#{DT.group}-static"
   config.kafka[:"session.timeout.ms"] = 10_000
 end
 
 Karafka.monitor.subscribe("error.occurred") do |event|
-  error = event[:error]
-  code = error.respond_to?(:code) ? error.code : error.class.name
-  DT[:errors] << [event[:type], code]
+  DT[:errors] << [event[:type], event[:error].code]
 end
 
 class Consumer < Karafka::BaseConsumer
@@ -36,8 +32,6 @@ start_karafka_and_wait_until do
   sleep(0.5)
 
   if fenced_at.nil? && (before - DT[:consumed]).empty?
-    # Joins with the same group.instance.id, which fences the Karafka member. Once Karafka resets
-    # and rejoins, it fences this consumer in turn
     kafka = Karafka::App.subscription_groups.values.flatten.first.kafka
     rogue = Rdkafka::Config.new(kafka.merge("client.id": "rogue")).consumer
     rogue.subscribe(DT.topic)
@@ -60,7 +54,7 @@ start_karafka_and_wait_until do
   fenced_at && ((after - DT[:consumed]).empty? || Time.now - fenced_at > 90)
 end
 
-assert DT[:errors].include?(FENCED_POLL_ERROR)
+assert DT[:errors].include?(["connection.client.poll.error", :fenced_instance_id])
 assert DT[:errors].include?(["connection.listener.fetch_loop.error", :fenced_instance_id])
 assert DT.key?(:rogue_fenced)
 assert_equal [], after - DT[:consumed]

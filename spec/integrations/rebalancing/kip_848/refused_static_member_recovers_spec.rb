@@ -6,16 +6,12 @@
 
 GROUP_INSTANCE_ID = SecureRandom.uuid
 
-REFUSED_RESET = ["connection.listener.fetch_loop.error", :unreleased_instance_id].freeze
-
 setup_karafka(allow_errors: true, consumer_group_protocol: true) do |config|
   config.kafka[:"group.instance.id"] = GROUP_INSTANCE_ID
 end
 
 Karafka.monitor.subscribe("error.occurred") do |event|
-  error = event[:error]
-  code = error.respond_to?(:code) ? error.code : error.class.name
-  DT[:errors] << [event[:type], code]
+  DT[:errors] << [event[:type], event[:error].code]
 end
 
 class Consumer < Karafka::BaseConsumer
@@ -45,8 +41,7 @@ older = Thread.new do
 
   deadline = Time.now + 60
 
-  # Stays until Karafka was refused and reset at least once
-  until DT[:errors].include?(REFUSED_RESET) || Time.now > deadline
+  until DT[:errors].include?(["connection.listener.fetch_loop.error", :unreleased_instance_id]) || Time.now > deadline
     DT[:older_consumed] << consumer.poll(500)&.payload
   end
 
@@ -70,5 +65,5 @@ end
 older.join
 
 assert DT[:errors].include?(["connection.client.poll.error", :unreleased_instance_id])
-assert DT[:errors].include?(REFUSED_RESET)
+assert DT[:errors].include?(["connection.listener.fetch_loop.error", :unreleased_instance_id])
 assert_equal [], after - DT[:consumed]

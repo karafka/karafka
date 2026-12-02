@@ -372,8 +372,7 @@ RSpec.describe_current do
     end
 
     context "when a fatal error is raised" do
-      # 82 is fenced_instance_id
-      let(:error) { Rdkafka::RdkafkaError.new(82, fatal: true) }
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL, fatal: true) }
 
       before do
         # Long enough for a retry
@@ -399,7 +398,7 @@ RSpec.describe_current do
     end
 
     context "when the same error is not fatal" do
-      let(:error) { Rdkafka::RdkafkaError.new(82) }
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL) }
 
       before do
         # Long enough for a retry
