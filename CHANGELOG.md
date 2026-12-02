@@ -89,6 +89,7 @@
 - [Fix] Make `Karafka::Admin.describe_consumer_groups` return for consumer group ids with UTF-8 non-ASCII characters. Before, it retried until killed, as librdkafka returns the ids as BINARY.
 - [Fix] [Pro] Raise `OpenSSL::PKey::RSAError` on JRuby when decrypting a direct mode payload that is not below the private key modulus. Before, a Java `DataLengthException` or `ArrayIndexOutOfBoundsException` was raised.
 - [Fix] [Pro] Say on JRuby that encryption `mode: :envelope` needs MRI (JRuby-OpenSSL has no `OpenSSL::PKey#encrypt`/`#decrypt`) and that `:direct` mode works, instead of asking for an openssl gem upgrade that cannot help.
+- [Fix] Raise fatal librdkafka poll errors (e.g. `fenced_instance_id` or, with KIP-848, `unreleased_instance_id` for a static member) instead of retrying them, so the listener resets the client after `reset_backoff`. Before, the subscription group kept polling the dead consumer and consumed nothing until the process restarted. With two live processes sharing one `group.instance.id`, this repeats once per `reset_backoff` and is reported via `error.occurred`: with the classic protocol they fence each other in turn; with KIP-848 the newer one is refused and retries while the older one keeps consuming.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
