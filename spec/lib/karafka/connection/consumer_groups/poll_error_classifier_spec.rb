@@ -1,11 +1,9 @@
 # frozen_string_literal: true
 
 RSpec.describe_current do
-  subject(:decision) do
-    classifier.call(error, auto_create_topics: auto_create_topics, app_running: app_running)
-  end
+  subject(:decision) { classifier.call(error, app_running: app_running) }
 
-  let(:classifier) { described_class.new }
+  let(:classifier) { described_class.new(auto_create_topics: auto_create_topics) }
   let(:error) { Rdkafka::RdkafkaError.new(response, fatal: fatal, details: details) }
   let(:fatal) { false }
   let(:details) { {} }

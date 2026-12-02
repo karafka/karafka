@@ -60,11 +60,16 @@ module Karafka
           :REPORT_AND_RETRY
         )
 
+        # @param auto_create_topics [Boolean] is `allow.auto.create.topics` enabled. It does not
+        #   change during the subscription group lifetime, so we resolve it only once.
+        def initialize(auto_create_topics:)
+          @auto_create_topics = auto_create_topics
+        end
+
         # @param error [Rdkafka::RdkafkaError] error raised when polling
-        # @param auto_create_topics [Boolean] is `allow.auto.create.topics` enabled
         # @param app_running [Boolean] is the app still running
         # @return [Decision] what the client should do with the error
-        def call(error, auto_create_topics:, app_running:)
+        def call(error, app_running:)
           code = error.code
 
           # If we detect the end of partition which can happen if `enable.partition.eof` is set to
@@ -78,7 +83,7 @@ module Karafka
           # https://github.com/confluentinc/confluent-kafka-dotnet/issues/1366#issuecomment-821842990
           # librdkafka reports subscribed topics that do not exist. With auto creation allowed they
           # may still be created, so we only report it and wait
-          return TOPICS_UNKNOWN if code == :unknown_topic_or_part && auto_create_topics
+          return TOPICS_UNKNOWN if code == :unknown_topic_or_part && @auto_create_topics
 
           # Any fatal error leaves the librdkafka handle unusable, so we never retry it and let the
           # listener reset the client instead

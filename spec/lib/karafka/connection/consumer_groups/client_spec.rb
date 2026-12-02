@@ -259,10 +259,15 @@ RSpec.describe_current do
 
     [true, "true"].each do |auto_create|
       context "when subscribed topic does not exist and auto creation is #{auto_create.inspect}" do
-        before do
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": auto_create))
+        # Auto creation is resolved when the client is built, so we stub it before that
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": auto_create))
+          end
+        end
 
+        before do
           client.batch_poll
         end
 
@@ -284,10 +289,15 @@ RSpec.describe_current do
 
     [false, "false"].each do |auto_create|
       context "when subscribed topic does not exist and auto creation is #{auto_create.inspect}" do
-        before do
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": auto_create))
+        # Auto creation is resolved when the client is built, so we stub it before that
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": auto_create))
+          end
+        end
 
+        before do
           # Not running, so the error is not retried
           client.batch_poll
         rescue Rdkafka::RdkafkaError
