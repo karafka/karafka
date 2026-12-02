@@ -98,7 +98,7 @@ RSpec.describe_current do
 
   context "when the cluster has consumer groups that are not routed" do
     let(:cluster_groups) { [{ group_id: "cg", state: :stable }, { group_id: "ext", state: :empty }] }
-    let(:committed) { { "ext" => { "x" => { 1 => 4 }, "gone" => { 0 => 1 } } } }
+    let(:committed) { { "ext" => { "x" => { 1 => 4 }, "a" => { 0 => 2 }, "gone" => { 0 => 1 } } } }
     let(:metadata) do
       Struct.new(:topics).new(
         [
@@ -117,7 +117,7 @@ RSpec.describe_current do
     before do
       allow(admin).to receive_messages(
         cluster_info: metadata,
-        read_latest_offsets: { "x" => { 0 => 3, 1 => 10 } }
+        read_latest_offsets: { "x" => { 0 => 3, 1 => 10 }, "a" => { 0 => 5 } }
       )
     end
 
@@ -131,22 +131,24 @@ RSpec.describe_current do
       action.call
 
       expect(admin).to have_received(:read_committed_offsets).once.with(%w[ext])
-      expect(admin).to have_received(:read_latest_offsets).once.with("x" => [0, 1])
+      expect(admin).to have_received(:read_latest_offsets).once.with("x" => [0, 1], "a" => [0])
     end
 
     it "expect to compute their lags, mark partitions without an offset with -1 and skip deleted topics" do
       rows = action.call.rows.select { |row| row[:consumer_group_id] == "ext" }
 
       expect(rows.map { |row| row.values_at(:topic, :partition, :offset_committed, :lag_committed) })
-        .to eq([["x", 0, -1, -1], ["x", 1, 4, 6]])
+        .to eq([["a", 0, 2, 3], ["x", 0, -1, -1], ["x", 1, 4, 6]])
       expect(rows.map { |row| row[:consumer_group_state] }.uniq).to eq(["empty"])
     end
 
     it "expect to limit them to a topic" do
-      action.call(topic_name: "x")
+      rows = action.call(topic_name: "x").rows
 
       expect(admin).not_to have_received(:read_lags_with_offsets)
       expect(admin).to have_received(:read_latest_offsets).with("x" => [0, 1])
+      expect(rows.map { |row| row.values_at(:consumer_group_id, :topic, :partition) })
+        .to eq([["ext", "x", 0], ["ext", "x", 1]])
     end
 
     it "expect to query one of them by id without listing the consumer groups" do

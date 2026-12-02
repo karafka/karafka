@@ -35,7 +35,7 @@ RSpec.describe_current do
   let(:metadata) do
     Struct.new(:topics).new([{ topic_name: "orders", partition_count: 2, partitions: [] }])
   end
-  let(:timestamp) { Time.utc(2026, 1, 2, 3, 4, 5.123r) }
+  let(:timestamp) { Time.new(2026, 1, 2, 5, 4, 5.123r, "+02:00") }
   let(:message) do
     build(
       :messages_message,
@@ -61,7 +61,12 @@ RSpec.describe_current do
           offset: 7,
           timestamp: "2026-01-02T03:04:05.123Z",
           key: "k",
-          headers: { "h" => "v", "many" => %w[a b] },
+          key_encoding: "utf8",
+          headers: [
+            { name: "h", value: "v", encoding: "utf8" },
+            { name: "many", value: "a", encoding: "utf8" },
+            { name: "many", value: "b", encoding: "utf8" }
+          ],
           payload: "payload",
           payload_encoding: "utf8",
           payload_size: 7,
@@ -106,12 +111,67 @@ RSpec.describe_current do
       )
     end
 
-    it "expect to return them in Base64" do
+    it "expect to return them in Base64 with their encodings" do
       row = action.call(topic_name: "orders", partition: 0)
 
-      expect(row.first.values_at(:payload, :payload_encoding, :key, :headers))
-        .to eq(["/wA=", "base64", "/wA=", { "h" => "/wA=" }])
+      expect(row.first.values_at(:payload, :payload_encoding, :key, :key_encoding, :headers))
+        .to eq(["/wA=", "base64", "/wA=", "base64", [{ name: "h", value: "/wA=", encoding: "base64" }]])
       expect { JSON.generate(row) }.not_to raise_error
+    end
+  end
+
+  context "when text values look like Base64" do
+    let(:message) do
+      build(:messages_message, raw_payload: "/wA=", raw_key: "/wA=", raw_headers: { "h" => "/wA=" })
+    end
+
+    it "expect to mark them as UTF-8" do
+      row = action.call(topic_name: "orders", partition: 0).first
+
+      expect(row.values_at(:payload_encoding, :key_encoding)).to eq(%w[utf8 utf8])
+      expect(row[:headers]).to eq([{ name: "h", value: "/wA=", encoding: "utf8" }])
+    end
+  end
+
+  context "when the cut falls inside a multi-byte character" do
+    let(:message) { build(:messages_message, raw_payload: "a#{"ż" * 600}") }
+
+    it "expect to keep UTF-8 and cut at the character boundary" do
+      row = action.call(topic_name: "orders", partition: 0).first
+
+      expect(row[:payload_encoding]).to eq("utf8")
+      expect(row[:payload]).to eq("a#{"ż" * 499}")
+      expect(row.values_at(:payload_size, :payload_truncated)).to eq([1_201, true])
+    end
+  end
+
+  context "when a binary payload is cut" do
+    let(:message) { build(:messages_message, raw_payload: "\xFF\x00\x01".b) }
+
+    it "expect to return the cut bytes in Base64" do
+      row = action.call(topic_name: "orders", partition: 0, max_payload_size: 2).first
+
+      expect(row.values_at(:payload, :payload_encoding, :payload_truncated)).to eq(["/wA=", "base64", true])
+    end
+  end
+
+  context "when the topic deserializers raise" do
+    let(:message) do
+      failing = ->(_) { raise StandardError }
+      deserializers = Karafka::Routing::Features::ConsumerGroups::Deserializers::Config.new(
+        active: true, payload: failing, key: failing, headers: failing
+      )
+
+      build(:messages_message, raw_key: "k", raw_headers: { "h" => "v" }).tap do |built|
+        built.metadata.deserializers = deserializers
+      end
+    end
+
+    it "expect not to deserialize the key, headers or payload" do
+      row = action.call(topic_name: "orders", partition: 0).first
+
+      expect(row.values_at(:key, :payload)).to eq(["k", "{}"])
+      expect(row[:headers]).to eq([{ name: "h", value: "v", encoding: "utf8" }])
     end
   end
 

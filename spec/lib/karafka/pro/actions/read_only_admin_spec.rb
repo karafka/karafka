@@ -90,6 +90,27 @@ RSpec.describe_current do
     )
   end
 
+  context "when the isolation level is read_uncommitted" do
+    let(:original_kafka) { Karafka::App.config.kafka.dup }
+
+    before do
+      original_kafka
+      Karafka::App.config.kafka[:"isolation.level"] = "read_uncommitted"
+      allow(Karafka::Admin).to receive(:read_partition_offsets).and_return([])
+    end
+
+    after { Karafka::App.config.kafka.replace(original_kafka) }
+
+    it "expect to read the latest offsets with it" do
+      admin.read_latest_offsets("t" => [0])
+
+      expect(Karafka::Admin).to have_received(:read_partition_offsets).with(
+        { "t" => [{ partition: 0, offset: :latest }] },
+        isolation_level: Karafka::Admin::IsolationLevels::READ_UNCOMMITTED
+      )
+    end
+  end
+
   it "expect to read lags without changing routing activity filters" do
     allow(Karafka::Admin).to receive(:read_lags_with_offsets).and_return({})
 

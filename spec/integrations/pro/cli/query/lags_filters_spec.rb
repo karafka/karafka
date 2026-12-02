@@ -53,6 +53,12 @@ produce_many(DT.topics[1], DT.uuids(5))
 Karafka::Admin.seek_consumer_group(DT.groups[0], { DT.topics[0] => { 0 => 1 } })
 Karafka::Admin.seek_consumer_group(DT.groups[1], { DT.topics[1] => { 0 => 2 } })
 
+# A consumer group that is not routed, with committed offsets on both topics
+Karafka::Admin.seek_consumer_group(
+  DT.groups[2],
+  { DT.topics[0] => { 0 => 2 }, DT.topics[1] => { 0 => 4 } }
+)
+
 def query(*args)
   ARGV.replace(["query", "lags", *args])
   output = Tempfile.create("query").tap { |file| file.sync = true }
@@ -79,8 +85,13 @@ end
 
 # Without filters, other consumer groups of the cluster are included as well
 assert_equal(
-  [[DT.groups[0], DT.topics[0], 2], [DT.groups[1], DT.topics[1], 3]].sort,
-  summary("data" => query_all).select { |row| DT.groups.first(2).include?(row.first) }
+  [
+    [DT.groups[0], DT.topics[0], 2],
+    [DT.groups[1], DT.topics[1], 3],
+    [DT.groups[2], DT.topics[0], 1],
+    [DT.groups[2], DT.topics[1], 1]
+  ].sort,
+  summary("data" => query_all).select { |row| DT.groups.first(3).include?(row.first) }
 )
 
 assert_equal(
@@ -88,9 +99,10 @@ assert_equal(
   summary(query("--consumer_group_id", DT.groups[1]))
 )
 
+# The not routed consumer group is limited to the topic as well
 assert_equal(
-  [[DT.groups[0], DT.topics[0], 2]],
-  summary(query("--topic_name", DT.topics[0]))
+  [[DT.groups[0], DT.topics[0], 2], [DT.groups[2], DT.topics[0], 1]],
+  summary(query("--topic_name", DT.topics[0])).select { |row| DT.groups.first(3).include?(row.first) }
 )
 
 assert_equal [], summary(query("--consumer_group_id", "#{DT.groups[0]}-unknown"))

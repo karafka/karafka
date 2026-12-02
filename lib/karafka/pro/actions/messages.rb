@@ -37,7 +37,8 @@ module Karafka
         action_name "messages"
         description(
           "Messages of a topic partition: offset, timestamp, key, headers and raw payload. " \
-          "Newest first unless an offset is given. Payloads may hold untrusted data"
+          "Reads the newest messages unless an offset is given; rows are always oldest first. " \
+          "Payloads may hold untrusted data"
         )
         sources :broker
 
@@ -106,34 +107,54 @@ module Karafka
         # @return [Hash] message details
         def build_row(message, max_payload_size)
           raw_payload = message.raw_payload
-          payload = raw_payload&.byteslice(0, max_payload_size)
-          payload, encoding = encode(payload)
+          payload, payload_encoding = encode(raw_payload, max_payload_size)
+          key, key_encoding = encode(message.raw_key)
 
           {
             partition: message.partition,
             offset: message.offset,
             timestamp: message.timestamp&.getutc&.strftime("%Y-%m-%dT%H:%M:%S.%LZ"),
-            key: encode(message.raw_key).first,
-            headers: message.raw_headers.transform_values do |value|
-              value.is_a?(Array) ? value.map { |item| encode(item).first } : encode(value).first
-            end,
+            key: key,
+            key_encoding: key_encoding,
+            headers: build_headers(message.raw_headers),
             payload: payload,
-            payload_encoding: encoding,
+            payload_encoding: payload_encoding,
             payload_size: raw_payload&.bytesize,
             payload_truncated: !raw_payload.nil? && raw_payload.bytesize > max_payload_size
           }
         end
 
+        # @param raw_headers [Hash{String => String, Array<String>}] raw headers
+        # @return [Array<Hash>] one entry per header value with its name and encoding. A header
+        #   with many values has an entry for each of them
+        def build_headers(raw_headers)
+          raw_headers.flat_map do |name, values|
+            Array(values).map do |value|
+              value, encoding = encode(value)
+
+              { name: name, value: value, encoding: encoding }
+            end
+          end
+        end
+
         # @param value [String, nil] raw value
+        # @param max_size [Integer, nil] most bytes to return or nil for the whole value
         # @return [Array(String, String), Array(nil, nil)] the value as UTF-8 when it is valid
-        #   UTF-8 (otherwise Base64) with the encoding used. Keys and header values are encoded
-        #   the same way
-        def encode(value)
+        #   UTF-8 (otherwise Base64) with the encoding used. The encoding is decided on the whole
+        #   value and UTF-8 is cut at a character boundary
+        def encode(value, max_size = nil)
           return [nil, nil] if value.nil?
 
           utf8 = value.dup.force_encoding(Encoding::UTF_8)
 
-          return [utf8, "utf8"] if utf8.valid_encoding?
+          if utf8.valid_encoding?
+            # A cut inside a multi-byte character leaves its first bytes, which we drop
+            utf8 = utf8.byteslice(0, max_size).scrub("") if max_size
+
+            return [utf8, "utf8"]
+          end
+
+          value = value.byteslice(0, max_size) if max_size
 
           [[value].pack("m0"), "base64"]
         end

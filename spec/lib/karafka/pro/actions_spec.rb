@@ -126,8 +126,8 @@ RSpec.describe_current do
           topic
         ],
         "messages" => %i[
-          headers key offset partition payload payload_encoding payload_size payload_truncated
-          timestamp
+          headers key key_encoding offset partition payload payload_encoding payload_size
+          payload_truncated timestamp
         ],
         "routing" => %i[
           active consumer group_id group_type source_location subscription_group_id topic
