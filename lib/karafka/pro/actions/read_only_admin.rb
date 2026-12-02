@@ -90,12 +90,7 @@ module Karafka
         #   Under `read_committed` (default) it is the last stable offset, as for lags read by
         #   `#read_lags_with_offsets`
         def read_latest_offsets(topics_with_partitions)
-          kafka = Karafka::Admin.app_kafka.merge(Karafka::Admin.admin_kafka)
-          level = if kafka.fetch(:"isolation.level", "read_committed").to_s == "read_uncommitted"
-            Karafka::Admin::IsolationLevels::READ_UNCOMMITTED
-          else
-            Karafka::Admin::IsolationLevels::READ_COMMITTED
-          end
+          level = Karafka::Admin::ConsumerGroups.new.isolation_level
 
           specs = topics_with_partitions.transform_values do |partitions|
             partitions.map { |partition| { partition: partition, offset: :latest } }

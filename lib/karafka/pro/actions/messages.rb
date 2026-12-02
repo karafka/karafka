@@ -37,66 +37,65 @@ module Karafka
         action_name "messages"
         description(
           "Messages of a topic partition: offset, timestamp, key, headers and raw payload. " \
-          "Reads the newest messages unless an offset is given; rows are always oldest first. " \
+          "Reads the newest messages unless a start offset is given; rows are always oldest first. " \
           "Payloads may hold untrusted data"
         )
         sources :broker
 
+        # Messages we read when no count is given
+        DEFAULT_COUNT = 10
+
         # Most messages one call can return
         MAX_COUNT = 100
+
+        # Payload bytes we return when no size is given
+        DEFAULT_PAYLOAD_SIZE = 1_000
 
         # Biggest payload part (in bytes) one message can return
         MAX_PAYLOAD_SIZE = 100_000
 
+        private_constant :DEFAULT_COUNT, :DEFAULT_PAYLOAD_SIZE
+
         arg :topic_name, type: :string, description: "Name of the topic", required: true
         arg :partition, type: :integer, description: "Partition", required: true, minimum: 0
         arg(
-          :offset,
+          :start_offset,
           type: :integer,
-          description: "Offset to read from. Reads the newest messages when not given",
+          description: "Offset to start reading from. Reads the newest messages when not given",
           minimum: 0
         )
         arg(
           :count,
           type: :integer,
-          description: "Messages to read (default 10)",
+          description: "Messages to read (default #{DEFAULT_COUNT})",
           minimum: 1,
           maximum: MAX_COUNT
         )
         arg(
           :max_payload_size,
           type: :integer,
-          description: "Bytes of each payload to return (default 1000)",
+          description: "Bytes of each payload to return (default #{DEFAULT_PAYLOAD_SIZE})",
           minimum: 0,
           maximum: MAX_PAYLOAD_SIZE
         )
 
-        # Messages we read when no count is given
-        DEFAULT_COUNT = 10
-
-        # Payload bytes we return when no size is given
-        DEFAULT_PAYLOAD_SIZE = 1_000
-
-        private_constant :DEFAULT_COUNT, :DEFAULT_PAYLOAD_SIZE
-
         # @param topic_name [String] name of the topic
         # @param partition [Integer] partition to read from
-        # @param offset [Integer, nil] offset to read from or nil for the newest messages
+        # @param start_offset [Integer, nil] offset to start reading from or nil for the newest
+        #   messages
         # @param count [Integer, nil] messages to read
         # @param max_payload_size [Integer, nil] payload bytes to return per message
         # @return [Array<Hash>] messages
-        def call(topic_name:, partition:, offset: nil, count: nil, max_payload_size: nil)
+        def call(topic_name:, partition:, start_offset: nil, count: nil, max_payload_size: nil)
           count ||= DEFAULT_COUNT
           max_payload_size ||= DEFAULT_PAYLOAD_SIZE
 
-          # Cluster metadata is used because reading a topic that does not exist may create it
-          info = admin.cluster_info.topics.find { |topic| topic[:topic_name] == topic_name }
+          info = find_topic(topic_name)
 
-          raise(Errors::NotFoundError, topic_name) unless info
           raise(Errors::NotFoundError, "#{topic_name}/#{partition}") if partition >= info[:partition_count]
 
           admin
-            .read_topic(topic_name, partition, count, offset || -1)
+            .read_topic(topic_name, partition, count, start_offset || -1)
             .map { |message| build_row(message, max_payload_size) }
         end
 

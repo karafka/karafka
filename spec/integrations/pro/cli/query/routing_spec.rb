@@ -43,14 +43,7 @@ draw_routes(create_topics: false) do
   end
 end
 
-ARGV.replace(%w[query routing])
-
-output = Tempfile.create("query").tap { |file| file.sync = true }
-$stdout = output
-Karafka::Cli.start
-$stdout = STDOUT
-
-result = JSON.parse(File.read(output.path))
+result, = karafka_query("routing")
 row = result["data"].first
 
 assert_equal true, result["ok"]

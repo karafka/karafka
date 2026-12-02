@@ -46,20 +46,7 @@ produce(DT.topic, "third", partition: 1)
 produce(DT.topic, "\xFF\x00".b, partition: 1)
 
 def query(*args)
-  ARGV.replace(["query", "messages", "--topic_name", *args])
-  output = Tempfile.create("query").tap { |file| file.sync = true }
-  status = 0
-  $stdout = output
-
-  begin
-    Karafka::Cli.start
-  rescue SystemExit => e
-    status = e.status
-  end
-
-  $stdout = STDOUT
-
-  [JSON.parse(File.read(output.path)), status]
+  karafka_query("messages", "--topic_name", *args)
 end
 
 result, status = query(DT.topic, "--partition", "1", "--count", "2")
@@ -71,7 +58,7 @@ assert_equal [2, 3], result["data"].map { |row| row["offset"] }
 assert_equal ["third", "/wA="], result["data"].map { |row| row["payload"] }
 assert_equal %w[utf8 base64], result["data"].map { |row| row["payload_encoding"] }
 
-result, = query(DT.topic, "--partition", "1", "--offset", "0", "--count", "1")
+result, = query(DT.topic, "--partition", "1", "--start_offset", "0", "--count", "1")
 first = result["data"].first
 
 assert_equal(
@@ -83,7 +70,7 @@ assert_equal(
 )
 assert_equal true, first["timestamp"].match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\z/)
 
-result, = query(DT.topic, "--partition", "1", "--offset", "1", "--count", "1", "--max_payload_size", "3")
+result, = query(DT.topic, "--partition", "1", "--start_offset", "1", "--count", "1", "--max_payload_size", "3")
 
 assert_equal ["sec", 6, true], result["data"].first.values_at("payload", "payload_size", "payload_truncated")
 

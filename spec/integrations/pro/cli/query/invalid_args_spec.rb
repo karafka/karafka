@@ -33,20 +33,7 @@
 setup_karafka
 
 def run(*argv)
-  ARGV.replace(["query", *argv])
-  output = Tempfile.create("query").tap { |file| file.sync = true }
-  status = nil
-  $stdout = output
-
-  begin
-    Karafka::Cli.start
-  rescue SystemExit => e
-    status = e.status
-  end
-
-  $stdout = STDOUT
-
-  [status, JSON.parse(File.read(output.path))]
+  karafka_query(*argv).reverse
 end
 
 status, result = run("lags", "--unknown", "x")
@@ -58,13 +45,14 @@ status, result = run("topics", "--per_page", "0")
 assert_equal 2, status
 assert_equal "invalid_args", result["error"]
 
-# A value that cannot be parsed and a value out of range give the same per-argument error
-_, parsed = run("topics", "--per_page", "abc")
-assert_equal result["details"], parsed["details"]
 assert_equal(
-  { "per_page" => "needs to be an integer between 1 and 1000" },
+  { "per_page" => "needs to be between the minimum and the maximum of the argument schema" },
   result["details"]["errors"]
 )
+
+status, result = run("topics", "--per_page", "abc")
+assert_equal 2, status
+assert_equal({ "per_page" => "has a wrong type or format" }, result["details"]["errors"])
 
 status, result = run("topic")
 assert_equal 2, status

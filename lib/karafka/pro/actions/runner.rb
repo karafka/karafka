@@ -46,7 +46,6 @@ module Karafka
         def initialize(adapter:, registry: Actions.registry)
           @adapter = adapter
           @registry = registry
-          @pagination_contract = Contracts::Pagination.new
         end
 
         # @param name [String] name of the action
@@ -112,11 +111,7 @@ module Karafka
         # @param args [Hash{Symbol => Object}] action arguments
         # @return [Hash{Symbol => String}] errors per argument, empty when all are valid
         def validate(action, args)
-          result = Contracts::Arguments.new(action.args).call(args)
-
-          return result.errors unless result.success?
-
-          @pagination_contract.call(args).errors
+          Contracts::Arguments.new(action.args).call(args).errors
         end
 
         # @param fields [String] comma-separated fields, with dots for nested ones

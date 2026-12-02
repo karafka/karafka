@@ -42,23 +42,8 @@ end
 
 pattern = "^(#{DT.topics[0..2].join("|")})$"
 
-ARGV.replace(["query", "topics", "--pattern", pattern, "--per_page", "2"])
-
-output = Tempfile.create("query").tap { |file| file.sync = true }
-$stdout = output
-Karafka::Cli.start
-$stdout = STDOUT
-
-first = JSON.parse(File.read(output.path))
-
-ARGV.replace(["query", "topics", "--pattern", pattern, "--per_page", "2", "--page", "2"])
-
-output = Tempfile.create("query").tap { |file| file.sync = true }
-$stdout = output
-Karafka::Cli.start
-$stdout = STDOUT
-
-second = JSON.parse(File.read(output.path))
+first, = karafka_query("topics", "--pattern", pattern, "--per_page", "2")
+second, = karafka_query("topics", "--pattern", pattern, "--per_page", "2", "--page", "2")
 
 topics = (first["data"] + second["data"]).to_h { |topic| [topic["topic"], topic["partition_count"]] }
 

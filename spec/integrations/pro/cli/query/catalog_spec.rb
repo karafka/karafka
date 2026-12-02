@@ -32,14 +32,7 @@
 
 setup_karafka
 
-ARGV.replace(%w[query --help --json])
-
-output = Tempfile.create("query").tap { |file| file.sync = true }
-$stdout = output
-Karafka::Cli.start
-$stdout = STDOUT
-
-result = JSON.parse(File.read(output.path))
+result, = karafka_query("--help", "--json")
 actions = result["data"]["actions"].to_h { |action| [action["name"], action] }
 
 assert_equal true, result["ok"]

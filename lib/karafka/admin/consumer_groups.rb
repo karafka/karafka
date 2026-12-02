@@ -770,6 +770,17 @@ module Karafka
         group_ids.map { |group_id| described.fetch(group_id.b) }
       end
 
+      # @return [Integer] isolation level a consumer of this admin instance would use. When not
+      #   configured, librdkafka reads committed, so we mirror that default here.
+      def isolation_level
+        kafka = self.class.app_kafka.merge(self.class.admin_kafka, @custom_kafka)
+
+        case kafka.fetch(:"isolation.level", "read_committed").to_s
+        when "read_uncommitted" then IsolationLevels::READ_UNCOMMITTED
+        else IsolationLevels::READ_COMMITTED
+        end
+      end
+
       private
 
       # Resolves time based offsets into real offsets and adds them to the commit tpl
@@ -937,17 +948,6 @@ module Karafka
           sleep(self.class.retry_backoff / 1_000.0)
 
           retry
-        end
-      end
-
-      # @return [Integer] isolation level a consumer of this admin instance would use. When not
-      #   configured, librdkafka reads committed, so we mirror that default here.
-      def isolation_level
-        kafka = self.class.app_kafka.merge(self.class.admin_kafka, @custom_kafka)
-
-        case kafka.fetch(:"isolation.level", "read_committed").to_s
-        when "read_uncommitted" then IsolationLevels::READ_UNCOMMITTED
-        else IsolationLevels::READ_COMMITTED
         end
       end
 

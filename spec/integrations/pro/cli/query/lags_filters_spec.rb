@@ -60,23 +60,7 @@ Karafka::Admin.seek_consumer_group(
 )
 
 def query(*args)
-  ARGV.replace(["query", "lags", *args])
-  output = Tempfile.create("query").tap { |file| file.sync = true }
-  $stdout = output
-  Karafka::Cli.start
-  $stdout = STDOUT
-
-  JSON.parse(File.read(output.path))
-end
-
-# Other specs share the cluster, so we read all the pages of all the consumer groups
-def query_all
-  (1..).each_with_object([]) do |page, rows|
-    result = query("--page", page.to_s, "--per_page", "1000")
-    rows.concat(result["data"])
-
-    break rows unless result["meta"]["has_more"]
-  end
+  karafka_query("lags", *args).first
 end
 
 def summary(result)
@@ -91,7 +75,7 @@ assert_equal(
     [DT.groups[2], DT.topics[0], 1],
     [DT.groups[2], DT.topics[1], 1]
   ].sort,
-  summary("data" => query_all).select { |row| DT.groups.first(3).include?(row.first) }
+  summary("data" => karafka_query_all("lags")).select { |row| DT.groups.first(3).include?(row.first) }
 )
 
 assert_equal(

@@ -41,14 +41,7 @@ end
 
 produce_many(DT.topic, DT.uuids(5), partition: 1)
 
-ARGV.replace(["query", "topic", "--topic-name", DT.topic])
-
-output = Tempfile.create("query").tap { |file| file.sync = true }
-$stdout = output
-Karafka::Cli.start
-$stdout = STDOUT
-
-result = JSON.parse(File.read(output.path))
+result, = karafka_query("topic", "--topic-name", DT.topic)
 data = result["data"]
 
 assert_equal true, result["ok"]

@@ -83,7 +83,7 @@ RSpec.describe_current do
   end
 
   it "expect to read from a given offset" do
-    action.call(topic_name: "orders", partition: 1, offset: 3, count: 2)
+    action.call(topic_name: "orders", partition: 1, start_offset: 3, count: 2)
 
     expect(admin).to have_received(:read_topic).with("orders", 1, 2, 3)
   end

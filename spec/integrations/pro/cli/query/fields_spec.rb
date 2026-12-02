@@ -40,13 +40,7 @@ draw_topics do
 end
 
 def query(*args)
-  ARGV.replace(["query", *args])
-  output = Tempfile.create("query").tap { |file| file.sync = true }
-  $stdout = output
-  Karafka::Cli.start
-  $stdout = STDOUT
-
-  JSON.parse(File.read(output.path))
+  karafka_query(*args).first
 end
 
 result = query("topic", "--topic_name", DT.topic, "--fields", "topic,partitions.partition")

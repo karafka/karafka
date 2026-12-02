@@ -57,6 +57,17 @@ module Karafka
         private
 
         attr_reader :admin
+
+        # @param topic_name [String] name of the topic
+        # @return [Hash] topic metadata
+        # @raise [Errors::NotFoundError] when the topic does not exist
+        def find_topic(topic_name)
+          # Cluster metadata is used because a single topic metadata request (and reading a topic)
+          # may create a topic that does not exist
+          info = admin.cluster_info.topics.find { |topic| topic[:topic_name] == topic_name }
+
+          info || raise(Errors::NotFoundError, topic_name)
+        end
       end
     end
   end

@@ -65,9 +65,21 @@ module Karafka
               details = contract.declarations[name]
 
               next unless details
-              next if contract.valid_type?(details[:type], value) && contract.in_range?(details, value)
+              next if contract.valid_type?(details[:type], value)
 
               [[name], :format]
+            end
+          end
+
+          virtual do |data, _errors, contract|
+            data.filter_map do |name, value|
+              details = contract.declarations[name]
+
+              next unless details
+              next unless contract.valid_type?(details[:type], value)
+              next if contract.in_range?(details, value)
+
+              [[name], :range]
             end
           end
 

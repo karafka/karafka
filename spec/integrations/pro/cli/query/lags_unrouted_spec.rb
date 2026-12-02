@@ -54,30 +54,14 @@ tpl.add_topic_and_partitions_with_offsets(DT.topics[1], 0 => 2)
 consumer.commit(tpl, false)
 
 def query(*args)
-  ARGV.replace(["query", "lags", *args])
-  output = Tempfile.create("query").tap { |file| file.sync = true }
-  $stdout = output
-  Karafka::Cli.start
-  $stdout = STDOUT
-
-  JSON.parse(File.read(output.path))
-end
-
-# Other specs share the cluster, so we read all the pages of all the consumer groups
-def query_all
-  (1..).each_with_object([]) do |page, rows|
-    result = query("--page", page.to_s, "--per_page", "1000")
-    rows.concat(result["data"])
-
-    break rows unless result["meta"]["has_more"]
-  end
+  karafka_query("lags", *args).first
 end
 
 def ours(result)
   result["data"].select { |row| DT.groups.first(2).include?(row["consumer_group_id"]) }
 end
 
-rows = ours("data" => query_all)
+rows = ours("data" => karafka_query_all("lags"))
 
 assert_equal 2, rows.size
 

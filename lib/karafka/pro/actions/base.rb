@@ -46,6 +46,9 @@ module Karafka
         # Default page size for paginated actions
         DEFAULT_PER_PAGE = 100
 
+        # Biggest page size of paginated actions
+        MAX_PER_PAGE = 1_000
+
         private_constant :DEFAULT_PER_PAGE
 
         # Paginated subset of action rows with pagination details
@@ -94,8 +97,14 @@ module Karafka
 
           # Declares `page` and `per_page` arguments used for paginating unbounded results
           def paginated
-            arg :page, type: :integer, description: "Page number, starting from 1"
-            arg :per_page, type: :integer, description: "Rows per page (max #{Contracts::Pagination::MAX_PER_PAGE})"
+            arg :page, type: :integer, description: "Page number, starting from 1", minimum: 1
+            arg(
+              :per_page,
+              type: :integer,
+              description: "Rows per page (default #{DEFAULT_PER_PAGE})",
+              minimum: 1,
+              maximum: MAX_PER_PAGE
+            )
           end
 
           # @return [Hash{Symbol => Hash}] arguments declarations, including the inherited ones

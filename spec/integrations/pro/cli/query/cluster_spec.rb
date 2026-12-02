@@ -32,14 +32,7 @@
 
 setup_karafka
 
-ARGV.replace(%w[query cluster])
-
-output = Tempfile.create("query").tap { |file| file.sync = true }
-$stdout = output
-Karafka::Cli.start
-$stdout = STDOUT
-
-result = JSON.parse(File.read(output.path))
+result, = karafka_query("cluster")
 
 assert_equal true, result["ok"]
 assert result["data"]["cluster_id"].is_a?(String)

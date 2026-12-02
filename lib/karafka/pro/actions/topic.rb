@@ -47,10 +47,7 @@ module Karafka
         # @param topic_name [String] name of the topic
         # @return [Hash] topic details
         def call(topic_name:)
-          # Cluster metadata is used because a single topic metadata request may create the topic
-          info = admin.cluster_info.topics.find { |topic| topic[:topic_name] == topic_name }
-
-          raise(Errors::NotFoundError, topic_name) unless info
+          info = find_topic(topic_name)
 
           partition_ids = info[:partitions].map { |partition| partition[:partition_id] }
           watermarks = admin.read_watermark_offsets({ topic_name => partition_ids })[topic_name]

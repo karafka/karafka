@@ -34,7 +34,7 @@ RSpec.describe_current do
 
     it "expect to build the success envelope" do
       expect(result.to_h).to eq(
-        schema_version: 2,
+        schema_version: 1,
         ok: true,
         data: [1],
         meta: { query_time_ms: 1 }
@@ -51,7 +51,7 @@ RSpec.describe_current do
 
     it "expect to build the error envelope" do
       expect(result.to_h).to eq(
-        schema_version: 2,
+        schema_version: 1,
         ok: false,
         error: "not_found",
         details: { value: "x" },

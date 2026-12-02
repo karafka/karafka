@@ -34,7 +34,7 @@ module Karafka
       # Envelope every action execution returns, successful or not
       class Result
         # Version of the envelope and actions output shape. Change it whenever the shape changes.
-        SCHEMA_VERSION = 2
+        SCHEMA_VERSION = 1
 
         # @return [String, nil] error code on failure
         attr_reader :error

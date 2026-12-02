@@ -109,7 +109,7 @@ RSpec.describe_current do
         "cluster" => [%w[fields], []],
         "lags" => [%w[fields consumer_group_id topic_name page per_page], []],
         "messages" => [
-          %w[fields topic_name partition offset count max_payload_size],
+          %w[fields topic_name partition start_offset count max_payload_size],
           %w[topic_name partition]
         ],
         "routing" => [%w[fields], []],
@@ -224,6 +224,6 @@ RSpec.describe_current do
       expect(failure.to_h.keys).to eq(%i[schema_version ok error details meta])
     end
 
-    it { expect(Karafka::Pro::Actions::Result::SCHEMA_VERSION).to eq(2) }
+    it { expect(Karafka::Pro::Actions::Result::SCHEMA_VERSION).to eq(1) }
   end
 end

@@ -205,5 +205,4 @@ en:
       unknown: is not an argument of this action
       missing: needs to be present
       format: has a wrong type or format
-      page_format: needs to be an integer of at least 1
-      per_page_format: needs to be an integer between 1 and 1000
+      range: needs to be between the minimum and the maximum of the argument schema
