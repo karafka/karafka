@@ -5,24 +5,22 @@ RSpec.describe_current do
   let(:topics) { described_class.cluster_info.topics.map { |tp| tp[:topic_name] } }
 
   describe "#create_topic" do
-    let(:defaults) { { validate_only: false, operation_timeout_ms: nil, request_timeout_ms: nil } }
-
     it "delegates to Admin::Topics#create" do
       expect_any_instance_of(Karafka::Admin::Topics)
-        .to receive(:create).with(name, 2, 1, {}, **defaults)
+        .to receive(:create).with(name, 2, 1)
       described_class.create_topic(name, 2, 1)
     end
 
     it "passes through topic_config parameter" do
       config = { "cleanup.policy" => "compact" }
       expect_any_instance_of(Karafka::Admin::Topics)
-        .to receive(:create).with(name, 2, 1, config, **defaults)
+        .to receive(:create).with(name, 2, 1, config)
       described_class.create_topic(name, 2, 1, config)
     end
 
     it "passes through topic_config given without braces" do
       expect_any_instance_of(Karafka::Admin::Topics)
-        .to receive(:create).with(name, 2, 1, {}, **defaults, "cleanup.policy" => "compact")
+        .to receive(:create).with(name, 2, 1, "cleanup.policy" => "compact")
       described_class.create_topic(name, 2, 1, "cleanup.policy" => "compact")
     end
 
@@ -33,7 +31,6 @@ RSpec.describe_current do
           name,
           2,
           1,
-          {},
           validate_only: true,
           operation_timeout_ms: 1_000,
           request_timeout_ms: 2_000
@@ -69,9 +66,9 @@ RSpec.describe_current do
       described_class.read_topic(name, partition, count, offset, settings)
     end
 
-    it "delegates to Admin::Topics#read with default parameters" do
+    it "delegates to Admin::Topics#read without the optional parameters" do
       expect_any_instance_of(Karafka::Admin::Topics)
-        .to receive(:read).with(name, partition, count, -1, {})
+        .to receive(:read).with(name, partition, count)
       described_class.read_topic(name, partition, count)
     end
   end
@@ -82,7 +79,7 @@ RSpec.describe_current do
     it "delegates to Admin::Topics#create_partitions" do
       expect_any_instance_of(Karafka::Admin::Topics)
         .to receive(:create_partitions)
-        .with(name, partitions, validate_only: false, operation_timeout_ms: nil, request_timeout_ms: nil)
+        .with(name, partitions)
       described_class.create_partitions(name, partitions)
     end
 
@@ -129,7 +126,7 @@ RSpec.describe_current do
     context "when called with topics hash" do
       it "delegates to Admin::Topics#read_watermark_offsets" do
         expect_any_instance_of(Karafka::Admin::Topics)
-          .to receive(:read_watermark_offsets).with(topics_with_partitions, nil)
+          .to receive(:read_watermark_offsets).with(topics_with_partitions)
         described_class.read_watermark_offsets(topics_with_partitions)
       end
     end
@@ -138,9 +135,9 @@ RSpec.describe_current do
   describe "#read_partition_offsets" do
     let(:specs) { { name => [{ partition: 0, offset: :earliest }] } }
 
-    it "delegates to Admin::Topics#read_partition_offsets with default isolation_level" do
+    it "delegates to Admin::Topics#read_partition_offsets without isolation_level" do
       expect_any_instance_of(Karafka::Admin::Topics)
-        .to receive(:read_partition_offsets).with(specs, isolation_level: nil)
+        .to receive(:read_partition_offsets).with(specs)
       described_class.read_partition_offsets(specs)
     end
 
@@ -192,10 +189,10 @@ RSpec.describe_current do
     let(:topics) { [rand.to_s] }
 
     context "when delete_previous is not specified" do
-      it "delegates to ConsumerGroups#rename with default delete_previous" do
+      it "delegates to ConsumerGroups#rename without delete_previous" do
         expect_any_instance_of(Karafka::Admin::ConsumerGroups)
           .to receive(:rename)
-          .with(previous_name, new_name, topics, delete_previous: true)
+          .with(previous_name, new_name, topics)
         described_class.rename_consumer_group(previous_name, new_name, topics)
       end
     end
@@ -250,10 +247,10 @@ RSpec.describe_current do
     let(:groups_with_topics) { { "test_group" => ["test_topic"] } }
 
     context "when active_topics_only is not specified" do
-      it "delegates to ConsumerGroups#read_lags_with_offsets with default active_topics_only" do
+      it "delegates to ConsumerGroups#read_lags_with_offsets without active_topics_only" do
         expect_any_instance_of(Karafka::Admin::ConsumerGroups)
           .to receive(:read_lags_with_offsets)
-          .with(groups_with_topics, active_topics_only: true)
+          .with(groups_with_topics)
         described_class.read_lags_with_offsets(groups_with_topics)
       end
     end
@@ -268,10 +265,10 @@ RSpec.describe_current do
     end
 
     context "when groups_with_topics is not specified" do
-      it "delegates to ConsumerGroups#read_lags_with_offsets with empty hash" do
+      it "delegates to ConsumerGroups#read_lags_with_offsets without arguments" do
         expect_any_instance_of(Karafka::Admin::ConsumerGroups)
           .to receive(:read_lags_with_offsets)
-          .with({}, active_topics_only: true)
+          .with(no_args)
         described_class.read_lags_with_offsets
       end
     end
