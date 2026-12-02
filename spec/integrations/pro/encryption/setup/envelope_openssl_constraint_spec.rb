@@ -35,9 +35,7 @@
 
 # Simulate an old openssl gem. Integration specs are standalone scripts without RSpec, so
 # stub_const is not available here
-# rubocop:disable RSpec/RemoveConst
 OpenSSL.send(:remove_const, :VERSION)
-# rubocop:enable RSpec/RemoveConst
 OpenSSL::VERSION = "2.2.1"
 
 failed = false
@@ -52,7 +50,9 @@ begin
 rescue Karafka::Errors::DependencyConstraintsError => e
   failed = true
 
-  assert e.message.include?("openssl gem >= 3.0"), e.message
+  expected = (RUBY_ENGINE == "jruby") ? "requires MRI" : "openssl gem >= 3.0"
+
+  assert e.message.include?(expected), e.message
 end
 
 assert failed, "expected setup with envelope mode on old openssl to raise"
