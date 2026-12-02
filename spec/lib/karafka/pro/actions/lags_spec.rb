@@ -98,27 +98,71 @@ RSpec.describe_current do
 
   context "when the cluster has consumer groups that are not routed" do
     let(:cluster_groups) { [{ group_id: "cg", state: :stable }, { group_id: "ext", state: :empty }] }
-    let(:committed) { { "ext" => { "x" => { 0 => 1 }, "a" => { 0 => 2 } } } }
+    let(:committed) { { "ext" => { "x" => { 1 => 4 }, "gone" => { 0 => 1 } } } }
+    let(:metadata) do
+      Struct.new(:topics).new(
+        [
+          { topic_name: "x", partition_count: 2 },
+          { topic_name: "a", partition_count: 1 }
+        ]
+      )
+    end
+    let(:described) do
+      [
+        { group_id: "cg", state: :stable, members: [] },
+        { group_id: "ext", state: :empty, members: [] }
+      ]
+    end
 
-    it "expect to query them with the topics they committed offsets for" do
+    before do
+      allow(admin).to receive_messages(
+        cluster_info: metadata,
+        read_latest_offsets: { "x" => { 0 => 3, 1 => 10 } }
+      )
+    end
+
+    it "expect to read lags of the routed ones only through Admin lags" do
       action.call
 
-      expect(admin).to have_received(:read_committed_offsets).with(%w[ext])
-      expect(admin).to have_received(:read_lags_with_offsets)
-        .with("cg" => %w[a b], "other" => %w[a], "ext" => %w[x a])
+      expect(admin).to have_received(:read_lags_with_offsets).with("cg" => %w[a b], "other" => %w[a])
+    end
+
+    it "expect to reuse their committed offsets with one read of the latest offsets" do
+      action.call
+
+      expect(admin).to have_received(:read_committed_offsets).once.with(%w[ext])
+      expect(admin).to have_received(:read_latest_offsets).once.with("x" => [0, 1])
+    end
+
+    it "expect to compute their lags, mark partitions without an offset with -1 and skip deleted topics" do
+      rows = action.call.rows.select { |row| row[:consumer_group_id] == "ext" }
+
+      expect(rows.map { |row| row.values_at(:topic, :partition, :offset_committed, :lag_committed) })
+        .to eq([["x", 0, -1, -1], ["x", 1, 4, 6]])
+      expect(rows.map { |row| row[:consumer_group_state] }.uniq).to eq(["empty"])
     end
 
     it "expect to limit them to a topic" do
       action.call(topic_name: "x")
 
-      expect(admin).to have_received(:read_lags_with_offsets).with("ext" => %w[x])
+      expect(admin).not_to have_received(:read_lags_with_offsets)
+      expect(admin).to have_received(:read_latest_offsets).with("x" => [0, 1])
     end
 
     it "expect to query one of them by id without listing the consumer groups" do
-      action.call(consumer_group_id: "ext")
+      rows = action.call(consumer_group_id: "ext").rows
 
       expect(admin).not_to have_received(:list_consumer_groups)
-      expect(admin).to have_received(:read_lags_with_offsets).with("ext" => %w[x a])
+      expect(admin).not_to have_received(:read_lags_with_offsets)
+      expect(rows.map { |row| row[:consumer_group_id] }.uniq).to eq(%w[ext])
+    end
+
+    it "expect not to read the latest offsets when none of their topics exist" do
+      allow(admin).to receive(:read_committed_offsets).and_return("ext" => { "gone" => { 0 => 1 } })
+
+      action.call(consumer_group_id: "ext")
+
+      expect(admin).not_to have_received(:read_latest_offsets)
     end
   end
 
@@ -144,6 +188,7 @@ RSpec.describe_current do
     it "expect not to fall back to all the routed consumer groups for an unknown group" do
       expect(action.call(consumer_group_id: "external").rows).to eq([])
       expect(admin).not_to have_received(:read_lags_with_offsets)
+      expect(admin).to have_received(:read_committed_offsets).with(%w[external])
     end
 
     it "expect not to fall back to all the routed consumer groups for an unrouted topic" do

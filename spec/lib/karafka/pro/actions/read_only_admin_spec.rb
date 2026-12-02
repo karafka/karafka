@@ -41,6 +41,7 @@ RSpec.describe_current do
       :list_consumer_groups,
       :describe_consumer_groups,
       :read_committed_offsets,
+      :read_latest_offsets,
       :read_lags_with_offsets
     )
   end
@@ -66,6 +67,7 @@ RSpec.describe_current do
 
       it { expect(admin.read_topic(topic_name, 0, 2, -1).map(&:raw_payload)).to eq(%w[b c]) }
       it { expect(admin.read_topic(topic_name, 0, 1, 0).map(&:raw_payload)).to eq(%w[a]) }
+      it { expect(admin.read_latest_offsets(topic_name => [0])).to eq(topic_name => { 0 => 3 }) }
     end
   end
 
@@ -75,6 +77,17 @@ RSpec.describe_current do
     expect(admin.list_consumer_groups).to be_a(Array)
     expect(admin.describe_consumer_groups([group_id]).first[:state]).to eq(:dead)
     expect(admin.read_committed_offsets([group_id])).to eq(group_id => {})
+  end
+
+  it "expect to read the latest offsets with the configured isolation level" do
+    allow(Karafka::Admin).to receive(:read_partition_offsets).and_return([])
+
+    admin.read_latest_offsets("t" => [0, 1])
+
+    expect(Karafka::Admin).to have_received(:read_partition_offsets).with(
+      { "t" => [{ partition: 0, offset: :latest }, { partition: 1, offset: :latest }] },
+      isolation_level: Karafka::Admin::IsolationLevels::READ_COMMITTED
+    )
   end
 
   it "expect to read lags without changing routing activity filters" do

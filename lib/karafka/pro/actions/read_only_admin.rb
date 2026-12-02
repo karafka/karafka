@@ -85,6 +85,29 @@ module Karafka
           Karafka::Admin.read_committed_offsets(group_ids)
         end
 
+        # @param topics_with_partitions [Hash{String => Array<Integer>}] topics with partitions
+        # @return [Hash{String => Hash{Integer => Integer}}] latest offset per topic and partition.
+        #   Under `read_committed` (default) it is the last stable offset, as for lags read by
+        #   `#read_lags_with_offsets`
+        def read_latest_offsets(topics_with_partitions)
+          kafka = Karafka::Admin.app_kafka.merge(Karafka::Admin.admin_kafka)
+          level = if kafka.fetch(:"isolation.level", "read_committed").to_s == "read_uncommitted"
+            Karafka::Admin::IsolationLevels::READ_UNCOMMITTED
+          else
+            Karafka::Admin::IsolationLevels::READ_COMMITTED
+          end
+
+          specs = topics_with_partitions.transform_values do |partitions|
+            partitions.map { |partition| { partition: partition, offset: :latest } }
+          end
+
+          Karafka::Admin
+            .read_partition_offsets(specs, isolation_level: level)
+            .each_with_object({}) do |result, offsets|
+              (offsets[result[:topic]] ||= {})[result[:partition]] = result[:offset]
+            end
+        end
+
         # @param groups_with_topics [Hash{String => Array<String>}] consumer groups with topics
         # @return [Hash] lags and offsets per consumer group, topic and partition
         def read_lags_with_offsets(groups_with_topics = {})

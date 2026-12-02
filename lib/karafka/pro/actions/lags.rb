@@ -52,13 +52,14 @@ module Karafka
         # @param per_page [Integer, nil] page size
         # @return [Base::Page] lags page
         def call(consumer_group_id: nil, topic_name: nil, page: nil, per_page: nil)
-          groups = groups_with_topics(consumer_group_id, topic_name)
+          routed, unrouted = groups_with_topics(consumer_group_id, topic_name)
 
           # Admin reads all the routed consumer groups when given none, so we must not ask
           # when the filters match nothing
-          return paginate([], page: page, per_page: per_page) if groups.empty?
+          return paginate([], page: page, per_page: per_page) if routed.empty? && unrouted.empty?
 
-          lags = admin.read_lags_with_offsets(groups)
+          lags = routed.empty? ? {} : admin.read_lags_with_offsets(routed)
+          lags = lags.merge(unrouted_lags(unrouted)) unless unrouted.empty?
           states, members = live_state(lags.keys)
           rows = []
 
@@ -87,10 +88,10 @@ module Karafka
 
         # @param consumer_group_id [String, nil] consumer group to limit results to
         # @param topic_name [String, nil] topic to limit results to
-        # @return [Hash{String => Array<String>}] consumer groups with topics to check. Consumer
-        #   groups that are not routed get the topics they have committed offsets for
+        # @return [Array(Hash, Hash)] routed consumer groups with topics to check and the other
+        #   consumer groups with their committed offsets per topic and partition
         def groups_with_topics(consumer_group_id, topic_name)
-          return { consumer_group_id => [topic_name] } if consumer_group_id && topic_name
+          return [{ consumer_group_id => [topic_name] }, {}] if consumer_group_id && topic_name
 
           routed = Karafka::App.routes.consumer_groups.to_h do |group|
             [group.id, group.topics.map(&:name)]
@@ -102,15 +103,52 @@ module Karafka
             routed.keys | admin.list_consumer_groups.map { |group| group[:group_id] }
           end
 
+          routed = routed.slice(*group_ids)
           unrouted = group_ids - routed.keys
+          # We keep these offsets, so we do not fetch them again per consumer group for lags
           committed = unrouted.empty? ? {} : admin.read_committed_offsets(unrouted)
 
-          groups = group_ids.to_h do |group_id|
-            [group_id, routed.fetch(group_id) { committed.fetch(group_id, {}).keys }]
+          if topic_name
+            routed.transform_values! { |topics| topics & [topic_name] }
+            committed.transform_values! { |topics| topics.slice(topic_name) }
           end
 
-          groups.transform_values! { |topics| topics & [topic_name] } if topic_name
-          groups.reject { |_, topics| topics.empty? }
+          [
+            routed.reject { |_, topics| topics.empty? },
+            committed.reject { |_, topics| topics.empty? }
+          ]
+        end
+
+        # Builds lags of consumer groups that are not routed from their committed offsets, with
+        # one request for the latest offsets of all their partitions
+        #
+        # @param committed [Hash{String => Hash{String => Hash{Integer => Integer}}}] committed
+        #   offsets per consumer group, topic and partition
+        # @return [Hash] lags and offsets per consumer group, topic and partition, in the format
+        #   of `ReadOnlyAdmin#read_lags_with_offsets` (-1 for partitions without an offset)
+        def unrouted_lags(committed)
+          partition_counts = admin.cluster_info.topics.to_h do |topic|
+            [topic[:topic_name], topic[:partition_count]]
+          end
+
+          topics = committed.values.flat_map(&:keys).uniq & partition_counts.keys
+          latest = topics.empty? ? {} : admin.read_latest_offsets(
+            topics.to_h { |topic| [topic, Array.new(partition_counts[topic]) { |i| i }] }
+          )
+
+          committed.transform_values do |topics_offsets|
+            topics_offsets.to_h do |topic, offsets|
+              partitions = Array.new(partition_counts.fetch(topic, 0)) do |partition|
+                offset = offsets[partition]
+                high = latest.dig(topic, partition)
+                lag = (offset && high) ? high - offset : -1
+
+                [partition, { offset: offset || -1, lag: lag }]
+              end
+
+              [topic, partitions.to_h]
+            end
+          end
         end
 
         # @param group_ids [Array<String>] consumer groups to describe
