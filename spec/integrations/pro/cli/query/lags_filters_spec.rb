@@ -63,13 +63,24 @@ def query(*args)
   JSON.parse(File.read(output.path))
 end
 
+# Other specs share the cluster, so we read all the pages of all the consumer groups
+def query_all
+  (1..).each_with_object([]) do |page, rows|
+    result = query("--page", page.to_s, "--per_page", "1000")
+    rows.concat(result["data"])
+
+    break rows unless result["meta"]["has_more"]
+  end
+end
+
 def summary(result)
   result["data"].map { |row| row.values_at("consumer_group_id", "topic", "lag_committed") }
 end
 
+# Without filters, other consumer groups of the cluster are included as well
 assert_equal(
   [[DT.groups[0], DT.topics[0], 2], [DT.groups[1], DT.topics[1], 3]].sort,
-  summary(query)
+  summary("data" => query_all).select { |row| DT.groups.first(2).include?(row.first) }
 )
 
 assert_equal(

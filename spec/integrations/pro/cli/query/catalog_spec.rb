@@ -43,7 +43,10 @@ result = JSON.parse(File.read(output.path))
 actions = result["data"]["actions"].to_h { |action| [action["name"], action] }
 
 assert_equal true, result["ok"]
-assert_equal %w[cluster lags routing topic topics], actions.keys
+assert_equal %w[cluster lags messages routing topic topics], actions.keys
 assert_equal %w[read], actions.values.map { |action| action["mode"] }.uniq
 assert_equal ["topic_name"], actions["topic"]["args"]["required"]
 assert_equal "string", actions["topic"]["args"]["properties"]["topic_name"]["type"]
+assert_equal %w[topic_name partition], actions["messages"]["args"]["required"]
+assert_equal 100, actions["messages"]["args"]["properties"]["count"]["maximum"]
+assert_equal "string", actions["cluster"]["args"]["properties"]["fields"]["type"]

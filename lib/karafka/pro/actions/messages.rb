@@ -112,7 +112,7 @@ module Karafka
           {
             partition: message.partition,
             offset: message.offset,
-            timestamp: message.timestamp&.utc&.iso8601(3),
+            timestamp: message.timestamp&.getutc&.strftime("%Y-%m-%dT%H:%M:%S.%LZ"),
             key: encode(message.raw_key).first,
             headers: message.raw_headers.transform_values do |value|
               value.is_a?(Array) ? value.map { |item| encode(item).first } : encode(value).first

@@ -61,10 +61,12 @@ assert_equal(
   [
     {
       "consumer_group_id" => DT.group,
+      "consumer_group_state" => "empty",
       "topic" => DT.topic,
       "partition" => 0,
       "offset_committed" => 4,
-      "lag_committed" => 6
+      "lag_committed" => 6,
+      "member" => nil
     }
   ],
   result["data"]
