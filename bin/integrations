@@ -320,10 +320,13 @@ class Scenario
         bundle exec ruby -r #{ROOT_PATH}/spec/integrations_helper.rb #{file_name}
       CMD
     else
+      # Command line requires run before the bundler/setup one from RUBYOPT and Bundler 4.1 no
+      # longer exports GEM_HOME, so with a vendored bundle the helper gems are not found unless
+      # bundler/setup is required first
       <<~CMD
         KARAFKA_GEM_DIR=#{ROOT_PATH} \
         KARAFKA_SPEC_PATH=#{@path} \
-        bundle exec ruby -r ./spec/integrations_helper.rb #{@path}
+        bundle exec ruby -r bundler/setup -r ./spec/integrations_helper.rb #{@path}
       CMD
     end
   end

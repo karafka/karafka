@@ -38,7 +38,7 @@ module Karafka
           # It samples the most recent messages of each partition, slices them into batches the
           # way a consumer would receive them and runs each batch through the real Virtual
           # Partitions distributors. It returns plain data only and prints nothing. The result can
-          # be saved as a JSON report and displayed with `karafka vps estimate-report`.
+          # be saved as a JSON report and displayed with `karafka vps report`.
           #
           # It does not read the topic routing Virtual Partitions setup. It does not matter if the
           # topic already uses Virtual Partitions or not.
@@ -59,7 +59,7 @@ module Karafka
           #     partitioner: ->(message) { message.headers["order_id"] }
           #   )
           #   estimator.call("orders", target_file: "report.json")
-          #   # then, in the shell: bundle exec karafka vps estimate-report
+          #   # then, in the shell: bundle exec karafka vps report
           class Estimator
             # Version of the result structure. Raise it whenever the result structure changes in a
             # way the report renderer depends on (keys renamed, removed or added, or a value type or

@@ -28,39 +28,34 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# When the partitioner raises in every batch, karafka vps estimate-report should name the
-# partitioner as the cause and not blame key skew
+# On JRuby (JRuby-OpenSSL has no `PKey#encrypt`/`#decrypt` and always reports an old openssl
+# version) booting with the envelope encryption mode must fail during setup with an error
+# that names MRI and the direct mode instead of asking for an openssl gem upgrade.
 
-setup_karafka
+# Simulate JRuby with its JRuby-OpenSSL version on any engine. Integration specs are standalone
+# scripts without RSpec, so stub_const is not available here
+Object.send(:remove_const, :RUBY_ENGINE)
+RUBY_ENGINE = "jruby"
+OpenSSL.send(:remove_const, :VERSION)
+OpenSSL::VERSION = "2.2.3"
 
-draw_topics do
-  topic DT.topic do
-    partitions 1
+failed = false
+
+begin
+  setup_karafka do |config|
+    config.encryption.active = true
+    config.encryption.mode = :envelope
+    config.encryption.public_key = fixture_file("rsa/public_key_1.pem")
+    config.encryption.private_keys = { "1" => fixture_file("rsa/private_key_1.pem") }
   end
+rescue Karafka::Errors::DependencyConstraintsError => e
+  failed = true
+
+  assert_equal(
+    "encryption.mode = :envelope requires MRI, as JRuby-OpenSSL has no " \
+    "`OpenSSL::PKey#encrypt`/`#decrypt`. Use encryption.mode = :direct on JRuby",
+    e.message
+  )
 end
 
-draw_routes do
-  topic DT.topic do
-    active false
-  end
-end
-
-DT.uuids(20).each do |key|
-  produce(DT.topic, key, key: key)
-end
-
-target_file = File.join(Dir.mktmpdir, "report.json")
-
-Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
-  .new(concurrency: 5, batch_size: 10, partitioner: ->(_) { raise "boom" })
-  .call(DT.topic, target_file: target_file)
-
-ARGV.replace(["vps", "estimate-report", target_file])
-
-report = capture_stdout { Karafka::Cli.start }
-
-assert report.include?("collapsed: 2")
-assert report.include?("verdict: not_recommended")
-assert report.include?("The partitioner raised an error in every batch")
-assert report.include?("Fix the partitioner and run the estimate again.")
-assert !report.include?("a few keys hold most of the messages")
+assert failed, "expected setup with envelope mode on JRuby to raise"
