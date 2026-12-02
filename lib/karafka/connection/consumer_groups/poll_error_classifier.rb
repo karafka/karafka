@@ -9,7 +9,7 @@ module Karafka
       # and the retry itself) stays in the client, as `retry` has to be called from within the
       # `rescue` block it belongs to. All the state it depends on is passed in, so the same error
       # with the same state always gets the same decision.
-      class PollErrorPolicy
+      class PollErrorClassifier
         # Decision about a poll error
         #
         # @!attribute [r] action

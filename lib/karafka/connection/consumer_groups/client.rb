@@ -63,7 +63,7 @@ module Karafka
           @subscription_group = subscription_group
           @buffer = RawMessagesBuffer.new
           @rebalance_manager = RebalanceManager.new(@subscription_group.id, @buffer)
-          @poll_error_policy = PollErrorPolicy.new
+          @poll_error_classifier = PollErrorClassifier.new
           @rebalance_callback = Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
             @subscription_group,
             id
@@ -690,7 +690,7 @@ module Karafka
           # tick interval time limitations and not because time run out without any data
           time_poll.exceeded? ? nil : :tick_time
         rescue Rdkafka::RdkafkaError => e
-          decision = @poll_error_policy.call(
+          decision = @poll_error_classifier.call(
             e,
             auto_create_topics: Karafka::Core::Helpers::Kafka::Config.enabled?(
               @subscription_group.kafka[:"allow.auto.create.topics"]

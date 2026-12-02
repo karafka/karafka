@@ -2,10 +2,10 @@
 
 RSpec.describe_current do
   subject(:decision) do
-    policy.call(error, auto_create_topics: auto_create_topics, app_running: app_running)
+    classifier.call(error, auto_create_topics: auto_create_topics, app_running: app_running)
   end
 
-  let(:policy) { described_class.new }
+  let(:classifier) { described_class.new }
   let(:error) { Rdkafka::RdkafkaError.new(response, fatal: fatal, details: details) }
   let(:fatal) { false }
   let(:details) { {} }
