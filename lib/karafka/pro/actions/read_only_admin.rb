@@ -58,6 +58,33 @@ module Karafka
           Karafka::Admin::Configs.describe(resource).first.configs
         end
 
+        # @param topic_name [String] name of the topic
+        # @param partition [Integer] partition
+        # @param count [Integer] how many messages to read
+        # @param start_offset [Integer] offset to start from. Negative reads the newest messages
+        # @return [Array<Karafka::Messages::Message>] messages
+        def read_topic(topic_name, partition, count, start_offset)
+          Karafka::Admin.read_topic(topic_name, partition, count, start_offset)
+        end
+
+        # @return [Array<Hash>] consumer groups in the cluster with their states
+        def list_consumer_groups
+          Karafka::Admin.list_consumer_groups
+        end
+
+        # @param group_ids [Array<String>] consumer groups to describe
+        # @return [Array<Hash>] consumer groups with their states and members
+        def describe_consumer_groups(group_ids)
+          Karafka::Admin.describe_consumer_groups(group_ids)
+        end
+
+        # @param group_ids [Array<String>] consumer groups to read
+        # @return [Hash{String => Hash{String => Hash{Integer => Integer}}}] committed offsets per
+        #   consumer group, topic and partition
+        def read_committed_offsets(group_ids)
+          Karafka::Admin.read_committed_offsets(group_ids)
+        end
+
         # @param groups_with_topics [Hash{String => Array<String>}] consumer groups with topics
         # @return [Hash] lags and offsets per consumer group, topic and partition
         def read_lags_with_offsets(groups_with_topics = {})

@@ -65,7 +65,7 @@ module Karafka
               details = contract.declarations[name]
 
               next unless details
-              next if contract.valid_type?(details[:type], value)
+              next if contract.valid_type?(details[:type], value) && contract.in_range?(details, value)
 
               [[name], :format]
             end
@@ -81,6 +81,16 @@ module Karafka
             when :regexp then value.is_a?(String) && regexp?(value)
             else false
             end
+          end
+
+          # @param details [Hash] argument declaration
+          # @param value [Object] given value
+          # @return [Boolean] is the value within the declared minimum and maximum
+          def in_range?(details, value)
+            return false if details.key?(:minimum) && value < details[:minimum]
+            return false if details.key?(:maximum) && value > details[:maximum]
+
+            true
           end
 
           private

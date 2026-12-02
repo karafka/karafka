@@ -154,6 +154,58 @@ RSpec.describe_current do
     end
   end
 
+  context "when an integer argument is out of its declared range" do
+    let(:action) do
+      Class.new(Karafka::Pro::Actions::Read) do
+        action_name "spec"
+        arg :count, type: :integer, description: "Count", minimum: 1, maximum: 3
+
+        def call(count:)
+          count
+        end
+      end
+    end
+
+    it { expect(runner.call("spec", { count: 0 }).to_h[:details]).to eq(errors: { count: "has a wrong type or format" }) }
+    it { expect(runner.call("spec", { count: 4 }).error).to eq("invalid_args") }
+    it { expect(runner.call("spec", { count: 3 }).to_h[:data]).to eq(3) }
+    it { expect(action.schema[:properties]["count"]).to include(minimum: 1, maximum: 3) }
+  end
+
+  context "when fields are selected" do
+    let(:action) do
+      Class.new(Karafka::Pro::Actions::Read) do
+        action_name "spec"
+        paginated
+
+        def call(page: nil, per_page: nil)
+          paginate(
+            [{ name: "a", size: 1, configs: [{ name: "x", value: 1, default: true }] }],
+            page: page,
+            per_page: per_page
+          )
+        end
+      end
+    end
+
+    it "expect to return only the selected fields of each row" do
+      expect(runner.call("spec", { fields: "name, size" }).to_h[:data]).to eq([{ name: "a", size: 1 }])
+    end
+
+    it "expect to select nested fields with dots" do
+      expect(runner.call("spec", { fields: "name,configs.name,configs.value" }).to_h[:data])
+        .to eq([{ name: "a", configs: [{ name: "x", value: 1 }] }])
+    end
+
+    it "expect to skip unknown fields" do
+      expect(runner.call("spec", { fields: "name,other" }).to_h[:data]).to eq([{ name: "a" }])
+    end
+
+    it "expect to keep pagination details" do
+      expect(runner.call("spec", { fields: "name", per_page: 1 }).to_h[:meta]).to include(page: 1)
+    end
+  end
+
   context "when the action fails" do
     let(:action) do
       Class.new(Karafka::Pro::Actions::Read) do

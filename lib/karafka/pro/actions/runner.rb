@@ -73,6 +73,7 @@ module Karafka
 
           return failure("invalid_args", { errors: errors }, started_at) unless errors.empty?
 
+          fields = args.delete(:fields)
           output = action.new.call(**args)
           meta = { sources: action.sources, query_time_ms: elapsed(started_at) }
 
@@ -80,6 +81,8 @@ module Karafka
             meta.merge!(page: output.page, per_page: output.per_page, has_more: output.has_more)
             output = output.rows
           end
+
+          output = select_fields(output, fields_tree(fields)) if fields
 
           Result.new(success: true, data: output, meta: meta)
         rescue Errors::UnknownActionError => e
@@ -114,6 +117,35 @@ module Karafka
           return result.errors unless result.success?
 
           @pagination_contract.call(args).errors
+        end
+
+        # @param fields [String] comma-separated fields, with dots for nested ones
+        # @return [Hash{String => Hash}] fields as a tree (`a.b,c` becomes `{ "a" => { "b" => {} },
+        #   "c" => {} }`). An empty node means the whole value
+        def fields_tree(fields)
+          fields.split(",").each_with_object({}) do |path, tree|
+            path.strip.split(".").reduce(tree) { |node, key| node[key] ||= {} }
+          end
+        end
+
+        # @param output [Object] action output
+        # @param tree [Hash{String => Hash}] fields to keep
+        # @return [Object] output with only the requested fields. Unknown fields are skipped
+        def select_fields(output, tree)
+          return output if tree.empty?
+
+          case output
+          when Array
+            output.map { |item| select_fields(item, tree) }
+          when Hash
+            output.each_with_object({}) do |(key, value), selected|
+              node = tree[key.to_s]
+
+              selected[key] = select_fields(value, node) if node
+            end
+          else
+            output
+          end
         end
 
         # @param error [String] error code

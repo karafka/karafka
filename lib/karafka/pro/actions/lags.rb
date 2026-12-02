@@ -31,12 +31,14 @@
 module Karafka
   module Pro
     module Actions
-      # Committed offsets and lags of consumer groups, per topic and partition
+      # Committed offsets, lags and live state of consumer groups, per topic and partition
       class Lags < Read
         action_name "lags"
         description(
           "Committed offset and lag per consumer group, topic and partition " \
-          "(-1 when nothing was committed). Defaults to the routed consumer groups"
+          "(-1 when nothing was committed), with the consumer group state and the member " \
+          "the partition is assigned to. Covers the routed consumer groups and all the " \
+          "consumer groups in the cluster (topics with committed offsets)"
         )
         sources :broker
 
@@ -57,6 +59,7 @@ module Karafka
           return paginate([], page: page, per_page: per_page) if groups.empty?
 
           lags = admin.read_lags_with_offsets(groups)
+          states, members = live_state(lags.keys)
           rows = []
 
           lags.each do |group_id, topics|
@@ -64,10 +67,12 @@ module Karafka
               partitions.each do |partition, details|
                 rows << {
                   consumer_group_id: group_id,
+                  consumer_group_state: states[group_id],
                   topic: topic,
                   partition: partition,
                   offset_committed: details[:offset],
-                  lag_committed: details[:lag]
+                  lag_committed: details[:lag],
+                  member: members.dig(group_id, topic, partition)
                 }
               end
             end
@@ -82,16 +87,56 @@ module Karafka
 
         # @param consumer_group_id [String, nil] consumer group to limit results to
         # @param topic_name [String, nil] topic to limit results to
-        # @return [Hash{String => Array<String>}] consumer groups with topics to check
+        # @return [Hash{String => Array<String>}] consumer groups with topics to check. Consumer
+        #   groups that are not routed get the topics they have committed offsets for
         def groups_with_topics(consumer_group_id, topic_name)
+          return { consumer_group_id => [topic_name] } if consumer_group_id && topic_name
+
           routed = Karafka::App.routes.consumer_groups.to_h do |group|
             [group.id, group.topics.map(&:name)]
           end
 
-          routed.select! { |group_id, _| group_id == consumer_group_id } if consumer_group_id
-          routed[consumer_group_id] = [topic_name] if consumer_group_id && topic_name
-          routed.transform_values! { |topics| topics & [topic_name] } if topic_name
-          routed.reject { |_, topics| topics.empty? }
+          group_ids = if consumer_group_id
+            [consumer_group_id]
+          else
+            routed.keys | admin.list_consumer_groups.map { |group| group[:group_id] }
+          end
+
+          unrouted = group_ids - routed.keys
+          committed = unrouted.empty? ? {} : admin.read_committed_offsets(unrouted)
+
+          groups = group_ids.to_h do |group_id|
+            [group_id, routed.fetch(group_id) { committed.fetch(group_id, {}).keys }]
+          end
+
+          groups.transform_values! { |topics| topics & [topic_name] } if topic_name
+          groups.reject { |_, topics| topics.empty? }
+        end
+
+        # @param group_ids [Array<String>] consumer groups to describe
+        # @return [Array(Hash, Hash)] state per consumer group and the member each partition is
+        #   assigned to, per consumer group, topic and partition
+        def live_state(group_ids)
+          states = {}
+          members = {}
+
+          # Described consumer groups come in the order of the ids. We use the requested ids
+          # because librdkafka returns them as binary strings
+          group_ids.zip(admin.describe_consumer_groups(group_ids)).each do |group_id, group|
+            states[group_id] = group[:state].to_s
+
+            group[:members].each do |member|
+              details = member.slice(:member_id, :client_id, :host)
+
+              member[:assignment].each do |topic, partitions|
+                partitions.each do |partition|
+                  ((members[group_id] ||= {})[topic] ||= {})[partition] = details
+                end
+              end
+            end
+          end
+
+          [states, members]
         end
       end
     end

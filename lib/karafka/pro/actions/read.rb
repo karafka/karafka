@@ -34,6 +34,13 @@ module Karafka
       # Base for actions that only read. They get the read-only Admin facade and nothing that
       # could change the cluster or the application state.
       class Read < Base
+        arg(
+          :fields,
+          type: :string,
+          description: "Comma-separated fields to return, with dots for nested ones " \
+                       "(like `topic,configs.name`). Returns all the fields when not given"
+        )
+
         class << self
           # @return [Symbol] mode of the action
           def mode

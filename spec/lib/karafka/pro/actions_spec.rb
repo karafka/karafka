@@ -41,7 +41,7 @@ RSpec.describe_current do
     it "expect to register core actions" do
       described_class.post_setup(Karafka::App.config)
 
-      expect(registry.map(&:action_name)).to eq(%w[cluster lags routing topic topics])
+      expect(registry.map(&:action_name)).to eq(%w[cluster lags messages routing topic topics])
     end
 
     it "expect to register the execution event once" do
@@ -106,18 +106,29 @@ RSpec.describe_current do
   describe "snapshots of the current schema version" do
     let(:arguments_snapshot) do
       {
-        "cluster" => [[], []],
-        "lags" => [%w[consumer_group_id topic_name page per_page], []],
-        "routing" => [[], []],
-        "topic" => [%w[topic_name], %w[topic_name]],
-        "topics" => [%w[pattern page per_page], []]
+        "cluster" => [%w[fields], []],
+        "lags" => [%w[fields consumer_group_id topic_name page per_page], []],
+        "messages" => [
+          %w[fields topic_name partition offset count max_payload_size],
+          %w[topic_name partition]
+        ],
+        "routing" => [%w[fields], []],
+        "topic" => [%w[fields topic_name], %w[topic_name]],
+        "topics" => [%w[fields pattern page per_page], []]
       }
     end
 
     let(:output_snapshot) do
       {
         "cluster" => %i[brokers cluster_id controller],
-        "lags" => %i[consumer_group_id lag_committed offset_committed partition topic],
+        "lags" => %i[
+          consumer_group_id consumer_group_state lag_committed member offset_committed partition
+          topic
+        ],
+        "messages" => %i[
+          headers key offset partition payload payload_encoding payload_size payload_truncated
+          timestamp
+        ],
         "routing" => %i[
           active consumer group_id group_type source_location subscription_group_id topic
         ],
@@ -159,7 +170,10 @@ RSpec.describe_current do
         cluster_info: metadata,
         read_watermark_offsets: { "orders" => { 0 => [0, 1] } },
         describe_topic_configs: [Karafka::Admin::Configs::Config.new(name: "a", value: "b")],
-        read_lags_with_offsets: { "cg" => { "orders" => { 0 => { offset: 0, lag: 1 } } } }
+        read_lags_with_offsets: { "cg" => { "orders" => { 0 => { offset: 0, lag: 1 } } } },
+        list_consumer_groups: [{ group_id: "cg", state: :stable }],
+        describe_consumer_groups: [{ group_id: "cg", state: :stable, members: [] }],
+        read_topic: [build(:messages_message, topic: "orders")]
       )
     end
 
@@ -175,7 +189,10 @@ RSpec.describe_current do
 
     it "expect the actions outputs to match the snapshot" do
       outputs = read_actions.to_h do |action|
-        args = (action == Karafka::Pro::Actions::Topic) ? { topic_name: "orders" } : {}
+        args = {
+          Karafka::Pro::Actions::Topic => { topic_name: "orders" },
+          Karafka::Pro::Actions::Messages => { topic_name: "orders", partition: 0 }
+        }.fetch(action, {})
         output = action.new(admin: admin).call(**args)
         output = output.rows.first if output.is_a?(Karafka::Pro::Actions::Base::Page)
         output = output.first if output.is_a?(Array)

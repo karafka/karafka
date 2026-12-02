@@ -80,8 +80,16 @@ module Karafka
           # @param type [Symbol] argument type (key of `JSON_TYPES`)
           # @param description [String] argument description
           # @param required [Boolean] is this argument required
-          def arg(name, type:, description:, required: false)
-            args[name] = { type: type, description: description, required: required }.freeze
+          # @param minimum [Integer, nil] smallest accepted value of an integer argument
+          # @param maximum [Integer, nil] biggest accepted value of an integer argument
+          def arg(name, type:, description:, required: false, minimum: nil, maximum: nil)
+            args[name] = {
+              type: type,
+              description: description,
+              required: required,
+              minimum: minimum,
+              maximum: maximum
+            }.compact.freeze
           end
 
           # Declares `page` and `per_page` arguments used for paginating unbounded results
@@ -102,7 +110,9 @@ module Karafka
               properties: args.to_h do |name, details|
                 [
                   name.to_s,
-                  JSON_TYPES.fetch(details[:type]).merge(description: details[:description])
+                  JSON_TYPES
+                    .fetch(details[:type])
+                    .merge(details.slice(:description, :minimum, :maximum))
                 ]
               end,
               required: args.select { |_, details| details[:required] }.keys.map(&:to_s),

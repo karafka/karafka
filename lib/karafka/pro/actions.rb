@@ -40,6 +40,7 @@ module Karafka
       CORE = [
         Cluster,
         Lags,
+        Messages,
         Routing,
         Topic,
         Topics

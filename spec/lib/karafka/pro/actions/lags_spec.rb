@@ -47,25 +47,79 @@ RSpec.describe_current do
     ]
   end
 
+  let(:member) { { member_id: "m1", client_id: "c1", host: "/1.2.3.4" } }
+  let(:described) do
+    [{ group_id: "cg", state: :stable, members: [member.merge(assignment: { "a" => [0] })] }]
+  end
+  let(:cluster_groups) { [{ group_id: "cg", state: :stable }] }
+  let(:committed) { {} }
+
   before do
     allow(Karafka::App.routes).to receive(:consumer_groups).and_return(routes)
-    allow(admin).to receive(:read_lags_with_offsets).and_return(lags)
+    allow(admin).to receive_messages(
+      read_lags_with_offsets: lags,
+      list_consumer_groups: cluster_groups,
+      describe_consumer_groups: described,
+      read_committed_offsets: committed
+    )
   end
 
-  it "expect to return rows sorted by consumer group, topic and partition" do
+  it "expect to return rows sorted by consumer group, topic and partition with live state" do
     expect(action.call.rows).to eq(
       [
-        { consumer_group_id: "cg", topic: "a", partition: 0, offset_committed: 3, lag_committed: 0 },
-        { consumer_group_id: "cg", topic: "a", partition: 1, offset_committed: -1, lag_committed: -1 },
-        { consumer_group_id: "cg", topic: "b", partition: 0, offset_committed: 5, lag_committed: 1 }
+        {
+          consumer_group_id: "cg", consumer_group_state: "stable", topic: "a", partition: 0,
+          offset_committed: 3, lag_committed: 0, member: member
+        },
+        {
+          consumer_group_id: "cg", consumer_group_state: "stable", topic: "a", partition: 1,
+          offset_committed: -1, lag_committed: -1, member: nil
+        },
+        {
+          consumer_group_id: "cg", consumer_group_state: "stable", topic: "b", partition: 0,
+          offset_committed: 5, lag_committed: 1, member: nil
+        }
       ]
     )
+  end
+
+  it "expect to describe only the consumer groups with lags" do
+    action.call
+
+    expect(admin).to have_received(:describe_consumer_groups).with(%w[cg])
   end
 
   it "expect to query all routed consumer groups by default" do
     action.call
 
     expect(admin).to have_received(:read_lags_with_offsets).with("cg" => %w[a b], "other" => %w[a])
+    expect(admin).not_to have_received(:read_committed_offsets)
+  end
+
+  context "when the cluster has consumer groups that are not routed" do
+    let(:cluster_groups) { [{ group_id: "cg", state: :stable }, { group_id: "ext", state: :empty }] }
+    let(:committed) { { "ext" => { "x" => { 0 => 1 }, "a" => { 0 => 2 } } } }
+
+    it "expect to query them with the topics they committed offsets for" do
+      action.call
+
+      expect(admin).to have_received(:read_committed_offsets).with(%w[ext])
+      expect(admin).to have_received(:read_lags_with_offsets)
+        .with("cg" => %w[a b], "other" => %w[a], "ext" => %w[x a])
+    end
+
+    it "expect to limit them to a topic" do
+      action.call(topic_name: "x")
+
+      expect(admin).to have_received(:read_lags_with_offsets).with("ext" => %w[x])
+    end
+
+    it "expect to query one of them by id without listing the consumer groups" do
+      action.call(consumer_group_id: "ext")
+
+      expect(admin).not_to have_received(:list_consumer_groups)
+      expect(admin).to have_received(:read_lags_with_offsets).with("ext" => %w[x a])
+    end
   end
 
   it "expect to limit to a consumer group" do
@@ -97,8 +151,9 @@ RSpec.describe_current do
       expect(admin).not_to have_received(:read_lags_with_offsets)
     end
 
-    it "expect not to fall back when nothing is routed" do
+    it "expect not to fall back when nothing is routed or in the cluster" do
       allow(Karafka::App.routes).to receive(:consumer_groups).and_return([])
+      allow(admin).to receive(:list_consumer_groups).and_return([])
 
       expect(action.call.rows).to eq([])
       expect(admin).not_to have_received(:read_lags_with_offsets)
