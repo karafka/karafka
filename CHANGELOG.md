@@ -88,6 +88,7 @@
 - [Fix] [Pro] Stop a rare `can't add a new key into hash during iteration` error in `#consume` when it calls `subscription_groups_coordinator.pause`.
 - [Fix] Make `Karafka::Admin.describe_consumer_groups` return for consumer group ids with UTF-8 non-ASCII characters. Before, it retried until killed, as librdkafka returns the ids as BINARY.
 - [Fix] [Pro] Raise `OpenSSL::PKey::RSAError` on JRuby when decrypting a direct mode payload that is not below the private key modulus. Before, a Java `DataLengthException` or `ArrayIndexOutOfBoundsException` was raised.
+- [Fix] Raise fatal librdkafka poll errors (e.g. `fenced_instance_id` for a static member fenced by another one with the same `group.instance.id`) instead of retrying them, so the listener resets the client after `reset_backoff`. Before, the subscription group kept polling the dead consumer and consumed nothing until the process restarted. Two processes sharing one `group.instance.id` now fence each other once per `reset_backoff`, reported via `error.occurred`.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

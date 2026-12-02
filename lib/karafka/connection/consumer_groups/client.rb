@@ -46,7 +46,7 @@ module Karafka
         COOP_UNSUBSCRIBE_FACTOR = 0.5
 
         # Errors upon which we early report that something is off without retrying prior to the
-        # report. Aside from those we ALWAYS early report on any fatal error.
+        # report. Aside from those we ALWAYS early report and raise on any fatal error.
         EARLY_REPORT_ERRORS = [
           :inconsistent_group_protocol, # 23
           :max_poll_exceeded, # -147
@@ -749,8 +749,12 @@ module Karafka
             return e.details
           end
 
-          # Any fatal error should always cause early report
-          early_report = true if e.fatal?
+          # Any fatal error should always cause early report. It also leaves the librdkafka handle
+          # unusable, so we never retry it and let the listener reset the client instead
+          if e.fatal?
+            early_report = true
+            retryable = false
+          end
           # Partition errors may skip their message on retry, so we report them
           early_report = true if e.details.key?(:offset)
 
