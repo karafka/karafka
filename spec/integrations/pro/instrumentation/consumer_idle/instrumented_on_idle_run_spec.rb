@@ -28,44 +28,45 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# When the partitioner raises in some batches only, karafka vps estimate-report should name the
-# partitioner as the cause and not blame key skew or suggest the :balanced distribution
+# When all the polled messages are filtered out, Karafka should run the idle job and instrument it
+# with the `consumer.idle` event, after the `consumer.before_schedule_idle` one
 
 setup_karafka
 
-draw_topics do
-  topic DT.topic do
-    partitions 1
+Karafka.monitor.subscribe("consumer.before_schedule_idle") do
+  DT[:events] << :before_schedule_idle
+end
+
+Karafka.monitor.subscribe("consumer.idle") do |event|
+  DT[:events] << :idle
+  DT[:idle] << event
+end
+
+class Consumer < Karafka::BaseConsumer
+  def consume
+    DT[:consumed] << true
   end
 end
 
 draw_routes do
   topic DT.topic do
-    active false
+    consumer Consumer
+    delay_by(60_000)
   end
 end
 
-DT.uuids(100).each do |key|
-  produce(DT.topic, key, key: key)
+produce_many(DT.topic, DT.uuids(5))
+
+start_karafka_and_wait_until do
+  !DT[:idle].empty?
 end
 
-target_file = File.join(Dir.mktmpdir, "report.json")
+event = DT[:idle].first
 
-Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
-  .new(
-    concurrency: 5,
-    batch_size: 10,
-    partitioner: ->(message) { (message.offset < 90) ? raise("boom") : message.raw_key }
-  )
-  .call(DT.topic, target_file: target_file)
-
-ARGV.replace(["vps", "estimate-report", target_file])
-
-report = capture_stdout { Karafka::Cli.start }
-
-assert report.include?("collapsed: 9")
-assert report.include?("verdict: not_recommended")
-assert report.include?("The partitioner raised an error in 9 of 10 batches")
-assert report.include?("Fix the partitioner and run the estimate again.")
-assert !report.include?("a few keys hold most of the messages")
-assert !report.include?(":balanced")
+assert DT[:consumed].empty?
+assert_equal %i[before_schedule_idle idle], DT[:events].first(2)
+assert event[:caller].is_a?(Consumer)
+assert_equal DT.topic, event[:caller].topic.name
+assert_equal 0, event[:caller].partition
+assert event[:caller].messages.empty?
+assert event[:time].is_a?(Numeric)
