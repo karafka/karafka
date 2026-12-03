@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 # Arrays assigned with `DT[key] = []` lock every call like the default ones, so an append from
-# one thread waits while another thread is inside the array. Without this lock, appends from many
-# Virtual Partitions workers can lose entries on JRuby.
+# one thread waits while another thread is inside the array.
 
 DT[:values] = []
 DT[:values] << 0
