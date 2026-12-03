@@ -38,6 +38,7 @@ unless ENV["PRISTINE_MODE"]
 end
 
 require "digest"
+require "monitor"
 require "singleton"
 require "securerandom"
 require "stringio"
