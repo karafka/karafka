@@ -105,10 +105,7 @@ end
 
 assert_equal [0, 1, 2], DT[:broken]
 assert_equal 3, fetch_next_offset(DT.topics[0])
-# The dispatch itself does not run inside of a transaction
 assert_equal [false, false, false], DT[:dispatched_in_transaction]
-# A transactional producer still stores each offset in its own Karafka transaction
 assert_equal 3, DT[:source_transactions].size
-# Dispatch uses the configured method
 assert_equal 3, DT[:produced_sync].size
 assert DT[:produced_async].empty?
