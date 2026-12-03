@@ -415,6 +415,51 @@ RSpec.describe_current do
     end
   end
 
+  describe "#on_idle" do
+    before { consumer.coordinator.increment(:idle) }
+
+    context "when everything went ok on idle" do
+      it { expect { consumer.on_idle }.not_to raise_error }
+
+      it "expect to run proper instrumentation" do
+        events = []
+        Karafka.monitor.subscribe("consumer.idle") { |event| events << event }
+
+        consumer.on_idle
+
+        expect(events.size).to eq(1)
+        expect(events.first.payload[:caller]).to eq(consumer)
+      end
+
+      it "expect not to run error instrumentation" do
+        errors = []
+        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+
+        consumer.on_idle
+
+        expect(errors).to be_empty
+      end
+    end
+
+    context "when something goes wrong on idle" do
+      before { allow(consumer).to receive(:handle_idle).and_raise(StandardError) }
+
+      it { expect { consumer.on_idle }.not_to raise_error }
+
+      it "expect to run the error instrumentation" do
+        errors = []
+        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+
+        consumer.on_idle
+
+        expect(errors.size).to eq(1)
+        expect(errors.first.payload[:caller]).to eq(consumer)
+        expect(errors.first.payload[:error]).to be_a(StandardError)
+        expect(errors.first.payload[:type]).to eq("consumer.idle.error")
+      end
+    end
+  end
+
   describe "#on_shutdown" do
     before do
       consumer.coordinator.increment(:shutdown)

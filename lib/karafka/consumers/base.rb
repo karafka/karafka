@@ -132,7 +132,16 @@ module Karafka
       #
       # @private
       def on_idle
-        handle_idle
+        monitor.instrument("consumer.idle", caller: self) do
+          handle_idle
+        end
+      rescue => e
+        monitor.instrument(
+          "error.occurred",
+          error: e,
+          caller: self,
+          type: "consumer.idle.error"
+        )
       end
 
       # Can be used to run code prior to scheduling of revoked execution
