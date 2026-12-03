@@ -28,8 +28,8 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# An error raised in the idle job should be reported as `consumer.idle.error` (not as the
-# `worker.process.error` catch-all) and the partition should keep consuming afterwards
+# An error raised in the idle job should be reported as `consumer.idle.error` (not as
+# `consumer.wrap.error`) and the partition should keep consuming afterwards
 
 setup_karafka(allow_errors: %w[consumer.idle.error])
 
