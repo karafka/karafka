@@ -130,6 +130,38 @@ RSpec.describe_current do
     it { expect(validation).to be_success }
   end
 
+  context "when nodes hash contains a beginless partitions range" do
+    let(:nodes) { { 0 => ..2 } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges")
+    end
+  end
+
+  context "when nodes hash contains an endless partitions range" do
+    let(:nodes) { { 0 => 3.. } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges")
+    end
+  end
+
+  context "when nodes hash contains an infinite partitions range" do
+    let(:nodes) { { 0 => 0..Float::INFINITY } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash contains closed and open partitions ranges" do
+    let(:nodes) { { 0 => 0..2, 1 => 3.. } }
+
+    it { expect(validation).not_to be_success }
+  end
+
   context "when nodes hash contains unreachable node" do
     let(:nodes) { { 1_000 => [0, 1] } }
 
