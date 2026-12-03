@@ -21,14 +21,17 @@ end
 class Job < ActiveJob::Base
   queue_as DT.topics[1]
 
+  karafka_options(
+    dispatch_method: :produce_sync,
+    dispatch_many_method: :produce_many_sync
+  )
+
   def perform
   end
 end
 
 Job.perform_later
 ActiveJob.perform_all_later([Job.new])
-
-Karafka.producer.flush_sync
 
 assert DT[:unrouted].empty?
 assert_equal 2, Karafka::Admin.read_topic(DT.topics[1], 0, 10).size
