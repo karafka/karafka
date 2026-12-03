@@ -43,8 +43,8 @@ RSpec.describe_current do
     before { aj_defaults }
 
     after do
-      aj_defaults.to_h.each do |key, value|
-        Karafka::App.config.internal.active_job.public_send("#{key}=", value)
+      %i[consumer_class dispatcher job_options_contract].each do |key|
+        aj_config.public_send("#{key}=", aj_defaults.public_send(key))
       end
     end
 

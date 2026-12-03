@@ -361,6 +361,19 @@ RSpec.describe_current do
       end
     end
 
+    context "when an active_job_pattern matches the job queue only mid-name" do
+      before { Karafka::App.routes.redraw { active_job_pattern(/fault/) } }
+
+      it "expect to notify as the pattern subscription is anchored" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+          .once
+      end
+    end
+
     context "when no active_job_pattern matches the job queue" do
       before { Karafka::App.routes.redraw { active_job_pattern(/jobs_.*/) } }
 
