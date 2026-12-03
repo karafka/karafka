@@ -132,9 +132,7 @@ module Karafka
       #
       # @private
       def on_idle
-        monitor.instrument("consumer.idle", caller: self) do
-          handle_idle
-        end
+        handle_idle
       rescue => e
         monitor.instrument(
           "error.occurred",

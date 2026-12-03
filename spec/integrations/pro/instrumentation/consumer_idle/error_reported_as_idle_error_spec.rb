@@ -37,7 +37,7 @@ Karafka.monitor.subscribe("error.occurred") do |event|
   DT[:errors] << event
 end
 
-# Removes the initial messages so they reach the idle job and fails once in the idle job flow
+# `mark_as_consumed?` runs in the idle job, so raising there fails the idle flow
 class SkipInitialFilter < Karafka::Pro::Processing::ConsumerGroups::Filters::Base
   def apply!(messages)
     @applied = false
