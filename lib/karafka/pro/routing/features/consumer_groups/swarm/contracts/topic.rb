@@ -58,9 +58,11 @@ module Karafka
 
                     next false unless values.all? { |ps| ps.is_a?(Array) || ps.is_a?(Range) }
                     next true if values.flatten.all?(Integer)
-                    next true if values.flatten.all?(Range)
 
-                    false
+                    # Partitions ranges are expanded per partition, so they need to be closed
+                    values.flatten.all? do |ps|
+                      ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
+                    end
                   end
                 end
 
