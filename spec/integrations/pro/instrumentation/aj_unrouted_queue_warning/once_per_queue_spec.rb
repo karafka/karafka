@@ -31,7 +31,12 @@
 # Karafka should warn once per queue when a job is enqueued to a queue that no active_job_topic
 # routes, and should keep running jobs of routed queues
 
-setup_karafka
+strio = StringIO.new
+
+setup_karafka do |config|
+  config.logger = Logger.new(strio)
+end
+
 setup_active_job
 
 draw_routes do
@@ -44,15 +49,6 @@ Karafka::Admin.create_topic(DT.topics[1], 1, 1)
 Karafka.monitor.subscribe("active_job.queue.unrouted") do |event|
   DT[:unrouted] << event
 end
-
-module LoggedWarnings
-  def warn(message = nil, &)
-    DT[:warnings] << message
-    super
-  end
-end
-
-Karafka.logger.singleton_class.prepend(LoggedWarnings)
 
 class RoutedJob < ActiveJob::Base
   queue_as DT.topics[0]
@@ -85,6 +81,6 @@ event = DT[:unrouted].first
 assert_equal DT.topics[1], event[:queue_name]
 assert event[:job].is_a?(UnroutedJob)
 assert event[:caller].is_a?(Karafka::Pro::ActiveJob::Dispatcher)
-assert_equal 1, DT[:warnings].count { |warning| warning.to_s.include?("queue #{DT.topics[1]},") }
+assert_equal 1, strio.string.scan("enqueued to queue #{DT.topics[1]},").size
 assert_equal 3, Karafka::Admin.read_topic(DT.topics[1], 0, 10).size
 assert DT[:unrouted_performed].empty?
