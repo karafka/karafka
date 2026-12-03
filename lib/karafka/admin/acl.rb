@@ -24,8 +24,8 @@ module Karafka
         any: Rdkafka::Bindings::RD_KAFKA_RESOURCE_ANY,
         # use when you want to assign acl to a given topic
         topic: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC,
-        # use when you want to assign acl to a given consumer group
-        consumer_group: Rdkafka::Bindings::RD_KAFKA_RESOURCE_GROUP,
+        # use when you want to assign acl to a given group
+        group: Rdkafka::Bindings::RD_KAFKA_RESOURCE_GROUP,
         # use when you want to assign acl to a given broker
         broker: Rdkafka::Bindings::RD_KAFKA_RESOURCE_BROKER,
         # use when you want to assign acl to a transactional id
@@ -210,7 +210,7 @@ module Karafka
       #
       # @param kafka [Hash] custom kafka configuration for admin operations (optional)
       # @param resource_type [Symbol, Integer] Specifies the type of Kafka resource
-      #   (like :topic, :consumer_group).
+      #   (like :topic, :group).
       #   Accepts either a symbol from RESOURCE_TYPES_MAP or a direct rdkafka numerical type.
       # @param resource_name [String, nil] The name of the Kafka resource
       #   (like a specific topic name). Can be nil for certain types of resource pattern types.
