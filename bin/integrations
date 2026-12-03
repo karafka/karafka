@@ -73,6 +73,8 @@ class Scenario
     'cli/declaratives/create/new_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/plan/when_changes_with_detailed_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/migrate/new_with_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/migrate/existing_config_change_with_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/migrate/existing_more_partitions_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/align/existing_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/repartition/less_present_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/reset/existing_with_exit_code_spec.rb' => [2].freeze,
