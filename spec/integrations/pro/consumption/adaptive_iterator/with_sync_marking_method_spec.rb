@@ -29,7 +29,7 @@
 # Contact: contact@karafka.io
 
 # With `marking_method: :mark_as_consumed!`, the iterator should commit each yielded message
-# synchronously, also when it seeks back because the safety margin was reached
+# synchronously after it was yielded, also when it seeks back because the safety margin was reached
 
 setup_karafka do |config|
   config.concurrency = 1
@@ -59,6 +59,7 @@ module MarkingTracker
 
     group_id = topic.consumer_group.id
     DT[:marked] << message.offset
+    DT[:marked_after_yield] << (DT[:offsets].last == message.offset)
     DT[:committed] << Karafka::Admin
       .read_committed_offsets([group_id])
       .fetch(group_id)
@@ -90,6 +91,7 @@ end
 
 assert_equal (0..19).to_a, DT[:offsets]
 assert_equal DT[:offsets], DT[:marked]
+assert DT[:marked_after_yield].all?
 assert_equal DT[:marked].map(&:succ), DT[:committed]
 assert !DT[:seeks_back].empty?
 assert_equal 20, fetch_next_offset
