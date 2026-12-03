@@ -218,11 +218,6 @@ messages.each do |payload, headers|
 end
 
 # Initialize tracking data
-DT[:processed] = []
-DT[:vps_completed] = []
-DT[:expensive_vps] = []
-DT[:concurrent_with_expensive] = []
-DT[:scheduling_order] = []
 DT[:vp_start_times] = {}
 
 start_karafka_and_wait_until do
