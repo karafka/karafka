@@ -48,7 +48,7 @@ class Consumer < Karafka::BaseConsumer
       yielded += 1
     end
 
-    DT[:seeks_back] << messages.last.offset if yielded < messages.size
+    DT[:seeked_back] = true if yielded < messages.size
   end
 end
 
@@ -57,14 +57,9 @@ module MarkingTracker
   def mark_as_consumed!(message, *)
     result = super
 
-    group_id = topic.consumer_group.id
     DT[:marked] << message.offset
     DT[:marked_after_yield] << (DT[:offsets].last == message.offset)
-    DT[:committed] << Karafka::Admin
-      .read_committed_offsets([group_id])
-      .fetch(group_id)
-      .fetch(topic.name)
-      .fetch(0)
+    DT[:committed] << fetch_next_offset
 
     result
   end
@@ -93,5 +88,5 @@ assert_equal (0..19).to_a, DT[:offsets]
 assert_equal DT[:offsets], DT[:marked]
 assert DT[:marked_after_yield].all?
 assert_equal DT[:marked].map(&:succ), DT[:committed]
-assert !DT[:seeks_back].empty?
+assert DT.key?(:seeked_back)
 assert_equal 20, fetch_next_offset
