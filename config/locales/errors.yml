@@ -53,6 +53,7 @@ en:
         internal.active_job.dispatcher_format: cannot be nil
         internal.active_job.job_options_contract_format: cannot be nil
         internal.active_job.consumer_class_format: cannot be nil
+        internal.active_job.unrouted_queues_warning.active_format: needs to be either true or false
 
         internal.status_format: needs to be present
         internal.process_format: needs to be present

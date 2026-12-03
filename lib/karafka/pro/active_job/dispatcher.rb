@@ -67,6 +67,8 @@ module Karafka
 
         # @param job [ActiveJob::Base] job
         def dispatch(job)
+          verify_routing(job)
+
           producer(job).public_send(
             fetch_option(job, :dispatch_method, DEFAULTS),
             dispatch_details(job).merge!(
@@ -87,6 +89,8 @@ module Karafka
           end
 
           jobs.each do |job|
+            verify_routing(job)
+
             d_method = fetch_option(job, :dispatch_many_method, DEFAULTS)
             producer = producer(job)
 
@@ -115,6 +119,8 @@ module Karafka
           # and proxy pass via scheduled messages. This improves latency and also allows for things
           # like immediate continuation to work without having to have scheduled messages
           return dispatch(job) if timestamp.to_f <= Time.now.to_f
+
+          verify_routing(job)
 
           target_message = dispatch_details(job).merge!(
             topic: job.queue_name,

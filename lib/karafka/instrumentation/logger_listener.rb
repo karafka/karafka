@@ -165,6 +165,19 @@ module Karafka
         info "[#{client.id}] Topic #{topic} does not exist yet. Waiting for it to be created."
       end
 
+      # Warns about a job dispatched to a queue that no `active_job_topic` of this app routes
+      #
+      # @param event [Karafka::Core::Monitoring::Event] event details including payload
+      def on_active_job_queue_unrouted(event)
+        job = event[:job]
+        queue_name = event[:queue_name]
+
+        warn <<~MSG.tr("\n", " ").strip!
+          Job #{job.class} enqueued to queue #{queue_name}, but no active_job_topic #{queue_name}
+          is routed in this app. No Karafka process of this app will run it.
+        MSG
+      end
+
       # Prints info about retry of processing after an error
       #
       # @param event [Karafka::Core::Monitoring::Event] event details including payload

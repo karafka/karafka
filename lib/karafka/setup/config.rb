@@ -400,6 +400,14 @@ module Karafka
           #   Protobuf, etc. This is a global setting because Rails serializes jobs before
           #   Karafka receives them, so we need a consistent approach across all ActiveJob topics.
           setting :deserializer, default: Karafka::ActiveJob::Deserializer.new
+
+          # Notifies (and logs a warning) once per queue when a job is dispatched to a queue that
+          # no `active_job_topic` of this app routes
+          setting :unrouted_queues_warning do
+            # option active [Boolean] should we notify about unrouted queues. Turn off when other
+            #   apps with other routes consume those queues
+            setting :active, default: true
+          end
         end
       end
 

@@ -134,4 +134,123 @@ RSpec.describe_current do
       expect { dispatcher.dispatch_at(job, time_now) }.not_to raise_error
     end
   end
+
+  describe "unrouted queues warning" do
+    let(:warning_config) { Karafka::App.config.internal.active_job.unrouted_queues_warning }
+    let(:original_active) { warning_config.active }
+    let(:event_name) { "active_job.queue.unrouted" }
+
+    before do
+      original_active
+      allow(Karafka.monitor).to receive(:instrument).and_call_original
+      allow(Karafka.producer).to receive(:produce_async)
+      allow(Karafka.producer).to receive(:produce_many_async)
+    end
+
+    after { warning_config.active = original_active }
+
+    context "when the job queue has no active_job_topic route" do
+      before { Karafka::App.routes.draw { active_job_topic :other } }
+
+      it "expect to notify once per queue on repeated dispatches" do
+        2.times { dispatcher.dispatch(job) }
+
+        expect(Karafka.monitor).to have_received(:instrument).with(
+          event_name,
+          caller: dispatcher,
+          job: job,
+          queue_name: "default"
+        ).once
+      end
+
+      it "expect to notify on dispatch_many" do
+        dispatcher.dispatch_many([job_class.new, job_class.new])
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+          .once
+      end
+
+      it "expect to notify on dispatch_at with current time" do
+        dispatcher.dispatch_at(job, time_now)
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+      end
+
+      it "expect to notify for each unrouted queue" do
+        dispatcher.dispatch_many([job_class.new, job_class2.new])
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "test2"))
+      end
+
+      it "expect to still dispatch the job" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.producer).to have_received(:produce_async)
+      end
+    end
+
+    context "when the job queue has an active_job_topic route" do
+      before { Karafka::App.routes.draw { active_job_topic :default } }
+
+      it "expect not to notify" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor).not_to have_received(:instrument).with(event_name, anything)
+      end
+    end
+
+    context "when the app routes no active_job_topic" do
+      before do
+        Karafka::App.routes.draw do
+          topic :regular do
+            consumer Class.new(Karafka::BaseConsumer)
+          end
+        end
+      end
+
+      it "expect not to notify" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor).not_to have_received(:instrument).with(event_name, anything)
+      end
+    end
+
+    context "when routes are drawn after the first dispatch" do
+      it "expect to notify only once routes exist" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor).not_to have_received(:instrument).with(event_name, anything)
+
+        Karafka::App.routes.draw { active_job_topic :other }
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+          .once
+      end
+    end
+
+    context "when the warning is turned off" do
+      before do
+        warning_config.active = false
+        Karafka::App.routes.draw { active_job_topic :other }
+      end
+
+      it "expect not to notify" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor).not_to have_received(:instrument).with(event_name, anything)
+      end
+    end
+  end
 end

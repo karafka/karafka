@@ -155,6 +155,10 @@ module Karafka
             required(:dispatcher) { |val| !val.nil? }
             required(:job_options_contract) { |val| !val.nil? }
             required(:consumer_class) { |val| !val.nil? }
+
+            nested(:unrouted_queues_warning) do
+              required(:active) { |val| [true, false].include?(val) }
+            end
           end
         end
 

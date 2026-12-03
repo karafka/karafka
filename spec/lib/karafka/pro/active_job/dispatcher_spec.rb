@@ -294,4 +294,61 @@ RSpec.describe_current do
       end
     end
   end
+
+  describe "unrouted queues warning" do
+    let(:event_name) { "active_job.queue.unrouted" }
+
+    before do
+      Karafka::App.routes.draw { active_job_topic :other }
+      allow(Karafka.monitor).to receive(:instrument).and_call_original
+      allow(Karafka.producer).to receive(:produce_async)
+      allow(Karafka.producer).to receive(:produce_many_async)
+    end
+
+    it "expect to notify once on repeated dispatches" do
+      2.times { dispatcher.dispatch(job) }
+
+      expect(Karafka.monitor).to have_received(:instrument).with(
+        event_name,
+        caller: dispatcher,
+        job: job,
+        queue_name: "default"
+      ).once
+    end
+
+    it "expect to notify on dispatch_many" do
+      dispatcher.dispatch_many([job_class.new, job_class.new])
+
+      expect(Karafka.monitor)
+        .to have_received(:instrument)
+        .with(event_name, hash_including(queue_name: "default"))
+        .once
+    end
+
+    context "when dispatching a job to run in the future" do
+      before do
+        job_class.karafka_options(scheduled_messages_topic: "scheduled_jobs")
+        allow(Karafka::Pro::ScheduledMessages).to receive(:schedule).and_return({})
+      end
+
+      it "expect to notify about the target queue" do
+        dispatcher.dispatch_at(job, current_time + 3600)
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+          .once
+      end
+    end
+
+    context "when the job queue has an active_job_topic route" do
+      before { Karafka::App.routes.redraw { active_job_topic :default } }
+
+      it "expect not to notify" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor).not_to have_received(:instrument).with(event_name, anything)
+      end
+    end
+  end
 end

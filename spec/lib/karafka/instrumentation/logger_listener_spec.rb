@@ -213,6 +213,19 @@ RSpec.describe_current do
     it { expect(Karafka.logger).to have_received(:info).with(message) }
   end
 
+  describe "#on_active_job_queue_unrouted" do
+    subject(:trigger) { listener.on_active_job_queue_unrouted(event) }
+
+    let(:job_class) { stub_const("MailerJob", Class.new) }
+    let(:payload) { { caller: Object.new, job: job_class.new, queue_name: "mailers" } }
+    let(:message) do
+      "Job MailerJob enqueued to queue mailers, but no active_job_topic mailers is routed " \
+        "in this app. No Karafka process of this app will run it."
+    end
+
+    it { expect(Karafka.logger).to have_received(:warn).with(message) }
+  end
+
   describe "#on_client_topics_unknown" do
     subject(:trigger) { listener.on_client_topics_unknown(event) }
 

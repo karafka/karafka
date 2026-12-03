@@ -117,7 +117,10 @@ RSpec.describe_current do
         active_job: {
           dispatcher: Karafka::ActiveJob::Dispatcher.new,
           job_options_contract: Karafka::ActiveJob::Contracts::JobOptions.new,
-          consumer_class: Karafka::ActiveJob::Consumer
+          consumer_class: Karafka::ActiveJob::Consumer,
+          unrouted_queues_warning: {
+            active: true
+          }
         }
       },
       kafka: {
@@ -923,6 +926,18 @@ RSpec.describe_current do
       before { config[:internal][:active_job].delete(:consumer_class) }
 
       it { expect(contract.call(config)).not_to be_success }
+    end
+
+    context "when active_job unrouted_queues_warning active is not a boolean" do
+      before { config[:internal][:active_job][:unrouted_queues_warning][:active] = nil }
+
+      it { expect(contract.call(config)).not_to be_success }
+    end
+
+    context "when active_job unrouted_queues_warning active is false" do
+      before { config[:internal][:active_job][:unrouted_queues_warning][:active] = false }
+
+      it { expect(contract.call(config)).to be_success }
     end
   end
 

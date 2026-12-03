@@ -5,7 +5,9 @@ module Karafka
     # Dispatcher that sends the ActiveJob job to a proper topic based on the queue name
     class Dispatcher
       include Helpers::ConfigImporter.new(
-        deserializer: %i[internal active_job deserializer]
+        deserializer: %i[internal active_job deserializer],
+        unrouted_queues_warning: %i[internal active_job unrouted_queues_warning],
+        monitor: %i[monitor]
       )
 
       # Defaults for dispatching. They can be updated by using `#karafka_options` on the job
@@ -16,8 +18,16 @@ module Karafka
 
       private_constant :DEFAULTS
 
+      # Builds a dispatcher with an empty memory of checked queues
+      def initialize
+        @mutex = Mutex.new
+        @checked_queues = Set.new.freeze
+      end
+
       # @param job [ActiveJob::Base] job
       def dispatch(job)
+        verify_routing(job)
+
         Karafka.producer.public_send(
           fetch_option(job, :dispatch_method, DEFAULTS),
           topic: job.queue_name,
@@ -33,6 +43,8 @@ module Karafka
         dispatches = Hash.new { |hash, key| hash[key] = [] }
 
         jobs.each do |job|
+          verify_routing(job)
+
           d_method = fetch_option(job, :dispatch_many_method, DEFAULTS)
 
           dispatches[d_method] << {
@@ -84,6 +96,49 @@ module Karafka
       end
 
       private
+
+      # Notifies when a job goes to a queue that no `active_job_topic` of this app routes, as no
+      # Karafka process of this app would run it. Each queue name is checked once per process.
+      #
+      # @param job [ActiveJob::Base] job
+      #
+      # @note Queues are not marked as checked until routes are drawn, so jobs enqueued before
+      #   `karafka.rb` is loaded are checked again later.
+      # @note No notification is sent when this app routes no `active_job_topic` at all (an app
+      #   that only produces jobs).
+      def verify_routing(job)
+        return unless unrouted_queues_warning.active
+
+        queue_name = job.queue_name
+
+        return if @checked_queues.include?(queue_name)
+
+        unrouted = @mutex.synchronize do
+          next false if @checked_queues.include?(queue_name)
+
+          routes = Karafka::App.routes
+
+          next false if routes.empty?
+
+          # Copy-on-write so other threads can read the set without the lock
+          @checked_queues = (@checked_queues | [queue_name]).freeze
+
+          names = routes.consumer_groups.flat_map do |consumer_group|
+            consumer_group.topics.select(&:active_job?).map(&:name)
+          end
+
+          !names.empty? && !names.include?(queue_name)
+        end
+
+        return unless unrouted
+
+        monitor.instrument(
+          "active_job.queue.unrouted",
+          caller: self,
+          job: job,
+          queue_name: queue_name
+        )
+      end
 
       # Serializes a job using the configured deserializer
       # This method serves as an extension point and can be wrapped by modules like
