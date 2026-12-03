@@ -145,6 +145,7 @@ RSpec.describe_current do
       allow(Karafka.monitor).to receive(:instrument).and_call_original
       allow(Karafka.producer).to receive(:produce_async)
       allow(Karafka.producer).to receive(:produce_many_async)
+      allow(Karafka.producer).to receive(:produce_many_sync)
     end
 
     after { warning_config.active = original_active }
