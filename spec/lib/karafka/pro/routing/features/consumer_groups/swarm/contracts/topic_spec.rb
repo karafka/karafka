@@ -136,7 +136,7 @@ RSpec.describe_current do
     it { expect(validation).not_to be_success }
 
     it "reports a nodes format error" do
-      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges")
+      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges of partitions")
     end
   end
 
@@ -146,7 +146,7 @@ RSpec.describe_current do
     it { expect(validation).not_to be_success }
 
     it "reports a nodes format error" do
-      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges")
+      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges of partitions")
     end
   end
 
@@ -160,6 +160,16 @@ RSpec.describe_current do
     let(:nodes) { { 0 => 0..2, 1 => 3.. } }
 
     it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash mixes arrays and ranges of partitions" do
+    let(:nodes) { { 0 => [0, 1], 1 => 2..3 } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("all nodes use")
+    end
   end
 
   context "when nodes hash contains unreachable node" do
