@@ -149,6 +149,18 @@ RSpec.describe_current do
     end
   end
 
+  describe "#isolation_level" do
+    let(:level) { Karafka::Admin::IsolationLevels::READ_COMMITTED }
+
+    it { expect(described_class.isolation_level).to eq(level) }
+
+    it "expect an instance to use its custom kafka isolation level" do
+      admin = described_class.new(kafka: { "isolation.level": "read_uncommitted" })
+
+      expect(admin.isolation_level).to eq(Karafka::Admin::IsolationLevels::READ_UNCOMMITTED)
+    end
+  end
+
   describe "#delete_records" do
     let(:specs) { { name => [{ partition: 0, offset: 10 }] } }
 
