@@ -109,6 +109,7 @@ module Karafka
         queue_name = job.queue_name
 
         return if @checked_queues&.include?(queue_name)
+        return if Karafka::App.routes.empty?
 
         unrouted = MUTEX.synchronize do
           next false if @checked_queues&.include?(queue_name)
@@ -120,11 +121,11 @@ module Karafka
           # Copy-on-write so other threads can read the set without the lock
           @checked_queues = Set[*@checked_queues, queue_name].freeze
 
-          names = routes.consumer_groups.flat_map do |consumer_group|
-            consumer_group.topics.select(&:active_job?).map(&:name)
+          topics = routes.consumer_groups.flat_map do |consumer_group|
+            consumer_group.topics.select(&:active_job?)
           end
 
-          !names.empty? && !names.include?(queue_name)
+          !topics.empty? && topics.none? { |topic| routes_queue?(topic, queue_name) }
         end
 
         return unless unrouted
@@ -135,6 +136,13 @@ module Karafka
           job: job,
           queue_name: queue_name
         )
+      end
+
+      # @param topic [Karafka::Routing::Topic] active job topic
+      # @param queue_name [String] job queue name
+      # @return [Boolean] does this topic consume jobs of the given queue
+      def routes_queue?(topic, queue_name)
+        topic.name == queue_name
       end
 
       # Serializes a job using the configured deserializer

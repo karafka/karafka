@@ -144,6 +144,16 @@ module Karafka
 
         private
 
+        # @param topic [Karafka::Routing::Topic] active job topic
+        # @param queue_name [String] job queue name
+        # @return [Boolean] does this topic consume jobs of the given queue. A pattern topic
+        #   consumes queues matching its regexp
+        def routes_queue?(topic, queue_name)
+          return super unless topic.patterns? && topic.patterns.matcher?
+
+          topic.patterns.pattern.regexp.match?(queue_name)
+        end
+
         # Selects the producer based on options. If callable `:producer` is defined, it will use
         # it. If not, will just use the `Karafka.producer`.
         #

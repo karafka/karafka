@@ -350,5 +350,28 @@ RSpec.describe_current do
         expect(Karafka.monitor).not_to have_received(:instrument).with(event_name, anything)
       end
     end
+
+    context "when an active_job_pattern matches the job queue" do
+      before { Karafka::App.routes.redraw { active_job_pattern(/defa.*/) } }
+
+      it "expect not to notify" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor).not_to have_received(:instrument).with(event_name, anything)
+      end
+    end
+
+    context "when no active_job_pattern matches the job queue" do
+      before { Karafka::App.routes.redraw { active_job_pattern(/jobs_.*/) } }
+
+      it "expect to notify" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+          .once
+      end
+    end
   end
 end

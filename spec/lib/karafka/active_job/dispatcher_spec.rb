@@ -240,6 +240,38 @@ RSpec.describe_current do
       end
     end
 
+    context "when many threads dispatch to the same unrouted queue at the same time" do
+      let(:threads_count) { 5 }
+      let(:start) { Queue.new }
+
+      before do
+        Karafka::App.routes.draw { active_job_topic :other }
+
+        # Slow routes reads keep all threads past the first check before any marks the queue
+        allow(Karafka::App).to receive(:routes).and_wrap_original do |original|
+          sleep(0.1)
+          original.call
+        end
+      end
+
+      it "expect to notify once" do
+        threads = Array.new(threads_count) do
+          Thread.new do
+            start.pop
+            dispatcher.dispatch(job)
+          end
+        end
+
+        threads_count.times { start << true }
+        threads.each(&:join)
+
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+          .once
+      end
+    end
+
     context "when a dispatcher subclass defines initialize without calling super" do
       subject(:dispatcher) do
         Class.new(described_class) do
