@@ -69,6 +69,14 @@ Karafka.monitor.subscribe("dead_letter_queue.dispatched") do |event|
   DT[:dispatched_in_transaction] << event[:caller].producer.transaction?
 end
 
+%w[sync async].each do |method|
+  Karafka.producer.monitor.subscribe("message.produced_#{method}") do |event|
+    next unless event[:message][:topic] == DT.topics[1]
+
+    DT[:"produced_#{method}"] << 1
+  end
+end
+
 Karafka.monitor.subscribe("consumer.consuming.transaction") do |event|
   next unless event[:caller].topic.name == DT.topics[0]
 
@@ -99,3 +107,6 @@ assert_equal 3, fetch_next_offset(DT.topics[0])
 assert_equal [false, false, false], DT[:dispatched_in_transaction]
 # A transactional producer still stores each offset in its own Karafka transaction
 assert_equal 3, DT[:source_transactions].size
+# Dispatch uses the configured method
+assert_equal 3, DT[:produced_async].size
+assert DT[:produced_sync].empty?
