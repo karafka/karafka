@@ -240,6 +240,27 @@ RSpec.describe_current do
       end
     end
 
+    context "when a dispatcher subclass defines initialize without calling super" do
+      subject(:dispatcher) do
+        Class.new(described_class) do
+          def initialize
+            @custom = true
+          end
+        end.new
+      end
+
+      before { Karafka::App.routes.draw { active_job_topic :other } }
+
+      it "expect to dispatch and notify" do
+        dispatcher.dispatch(job)
+
+        expect(Karafka.producer).to have_received(:produce_async)
+        expect(Karafka.monitor)
+          .to have_received(:instrument)
+          .with(event_name, hash_including(queue_name: "default"))
+      end
+    end
+
     context "when the warning is turned off" do
       before do
         warning_config.active = false

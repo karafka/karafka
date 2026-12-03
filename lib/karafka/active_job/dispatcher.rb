@@ -16,13 +16,10 @@ module Karafka
         dispatch_many_method: :produce_many_async
       }.freeze
 
-      private_constant :DEFAULTS
+      # Taken only on the first dispatch to each queue, so it can be shared by all dispatchers
+      MUTEX = Mutex.new
 
-      # Builds a dispatcher with an empty memory of checked queues
-      def initialize
-        @mutex = Mutex.new
-        @checked_queues = Set.new.freeze
-      end
+      private_constant :DEFAULTS, :MUTEX
 
       # @param job [ActiveJob::Base] job
       def dispatch(job)
@@ -111,17 +108,17 @@ module Karafka
 
         queue_name = job.queue_name
 
-        return if @checked_queues.include?(queue_name)
+        return if @checked_queues&.include?(queue_name)
 
-        unrouted = @mutex.synchronize do
-          next false if @checked_queues.include?(queue_name)
+        unrouted = MUTEX.synchronize do
+          next false if @checked_queues&.include?(queue_name)
 
           routes = Karafka::App.routes
 
           next false if routes.empty?
 
           # Copy-on-write so other threads can read the set without the lock
-          @checked_queues = (@checked_queues | [queue_name]).freeze
+          @checked_queues = Set[*@checked_queues, queue_name].freeze
 
           names = routes.consumer_groups.flat_map do |consumer_group|
             consumer_group.topics.select(&:active_job?).map(&:name)
