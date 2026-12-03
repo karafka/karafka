@@ -83,7 +83,11 @@ class DataCollector
     #
     # @param key [Object] anything we want to have as a key
     # @param value [Object] anything we want to store
+    # @note A plain Array is stored as a `SynchronizedArray` copy, so `DT[key] = []` stays safe
+    #   for appends from many threads
     def []=(key, value)
+      value = SynchronizedArray.new(value) if value.instance_of?(Array)
+
       MUTEX.synchronize do
         data[key] = value
       end
