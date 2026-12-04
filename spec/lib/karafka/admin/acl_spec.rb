@@ -102,8 +102,8 @@ RSpec.describe_current do
       it { expect(creation.last.resource_type).to eq(resource_type) }
     end
 
-    context "when creating with valid arguments on consumer group" do
-      let(:resource_type) { :consumer_group }
+    context "when creating with valid arguments on group" do
+      let(:resource_type) { :group }
       let(:permission_type) { :allow }
 
       it { expect { creation }.not_to raise_error }
@@ -185,8 +185,8 @@ RSpec.describe_current do
       it { expect(deletion.size).to eq(1) }
     end
 
-    context "when deleting with valid acl created on a consumer group" do
-      let(:resource_type) { :consumer_group }
+    context "when deleting with valid acl created on a group" do
+      let(:resource_type) { :group }
       let(:permission_type) { :allow }
 
       before { described_class.create(acl) }
