@@ -865,7 +865,8 @@ RSpec.describe_current do
       consumer.inspect
       end_time = Time.now
 
-      expect(end_time - start_time).to be < 0.01 # Should complete in less than 10ms
+      # Loose bound so GC or JIT pauses (seen on JRuby) do not fail it
+      expect(end_time - start_time).to be < 0.1
     end
   end
 end
