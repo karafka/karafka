@@ -4,9 +4,9 @@
 # subscriptions, classic protocol) and partitions are added to a topic that the group leader does
 # not consume, the new partitions should get assigned to the subscription group that consumes it.
 #
-# librdkafka 2.16.0 group leader tracks metadata only of its own subscription, so it never notices
-# the change, no rebalance happens and the new partitions stay unassigned
-# (confluentinc/librdkafka#4533).
+# The group leader assigns partitions for the whole group, so it has to notice partition changes
+# of topics that only other members subscribe to. Otherwise no rebalance happens and the new
+# partitions stay unassigned (confluentinc/librdkafka#4533).
 #
 # Subscription group of topic A joins first to become the leader. Subscription group of topic B
 # joins only after that.
@@ -67,6 +67,8 @@ Thread.new do
 
   sleep(0.1) until Karafka::Admin.topic_info(DT.topics[1])[:partition_count] == 3
 
+  # The app producer still has the old partition count of this topic and raises
+  # `unknown_partition` for partitions 1 and 2
   producer = WaterDrop::Producer.new do |config|
     config.kafka = Karafka::Setup::AttributesMap.producer(Karafka::App.config.kafka.dup)
   end
