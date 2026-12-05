@@ -71,6 +71,8 @@ start_karafka_and_wait_until do
   unless @created
     sleep(5)
 
+    Karafka::Admin.create_topic(TOPIC1, 1, 1)
+    Karafka::Admin.create_topic(TOPIC2, 1, 1)
     produce_many(TOPIC1, DT.uuids(5))
     produce_many(TOPIC2, DT.uuids(5))
     @created = true

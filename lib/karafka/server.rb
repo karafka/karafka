@@ -11,6 +11,7 @@ module Karafka
       shutdown_timeout: %i[shutdown_timeout],
       forceful_exit_code: %i[internal forceful_exit_code],
       forceful_shutdown_wait: %i[internal forceful_shutdown_wait],
+      forceful_flush_timeout: %i[internal forceful_flush_timeout],
       process: %i[internal process],
       jobs_queue_class: %i[internal processing jobs_queue_class]
     )
@@ -210,6 +211,11 @@ module Karafka
         # that must guarantee the process terminates. On a normal (graceful) shutdown the producer
         # is still closed via the `ensure` block below, which `exit!` deliberately skips here.
         #
+        # `exit!` skips the IO finalizers, so without a flush the buffered logs (including the
+        # forceful shutdown details reported above) would be lost. Unlike the producer, a flush
+        # of the logs does not depend on the cluster.
+        flush_logs
+
         # exit! is not within the instrumentation as it would not trigger due to exit
         Kernel.exit!(forceful_exit_code)
       ensure
@@ -257,6 +263,26 @@ module Karafka
         # We don't have to safe-guard it with check states as the state transitions work only
         # in one direction
         Karafka::App.quiet!
+      end
+
+      private
+
+      # Flushes the buffered data of the default logger, `$stdout` and `$stderr`
+      # @note A stream that cannot be flushed (closed, broken pipe, no `#flush`) is skipped. The
+      #   flush runs in a thread we wait on for at most `forceful_flush_timeout`, so a stalled
+      #   reader (full pipe) cannot block the forceful exit.
+      def flush_logs
+        logger = Karafka.logger
+        streams = [$stdout, $stderr]
+        streams.unshift(logger) if logger.is_a?(Karafka::Instrumentation::Logger)
+
+        Thread.new do
+          streams.each do |stream|
+            stream.flush
+          rescue
+            nil
+          end
+        end.join(forceful_flush_timeout / 1_000.0)
       end
     end
 

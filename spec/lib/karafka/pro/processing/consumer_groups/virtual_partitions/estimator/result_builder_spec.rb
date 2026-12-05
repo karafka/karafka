@@ -253,8 +253,8 @@ RSpec.describe_current do
     context "with configured thresholds and weights" do
       let(:estimator_config) { Karafka::App.config.consumer_groups.virtual_partitions.estimator }
       let(:original_config) { estimator_config.to_h }
-      let(:recommended_score) { 66 }
-      let(:maybe_score) { 20 }
+      let(:recommended_threshold) { 66 }
+      let(:maybe_threshold) { 20 }
       let(:stats) { { utilization: 50.0, load_imbalance: 10.0 } }
 
       # One poor batch out of two gives 50% stability
@@ -264,8 +264,8 @@ RSpec.describe_current do
 
       before do
         original_config
-        estimator_config.recommended_score = recommended_score
-        estimator_config.maybe_score = maybe_score
+        estimator_config.recommended_threshold = recommended_threshold
+        estimator_config.maybe_threshold = maybe_threshold
         estimator_config.score_weights.utilization = 10
         estimator_config.score_weights.parallelization = 20
         estimator_config.score_weights.balance = 30
@@ -273,8 +273,8 @@ RSpec.describe_current do
       end
 
       after do
-        estimator_config.recommended_score = original_config[:recommended_score]
-        estimator_config.maybe_score = original_config[:maybe_score]
+        estimator_config.recommended_threshold = original_config[:recommended_threshold]
+        estimator_config.maybe_threshold = original_config[:maybe_threshold]
 
         original_config[:score_weights].each do |name, weight|
           estimator_config.score_weights.public_send(:"#{name}=", weight)
@@ -286,8 +286,8 @@ RSpec.describe_current do
       end
 
       context "when the score is below the configured maybe score" do
-        let(:recommended_score) { 70 }
-        let(:maybe_score) { 69 }
+        let(:recommended_threshold) { 70 }
+        let(:maybe_threshold) { 69 }
 
         it { expect(result[:summary]).to include(score: 66, verdict: :not_recommended) }
       end

@@ -26,6 +26,13 @@ module Karafka
         Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_STATE_EMPTY => :empty
       }.freeze
 
+      # Consumer group protocol types reported by `#describe`
+      CONSUMER_GROUP_TYPES = {
+        Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_TYPE_UNKNOWN => :unknown,
+        Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_TYPE_CLASSIC => :classic,
+        Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_TYPE_CONSUMER => :consumer
+      }.freeze
+
       # Consumer group describe errors that mean the coordinator is not ready yet, not that the
       # consumer group could not be described. They are transient (e.g. on a fresh cluster before
       # `__consumer_offsets` is loaded) and librdkafka returns them per consumer group without
@@ -62,6 +69,7 @@ module Karafka
         :LONG_TIME_AGO,
         :DAY_IN_SECONDS,
         :CONSUMER_GROUP_STATES,
+        :CONSUMER_GROUP_TYPES,
         :COORDINATOR_NOT_READY_ERRORS,
         :OFFSETS_FETCH_RETRYABLE_ERRORS,
         :CONSUMER_GROUP_NOT_EMPTY_ERRORS,
@@ -122,6 +130,12 @@ module Karafka
             groups_with_topics,
             active_topics_only: active_topics_only
           )
+        end
+
+        # @param group_ids [String, Array<String>] consumer group or groups to read
+        # @see #read_committed_offsets
+        def read_committed_offsets(*group_ids)
+          new.read_committed_offsets(*group_ids)
         end
 
         # @see #list
@@ -566,6 +580,61 @@ module Karafka
         merged
       end
 
+      # Reads all committed offsets of given consumer groups without listing topics or partitions
+      #
+      # @param group_ids [String, Array<String>] id of the consumer group to read or a list of
+      #   them
+      #
+      # @return [Hash{String => Hash{String => Hash{Integer => Integer}}}] committed offsets per
+      #   consumer group, topic name and partition, with consumer groups in the order of
+      #   `group_ids`
+      #
+      # @note Only partitions with a committed offset are included, so a consumer group without
+      #   any committed offsets (or one that does not exist) maps to an empty hash.
+      #
+      # @note Kafka fetches committed offsets one consumer group per request, so this sends one
+      #   request per consumer group. Each request is independent of the number of topics and
+      #   partitions in the cluster.
+      #
+      # @note Same as consumers, under `read_committed` we fetch only stable committed offsets.
+      #
+      # @example Read committed offsets of a consumer group
+      #   Karafka::Admin::ConsumerGroups.read_committed_offsets('billing')
+      #   # => { 'billing' => { 'payments' => { 0 => 120, 1 => 98 } } }
+      #
+      # @example Read committed offsets of several consumer groups
+      #   Karafka::Admin::ConsumerGroups.read_committed_offsets('billing', 'never-consumed')
+      #   # => { 'billing' => { 'payments' => { 0 => 120, 1 => 98 } }, 'never-consumed' => {} }
+      def read_committed_offsets(*group_ids)
+        group_ids = group_ids.flatten.uniq
+        require_stable = isolation_level == IsolationLevels::READ_COMMITTED
+        groups_offs = {}
+
+        return groups_offs if group_ids.empty?
+
+        with_admin do |admin|
+          group_ids.each do |group_id|
+            offsets = groups_offs[group_id] = {}
+
+            report = with_retries(OFFSETS_FETCH_RETRYABLE_ERRORS) do
+              admin
+                .list_consumer_group_offsets(group_id, require_stable_offsets: require_stable)
+                .wait(max_wait_timeout_ms: max_wait_time_ms)
+            end
+
+            report.partitions.each do |details|
+              offset = details[:offset]
+
+              next unless offset
+
+              (offsets[details[:topic]] ||= {})[details[:partition]] = offset
+            end
+          end
+        end
+
+        groups_offs
+      end
+
       # Lists all consumer groups in the cluster together with their current state.
       #
       # This is a read-only, lightweight introspection call: it answers "which groups exist and
@@ -608,8 +677,8 @@ module Karafka
         end
       end
 
-      # Describes consumer groups: their state, partition assignor, coordinator and members with
-      # their current partition assignments.
+      # Describes consumer groups: their state, type, partition assignor, coordinator and members
+      # with their current partition assignments.
       #
       # @param group_ids [String, Array<String>] id of the consumer group to describe or a list of
       #   them. Multiple consumer groups are described in one request.
@@ -618,6 +687,8 @@ module Karafka
       #   - `:group_id` [String] the consumer group id
       #   - `:state` [Symbol] consumer group state, one of `:unknown`,
       #     `:preparing_rebalance`, `:completing_rebalance`, `:stable`, `:dead`, `:empty`
+      #   - `:type` [Symbol] consumer group protocol type: `:classic`, `:consumer` (KIP-848) or
+      #     `:unknown`
       #   - `:partition_assignor` [String, nil] partition assignor in use (e.g. `"range"`)
       #   - `:coordinator` [Hash, nil] the consumer group coordinator broker as
       #     `{ id:, host:, port:, rack: }`
@@ -631,7 +702,8 @@ module Karafka
       # @note Even if you request one consumer group, the result is always an array.
       #
       # @note A consumer group id the cluster does not know is not an error. Kafka reports it in
-      #   the `:dead` state with no members.
+      #   the `:dead` state with no members and librdkafka reports its type as `:classic`, so the
+      #   type of a `:dead` consumer group does not tell its real protocol.
       #
       # @note librdkafka does not retry a consumer group coordinator that is not available yet
       #   (e.g. on a fresh cluster), so we retry it for up to `admin.max_retries_duration`.
@@ -641,6 +713,7 @@ module Karafka
       #   # => {
       #   #   group_id: 'billing',
       #   #   state: :stable,
+      #   #   type: :classic,
       #   #   partition_assignor: 'range',
       #   #   coordinator: { id: 1, host: '127.0.0.1', port: 9092, rack: nil },
       #   #   members: [
@@ -666,7 +739,7 @@ module Karafka
 
         start_time = self.class.monotonic_now
         described = {}
-        pending = group_ids.uniq
+        pending = group_ids.uniq(&:b)
 
         with_admin do |admin|
           until pending.empty?
@@ -677,8 +750,9 @@ module Karafka
             report.groups.each do |group|
               error = group[:error]
 
+              # librdkafka returns ids as BINARY, so we match them with requested ids by bytes
               unless error
-                described[group[:group_id]] = build_group(group)
+                described[group[:group_id].b] = build_group(group)
 
                 next
               end
@@ -687,13 +761,13 @@ module Karafka
               raise(error) if self.class.monotonic_now - start_time >= self.class.max_retries_duration
             end
 
-            pending -= described.keys
+            pending = pending.reject { |group_id| described.key?(group_id.b) }
 
             sleep(self.class.retry_backoff / 1_000.0) unless pending.empty?
           end
         end
 
-        group_ids.map { |group_id| described.fetch(group_id) }
+        group_ids.map { |group_id| described.fetch(group_id.b) }
       end
 
       private
@@ -878,11 +952,12 @@ module Karafka
       end
 
       # @param group [Hash] consumer group description from `DescribeConsumerGroupsReport`
-      # @return [Hash] consumer group description with the state as a symbol
+      # @return [Hash] consumer group description with the state and type as symbols
       def build_group(group)
         {
           group_id: group[:group_id],
           state: CONSUMER_GROUP_STATES.fetch(group[:state], :unknown),
+          type: CONSUMER_GROUP_TYPES.fetch(group[:type], :unknown),
           partition_assignor: group[:partition_assignor],
           coordinator: group[:coordinator],
           members: group[:members]
