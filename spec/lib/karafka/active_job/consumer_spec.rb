@@ -81,5 +81,26 @@ RSpec.describe_current do
       expect { consumer.consume }.to raise_error(StandardError)
       expect(Thread.current[executed_job_id_key]).to be_nil
     end
+
+    context "when an outer job is being executed" do
+      before { Thread.current[executed_job_id_key] = "outer-job" }
+
+      after { Thread.current[executed_job_id_key] = nil }
+
+      it "expect to restore the outer job id after the job" do
+        allow(ActiveJob::Base).to receive(:execute)
+
+        consumer.consume
+
+        expect(Thread.current[executed_job_id_key]).to eq("outer-job")
+      end
+
+      it "expect to restore the outer job id when the job fails" do
+        allow(ActiveJob::Base).to receive(:execute).and_raise(StandardError)
+
+        expect { consumer.consume }.to raise_error(StandardError)
+        expect(Thread.current[executed_job_id_key]).to eq("outer-job")
+      end
+    end
   end
 end

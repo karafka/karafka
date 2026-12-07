@@ -65,7 +65,8 @@ module Karafka
       # @raise [Exception] the job's own error when it is a Rails retry (e.g. `#retry_on` with a
       #   wait) of the job a Karafka consumer is executing. Karafka then retries the job with its
       #   pause and backoff.
-      # @raise [NotImplementedError] for any other future job
+      # @raise [NotImplementedError] for any other future job, including ActiveJob Continuation
+      #   resumes
       #
       # @note For ActiveJob Continuation to work without Pro, configure your continuable jobs:
       #   self.resume_options = { wait: 0 }
@@ -77,7 +78,7 @@ module Karafka
         # but things go via this API nonetheless.
         if timestamp.to_f <= Time.now.to_f
           dispatch(job)
-        elsif $! && job.job_id == Thread.current[Consumer::EXECUTED_JOB_ID_KEY]
+        elsif delayed_retry?(job)
           error = $!
 
           notify_delayed_retry_unsupported(job, error)
@@ -97,6 +98,29 @@ module Karafka
       end
 
       private
+
+      # @param job [ActiveJob::Base] job scheduled in the future
+      # @return [Boolean] is it a Rails retry of the job a consumer is executing, made while the
+      #   job's error is being handled
+      def delayed_retry?(job)
+        return false unless $!
+        return false unless job.job_id == Thread.current[Consumer::EXECUTED_JOB_ID_KEY]
+
+        !continuation_resume?(job)
+      end
+
+      # Continuation resumes go through the same `#retry_job` but they are fixed with
+      # `resume_options`, not with `#retry_on`, so they keep the `NotImplementedError` guidance
+      #
+      # @param job [ActiveJob::Base] job scheduled in the future
+      # @return [Boolean] is it an ActiveJob Continuation resume (Rails 8.1+)
+      def continuation_resume?(job)
+        return false unless defined?(::ActiveJob::Continuable)
+        return false unless job.is_a?(::ActiveJob::Continuable)
+        return true if $!.is_a?(::ActiveJob::Continuation::Interrupt)
+
+        job.resume_errors_after_advancing? && job.continuation.advanced?
+      end
 
       # Instruments the first delayed retry of each job class, so it is reported once and not on
       # every retry

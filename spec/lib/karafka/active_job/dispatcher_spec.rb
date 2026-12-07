@@ -210,6 +210,50 @@ RSpec.describe_current do
       end
     end
 
+    context "when a consumer executes a continuable job and it is resumed in the future" do
+      let(:continuable_job_class) do
+        Class.new(ActiveJob::Base) do
+          extend Karafka::ActiveJob::JobExtensions
+          include ActiveJob::Continuable
+        end
+      end
+
+      let(:continuable_job) { continuable_job_class.new }
+      let(:interrupt) { ActiveJob::Continuation::Interrupt.new("Interrupted (stopping)") }
+
+      before { Thread.current[executed_job_id_key] = continuable_job.job_id }
+
+      it "expect to raise NotImplementedError with the resume options hint on an interrupt" do
+        expect { retry_in_rescue(continuable_job, interrupt) }
+          .to raise_error(NotImplementedError, /resume_options = \{ wait: 0 \}/)
+        expect(Karafka.monitor)
+          .not_to have_received(:instrument).with("active_job.delayed_retry.unsupported", anything)
+      end
+
+      it "expect to raise NotImplementedError on an error after the job advanced" do
+        allow(continuable_job.continuation).to receive(:advanced?).and_return(true)
+
+        expect { retry_in_rescue(continuable_job) }.to raise_error(NotImplementedError)
+        expect(Karafka.monitor)
+          .not_to have_received(:instrument).with("active_job.delayed_retry.unsupported", anything)
+      end
+
+      it "expect to re-raise the job error on an error before the job advanced" do
+        expect { retry_in_rescue(continuable_job) }.to raise_error(job_error)
+      end
+
+      context "when errors after advancing do not resume the job" do
+        before do
+          continuable_job_class.resume_errors_after_advancing = false
+          allow(continuable_job.continuation).to receive(:advanced?).and_return(true)
+        end
+
+        it "expect to re-raise the job error" do
+          expect { retry_in_rescue(continuable_job) }.to raise_error(job_error)
+        end
+      end
+    end
+
     context "when no consumer executes a job and it is scheduled in a rescue" do
       it "expect to raise NotImplementedError" do
         expect { retry_in_rescue(job) }.to raise_error(NotImplementedError)
@@ -220,9 +264,10 @@ RSpec.describe_current do
   # Schedules the job in the future while its error is being handled, as Rails `#retry_on` does
   #
   # @param retried_job [ActiveJob::Base]
-  def retry_in_rescue(retried_job)
-    raise job_error
-  rescue
+  # @param error [Exception] error being handled
+  def retry_in_rescue(retried_job, error = job_error)
+    raise error
+  rescue error.class
     dispatcher.dispatch_at(retried_job, time_now + 3)
   end
 end
