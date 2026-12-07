@@ -40,4 +40,11 @@ member = live[:members].first
 
 assert member[:member_id].is_a?(String), member
 assert member[:host].is_a?(String), member
+assert_equal Encoding::UTF_8, live[:group_id].encoding
+assert_equal Encoding::UTF_8, live[:partition_assignor].encoding
+assert_equal Encoding::UTF_8, live[:coordinator][:host].encoding
+assert_equal Encoding::UTF_8, member[:member_id].encoding
+assert_equal Encoding::UTF_8, member[:client_id].encoding
+assert_equal Encoding::UTF_8, member[:host].encoding
+assert_equal [Encoding::UTF_8], member[:assignment].keys.map(&:encoding)
 assert_equal({ DT.topic => [0, 1] }, member[:assignment])

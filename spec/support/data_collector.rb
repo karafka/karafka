@@ -7,6 +7,23 @@
 class DataCollector
   include Singleton
 
+  # Array whose public methods run under a reentrant lock, so specs can append to `DT[key]`
+  # from many threads (for example Virtual Partitions workers) without losing entries on JRuby
+  class SynchronizedArray < Array
+    # @param args [Array] arguments accepted by `Array.new`
+    # @param block [Proc] block accepted by `Array.new`
+    def initialize(*args, &block)
+      @monitor = Monitor.new
+      super
+    end
+
+    Array.public_instance_methods(false).each do |name|
+      define_method(name) do |*args, **kwargs, &block|
+        @monitor.synchronize { super(*args, **kwargs, &block) }
+      end
+    end
+  end
+
   # Mutex we use to ensure we don't have multi-threaded issues when collecting data
   MUTEX = Mutex.new
 
@@ -66,7 +83,11 @@ class DataCollector
     #
     # @param key [Object] anything we want to have as a key
     # @param value [Object] anything we want to store
+    # @note A plain Array is stored as a `SynchronizedArray` copy, so `DT[key] = []` stays safe
+    #   for appends from many threads
     def []=(key, value)
+      value = SynchronizedArray.new(value) if value.instance_of?(Array)
+
       MUTEX.synchronize do
         data[key] = value
       end
@@ -120,7 +141,7 @@ class DataCollector
       @mutex.synchronize do
         break hash[key] if hash.key?(key)
 
-        hash[key] = []
+        hash[key] = SynchronizedArray.new
       end
     end
   end
