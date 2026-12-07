@@ -12,6 +12,13 @@ RSpec.describe_current do
     expect(described_class).to equal(Karafka::Consumers::ConsumerGroup)
   end
 
+  %i[pause resume seek revoked? retrying? attempt retry_after_pause].each do |method_name|
+    it "expect ##{method_name} to be private" do
+      expect(described_class.private_method_defined?(method_name)).to be(true)
+      expect(consumer.respond_to?(method_name)).to be(false)
+    end
+  end
+
   it "expect to be a consumer-group consumer" do
     expect(consumer.group_type).to eq(:consumer)
     expect(consumer).to be_consumer_group

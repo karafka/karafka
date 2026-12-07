@@ -58,8 +58,10 @@ end
 
 assert CgConsumer < Karafka::Consumers::ConsumerGroup
 assert Karafka::BaseConsumer.equal?(Karafka::Consumers::ConsumerGroup)
-assert CgConsumer.new.respond_to?(:pause)
-assert CgConsumer.new.respond_to?(:seek)
+assert_equal false, CgConsumer.new.respond_to?(:pause)
+assert_equal false, CgConsumer.new.respond_to?(:seek)
+assert CgConsumer.new.respond_to?(:pause, true)
+assert CgConsumer.new.respond_to?(:seek, true)
 assert CgConsumer.new.consumer_group?
 
 # A consumer-group route draws and validates fine
