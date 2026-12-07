@@ -150,14 +150,21 @@ RSpec.describe_current do
   end
 
   describe "#isolation_level" do
-    let(:level) { Karafka::Admin::IsolationLevels::READ_COMMITTED }
+    let(:level) { Karafka::Admin::IsolationLevels::READ_UNCOMMITTED }
+    let(:custom_kafka) { { "isolation.level": "read_uncommitted" } }
+    let(:consumer_groups) { instance_double(Karafka::Admin::ConsumerGroups, isolation_level: level) }
 
-    it { expect(described_class.isolation_level).to eq(level) }
+    before { allow(Karafka::Admin::ConsumerGroups).to receive(:new).and_return(consumer_groups) }
 
-    it "expect an instance to use its custom kafka isolation level" do
-      admin = described_class.new(kafka: { "isolation.level": "read_uncommitted" })
+    it "delegates to Admin::ConsumerGroups#isolation_level" do
+      expect(described_class.isolation_level).to eq(level)
+    end
 
-      expect(admin.isolation_level).to eq(Karafka::Admin::IsolationLevels::READ_UNCOMMITTED)
+    it "expect an instance to pass its custom kafka to Admin::ConsumerGroups" do
+      expect(described_class.new(kafka: custom_kafka).isolation_level).to eq(level)
+      expect(Karafka::Admin::ConsumerGroups)
+        .to have_received(:new)
+        .with(kafka: custom_kafka, external_client: nil)
     end
   end
 
