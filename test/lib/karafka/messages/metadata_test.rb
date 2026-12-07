@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:metadata) { described_class.new }
+describe_current do
+  # Minitest reserves `metadata`
+  let(:message_metadata) { described_class.new }
 
   let(:rand_value) { rand }
 
@@ -16,14 +17,14 @@ RSpec.describe_current do
     topic
   ].each do |attribute|
     describe "##{attribute}" do
-      before { metadata[attribute] = rand_value }
+      before { message_metadata[attribute] = rand_value }
 
-      it { expect(metadata.public_send(attribute)).to eq rand_value }
+      it { assert_equal rand_value, message_metadata.public_send(attribute) }
     end
   end
 
   context "when deserializing raw components" do
-    subject(:metadata) do
+    let(:message_metadata) do
       described_class.new(
         deserializers: deserializers,
         raw_key: raw_key,
@@ -46,19 +47,15 @@ RSpec.describe_current do
       )
     end
 
-    before do
-      allow(key_deserializer_proc).to receive(:call).and_call_original
-      allow(headers_deserializer_proc).to receive(:call).and_call_original
-    end
-
     describe "#key" do
       it "returns the deserialized key using the provided deserializer" do
-        expect(metadata.key).to eq("deserialized_test_key")
+        assert_equal "deserialized_test_key", message_metadata.key
       end
 
       it "memoizes the deserialized key" do
-        2.times { metadata.key }
-        expect(key_deserializer_proc).to have_received(:call).once
+        key_deserializer_proc.expects(:call).once.returns("deserialized_test_key")
+
+        2.times { message_metadata.key }
       end
 
       context "when the deserialized key is nil (keyless message)" do
@@ -66,11 +63,11 @@ RSpec.describe_current do
         let(:key_deserializer_proc) { ->(metadata) { metadata.raw_key } }
 
         it "returns nil and memoizes the falsy result" do
-          expect(metadata.key).to be_nil
+          key_deserializer_proc.expects(:call).once.returns(nil)
 
-          2.times { metadata.key }
+          assert_nil message_metadata.key
 
-          expect(key_deserializer_proc).to have_received(:call).once
+          2.times { message_metadata.key }
         end
       end
 
@@ -78,11 +75,11 @@ RSpec.describe_current do
         let(:key_deserializer_proc) { ->(_metadata) { false } }
 
         it "returns false and memoizes the falsy result" do
-          expect(metadata.key).to be(false)
+          key_deserializer_proc.expects(:call).once.returns(false)
 
-          2.times { metadata.key }
+          assert_same false, message_metadata.key
 
-          expect(key_deserializer_proc).to have_received(:call).once
+          2.times { message_metadata.key }
         end
       end
 
@@ -100,31 +97,33 @@ RSpec.describe_current do
         end
 
         it "does not cache the error and retries on the next access" do
-          expect { metadata.key }.to raise_error(RuntimeError, "boom")
-          expect(metadata.key).to eq("deserialized_test_key")
+          error = assert_raises(RuntimeError) { message_metadata.key }
+          assert_equal "boom", error.message
+          assert_equal "deserialized_test_key", message_metadata.key
         end
       end
     end
 
     describe "#headers" do
       it "returns the deserialized headers using the provided deserializer" do
-        expect(metadata.headers).to eq({ "content-type": "TEXT/PLAIN" })
+        assert_equal({ "content-type": "TEXT/PLAIN" }, message_metadata.headers)
       end
 
       it "memoizes the deserialized headers" do
-        2.times { metadata.headers }
-        expect(headers_deserializer_proc).to have_received(:call).once
+        headers_deserializer_proc.expects(:call).once.returns({ "content-type": "TEXT/PLAIN" })
+
+        2.times { message_metadata.headers }
       end
 
       context "when the deserialized headers are nil" do
         let(:headers_deserializer_proc) { ->(_metadata) {} }
 
         it "returns nil and memoizes the falsy result" do
-          expect(metadata.headers).to be_nil
+          headers_deserializer_proc.expects(:call).once.returns(nil)
 
-          2.times { metadata.headers }
+          assert_nil message_metadata.headers
 
-          expect(headers_deserializer_proc).to have_received(:call).once
+          2.times { message_metadata.headers }
         end
       end
     end

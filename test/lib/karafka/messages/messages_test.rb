@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:messages) do
+describe_current do
+  let(:messages) do
     Karafka::Messages::Builders::Messages.call(messages_array, topic, 0, received_at)
   end
 
@@ -15,31 +15,31 @@ RSpec.describe_current do
 
   describe "#to_a" do
     it "expect not to deserialize data and return raw messages" do
-      expect(messages.to_a.first.deserialized?).to be(false)
+      assert_same false, messages.to_a.first.deserialized?
     end
 
     it "expect to return copy of the underlying array" do
       ar1 = messages.to_a
       ar2 = messages.to_a
 
-      expect(ar1).not_to be(ar2)
+      refute_same ar2, ar1
     end
   end
 
   describe "#raw" do
     it "expect to return the underlying messages array directly" do
-      expect(messages.raw).to eq(messages_array)
+      assert_equal messages_array, messages.raw
     end
 
     it "expect to return the same array instance each time" do
       ar1 = messages.raw
       ar2 = messages.raw
 
-      expect(ar1).to be(ar2)
+      assert_same ar2, ar1
     end
 
     it "expect not to deserialize messages" do
-      expect(messages.raw.first.deserialized?).to be(false)
+      assert_same false, messages.raw.first.deserialized?
     end
 
     it "expect to bypass any patched each method" do
@@ -63,81 +63,81 @@ RSpec.describe_current do
 
       # Using raw.each should NOT trigger the patched each
       each_calls.clear
-      patched_messages.raw.each { |_m| } # rubocop:disable Lint/EmptyBlock
-      expect(each_calls).to be_empty
+      patched_messages.raw.each(&:itself)
+      assert_empty each_calls
 
       # Using regular each SHOULD trigger the patched each
       each_calls.clear
-      patched_messages.each { |_m| } # rubocop:disable Lint/EmptyBlock
-      expect(each_calls).not_to be_empty
+      patched_messages.each(&:itself)
+      refute_empty each_calls
     end
   end
 
   describe "#deserialize!" do
     it "expect to deserialize all the messages and return deserialized" do
       messages.deserialize!
-      messages.to_a.each { |params| expect(params.deserialized?).to be(true) }
+      messages.to_a.each { |params| assert_same true, params.deserialized? }
     end
   end
 
   describe "#each" do
     it "expect not to deserialize each at a time" do
       messages.each_with_index do |params, index|
-        expect(params.deserialized?).to be(false)
+        assert_same false, params.deserialized?
         next if index > 0
 
-        expect(messages.to_a[index + 1].deserialized?).to be(false)
+        assert_same false, messages.to_a[index + 1].deserialized?
       end
     end
   end
 
   describe "#payloads" do
     it "expect to return deserialized payloads from messages within a batch" do
-      expect(messages.payloads).to eq [deserialized_payload, deserialized_payload]
+      assert_equal [deserialized_payload, deserialized_payload], messages.payloads
     end
 
     context "when payloads were used for the first time" do
       before { messages.payloads }
 
       it "expect to mark as serialized all the messages inside the batch" do
-        expect(messages.to_a.all?(&:deserialized?)).to be(true)
+        assert_same true, messages.to_a.all?(&:deserialized?)
       end
     end
   end
 
   describe "#raw_payloads" do
     it "expect to return raw payloads from messages within a batch" do
-      expect(messages.raw_payloads).to eq [serialized_payload, serialized_payload]
+      assert_equal [serialized_payload, serialized_payload], messages.raw_payloads
     end
 
     context "when payloads were used for the first time" do
       before { messages.payloads }
 
       it "expect to still keep the raw references" do
-        expect(messages.raw_payloads).to eq [serialized_payload, serialized_payload]
+        assert_equal [serialized_payload, serialized_payload], messages.raw_payloads
       end
     end
   end
 
   describe "#first" do
     it "expect to return first element without deserializing" do
-      expect(messages.first).to eq messages.to_a[0]
-      expect(messages.first.deserialized?).to be(false)
+      assert_equal messages.to_a[0], messages.first
+      assert_same false, messages.first.deserialized?
     end
   end
 
   describe "#last" do
     it "expect to return last element without deserializing" do
-      expect(messages.last).to eq messages.to_a[-1]
-      expect(messages.last.deserialized?).to be(false)
+      assert_equal messages.to_a[-1], messages.last
+      assert_same false, messages.last.deserialized?
     end
   end
 
   describe "#size" do
-    it { expect(messages.size).to eq messages.to_a.size }
+    it { assert_equal messages.to_a.size, messages.size }
   end
 
   describe "#empty?" do
-    it { expect(messages.empty?).to be(false) }
+    it { assert_same false, messages.empty? }
   end
 end

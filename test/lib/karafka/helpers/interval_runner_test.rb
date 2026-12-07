@@ -7,6 +7,7 @@ describe_current do
 
   context "when we run it for the first time" do
     it do
+      assert_equal 0, buffer.size
       runner.call
       assert_equal 1, buffer.size
     end
@@ -16,6 +17,7 @@ describe_current do
     before { runner.call }
 
     it do
+      assert_equal 1, buffer.size
       100.times { runner.call }
       assert_equal 1, buffer.size
     end
@@ -28,6 +30,7 @@ describe_current do
     end
 
     it do
+      assert_equal 1, buffer.size
       runner.call
       assert_equal 2, buffer.size
     end
@@ -40,6 +43,7 @@ describe_current do
     end
 
     it do
+      assert_equal 1, buffer.size
       runner.call
       assert_equal 2, buffer.size
     end
@@ -48,6 +52,7 @@ describe_current do
   context "when using call! method" do
     context "when it is for the first time" do
       it do
+        assert_equal 0, buffer.size
         runner.call!
         assert_equal 1, buffer.size
       end
@@ -55,6 +60,7 @@ describe_current do
 
     context "when called consecutively within time window" do
       it "executes the block each time" do
+        assert_equal 0, buffer.size
         3.times { runner.call! }
         assert_equal 3, buffer.size
       end
@@ -64,6 +70,7 @@ describe_current do
       before { runner.call }
 
       it "executes the block bypassing interval restriction" do
+        assert_equal 1, buffer.size
         runner.call!
         assert_equal 2, buffer.size
       end
@@ -73,6 +80,7 @@ describe_current do
       before { runner.call! }
 
       it "does not execute due to interval restriction" do
+        assert_equal 1, buffer.size
         runner.call
         assert_equal 1, buffer.size
       end
@@ -86,6 +94,7 @@ describe_current do
       end
 
       it "executes immediately bypassing the interval" do
+        assert_equal 1, buffer.size
         runner.call!
         assert_equal 2, buffer.size
       end
