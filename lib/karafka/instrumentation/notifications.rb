@@ -19,6 +19,7 @@ module Karafka
       EVENTS = %w[
         active_job.consume
         active_job.consumed
+        active_job.delayed_retry.unsupported
 
         app.initializing
         app.initialized

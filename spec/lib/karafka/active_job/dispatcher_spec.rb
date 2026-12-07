@@ -124,8 +124,20 @@ RSpec.describe_current do
   end
 
   describe "#dispatch_at" do
+    let(:job_error) { StandardError.new("job failed") }
+    let(:executed_job_id_key) { Karafka::ActiveJob::Consumer::EXECUTED_JOB_ID_KEY }
+
+    before { allow(Karafka.monitor).to receive(:instrument).and_call_original }
+
+    after { Thread.current[executed_job_id_key] = nil }
+
     it "expect to raise an error as future is not supported in the OSS version" do
       expect { dispatcher.dispatch_at(job, time_now + 10) }.to raise_error(NotImplementedError)
+    end
+
+    it "expect the future dispatch error to name Karafka Pro" do
+      expect { dispatcher.dispatch_at(job, time_now + 10) }
+        .to raise_error(NotImplementedError, /requires Karafka Pro/)
     end
 
     it "expect not to raise an error on current time dispatches" do
@@ -133,5 +145,79 @@ RSpec.describe_current do
 
       expect { dispatcher.dispatch_at(job, time_now) }.not_to raise_error
     end
+
+    context "when a consumer executes this job and it is retried in the future" do
+      before { Thread.current[executed_job_id_key] = job.job_id }
+
+      it "expect to re-raise the job error" do
+        expect { retry_in_rescue(job) }.to raise_error(job_error)
+      end
+
+      it "expect to report it once per job class" do
+        other_job = job_class.new
+        Thread.current[executed_job_id_key] = other_job.job_id
+        3.times { expect { retry_in_rescue(other_job) }.to raise_error(job_error) }
+
+        expect(Karafka.monitor).to have_received(:instrument).with(
+          "active_job.delayed_retry.unsupported",
+          hash_including(caller: dispatcher, job: other_job, error: job_error)
+        ).once
+      end
+
+      it "expect to report each job class" do
+        job2 = job_class2.new
+        Thread.current[executed_job_id_key] = job.job_id
+        expect { retry_in_rescue(job) }.to raise_error(job_error)
+        Thread.current[executed_job_id_key] = job2.job_id
+        expect { retry_in_rescue(job2) }.to raise_error(job_error)
+
+        expect(Karafka.monitor).to have_received(:instrument).with(
+          "active_job.delayed_retry.unsupported", hash_including(job: job)
+        ).once
+        expect(Karafka.monitor).to have_received(:instrument).with(
+          "active_job.delayed_retry.unsupported", hash_including(job: job2)
+        ).once
+      end
+
+      it "expect not to dispatch the job" do
+        allow(Karafka.producer).to receive(:produce_async)
+
+        expect { retry_in_rescue(job) }.to raise_error(job_error)
+        expect(Karafka.producer).not_to have_received(:produce_async)
+      end
+    end
+
+    context "when a consumer executes this job and it is scheduled with no error" do
+      before { Thread.current[executed_job_id_key] = job.job_id }
+
+      it "expect to raise NotImplementedError" do
+        expect { dispatcher.dispatch_at(job, time_now + 10) }.to raise_error(NotImplementedError)
+      end
+    end
+
+    context "when a consumer executes another job that schedules this one in its rescue" do
+      before { Thread.current[executed_job_id_key] = job_class.new.job_id }
+
+      it "expect to raise NotImplementedError and not to report a delayed retry" do
+        expect { retry_in_rescue(job) }.to raise_error(NotImplementedError)
+        expect(Karafka.monitor)
+          .not_to have_received(:instrument).with("active_job.delayed_retry.unsupported", anything)
+      end
+    end
+
+    context "when no consumer executes a job and it is scheduled in a rescue" do
+      it "expect to raise NotImplementedError" do
+        expect { retry_in_rescue(job) }.to raise_error(NotImplementedError)
+      end
+    end
+  end
+
+  # Schedules the job in the future while its error is being handled, as Rails `#retry_on` does
+  #
+  # @param retried_job [ActiveJob::Base]
+  def retry_in_rescue(retried_job)
+    raise job_error
+  rescue
+    dispatcher.dispatch_at(retried_job, time_now + 3)
   end
 end

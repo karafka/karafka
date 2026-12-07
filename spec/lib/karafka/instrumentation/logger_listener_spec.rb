@@ -213,6 +213,20 @@ RSpec.describe_current do
     it { expect(Karafka.logger).to have_received(:info).with(message) }
   end
 
+  describe "#on_active_job_delayed_retry_unsupported" do
+    subject(:trigger) { listener.on_active_job_delayed_retry_unsupported(event) }
+
+    let(:job) { Class.new(ActiveJob::Base).new }
+    let(:payload) { { caller: nil, job: job, error: StandardError.new } }
+    let(:message) do
+      "#{job.class} retry with a wait requires Karafka Pro. Karafka retries it with its pause " \
+        "and backoff instead, and the retry_on attempts limit does not apply. To bound retries, " \
+        "use retry_on with wait: 0, jitter: 0 and a Dead Letter Queue."
+    end
+
+    it { expect(Karafka.logger).to have_received(:warn).with(message) }
+  end
+
   describe "#on_client_topics_unknown" do
     subject(:trigger) { listener.on_client_topics_unknown(event) }
 

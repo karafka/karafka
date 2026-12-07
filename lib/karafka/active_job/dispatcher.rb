@@ -16,6 +16,12 @@ module Karafka
 
       private_constant :DEFAULTS
 
+      # Builds a dispatcher that reports an unsupported delayed retry once per job class
+      def initialize
+        @mutex = Mutex.new
+        @delayed_retry_job_classes = Set.new
+      end
+
       # @param job [ActiveJob::Base] job
       def dispatch(job)
         Karafka.producer.public_send(
@@ -49,14 +55,17 @@ module Karafka
         end
       end
 
-      # Raises info, that Karafka backend does not support scheduling jobs if someone wants to
-      # schedule jobs in the future. It works for past and present because we want to support
-      # things like continuation and `#retry_on` API with no wait and no jitter.
+      # Dispatches jobs for now or the past. Future jobs need Karafka Pro Scheduled Messages, so
+      # they are not dispatched. Past and present are supported for things like continuation and
+      # `#retry_on` API with no wait and no jitter.
       #
-      # @param job [Object] job we cannot enqueue
+      # @param job [Object] job we want to enqueue
       # @param timestamp [Time] time when job should run
       #
-      # @note Karafka Pro supports future jobs via the Scheduled Messages feature
+      # @raise [Exception] the job's own error when it is a Rails retry (e.g. `#retry_on` with a
+      #   wait) of the job a Karafka consumer is executing. Karafka then retries the job with its
+      #   pause and backoff.
+      # @raise [NotImplementedError] for any other future job
       #
       # @note For ActiveJob Continuation to work without Pro, configure your continuable jobs:
       #   self.resume_options = { wait: 0 }
@@ -68,22 +77,44 @@ module Karafka
         # but things go via this API nonetheless.
         if timestamp.to_f <= Time.now.to_f
           dispatch(job)
+        elsif $! && job.job_id == Thread.current[Consumer::EXECUTED_JOB_ID_KEY]
+          error = $!
+
+          notify_delayed_retry_unsupported(job, error)
+
+          raise error
         else
           raise NotImplementedError, <<~ERROR_MESSAGE
-            This queueing backend does not support scheduling future jobs.
+            Scheduling jobs in the future requires Karafka Pro with Scheduled Messages.
 
             If you're using ActiveJob Continuation, configure your jobs with:
               self.resume_options = { wait: 0 }
 
             If you're using retry_on, configure with:
               retry_on SomeError, wait: 0, jitter: 0
-
-            For full support of delayed job execution, consider using Karafka Pro with Scheduled Messages.
           ERROR_MESSAGE
         end
       end
 
       private
+
+      # Instruments the first delayed retry of each job class, so it is reported once and not on
+      # every retry
+      #
+      # @param job [ActiveJob::Base] job that Rails wanted to retry later
+      # @param error [Exception] error of the job
+      def notify_delayed_retry_unsupported(job, error)
+        first = @mutex.synchronize { @delayed_retry_job_classes.add?(job.class) }
+
+        return unless first
+
+        Karafka.monitor.instrument(
+          "active_job.delayed_retry.unsupported",
+          caller: self,
+          job: job,
+          error: error
+        )
+      end
 
       # Serializes a job using the configured deserializer
       # This method serves as an extension point and can be wrapped by modules like

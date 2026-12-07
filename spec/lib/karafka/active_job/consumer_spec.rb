@@ -49,4 +49,37 @@ RSpec.describe_current do
       expect(client).to have_received(:mark_as_consumed).with(messages.last)
     end
   end
+
+  context "when a job is being executed" do
+    let(:executed_job_id_key) { described_class::EXECUTED_JOB_ID_KEY }
+    let(:messages) { [message1] }
+    let(:payload1) { { "job_id" => "job-1" } }
+
+    before do
+      consumer.messages = messages
+
+      allow(coordinator).to receive(:revoked?).and_return(false)
+      allow(client).to receive(:mark_as_consumed)
+    end
+
+    it "expect to expose the job id only while the job runs" do
+      executed_job_id = nil
+
+      allow(ActiveJob::Base).to receive(:execute) do
+        executed_job_id = Thread.current[executed_job_id_key]
+      end
+
+      consumer.consume
+
+      expect(executed_job_id).to eq("job-1")
+      expect(Thread.current[executed_job_id_key]).to be_nil
+    end
+
+    it "expect to clear the job id when the job fails" do
+      allow(ActiveJob::Base).to receive(:execute).and_raise(StandardError)
+
+      expect { consumer.consume }.to raise_error(StandardError)
+      expect(Thread.current[executed_job_id_key]).to be_nil
+    end
+  end
 end

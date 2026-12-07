@@ -1,0 +1,47 @@
+# frozen_string_literal: true
+
+# In OSS, a Rails `retry_on` with a wait (the default) cannot schedule the retry. Karafka should
+# report the job's own error (not `NotImplementedError`), warn once per job class that delayed
+# retries require Karafka Pro and retry the job with its pause and backoff
+
+strio = StringIO.new
+
+setup_karafka(allow_errors: %w[consumer.consume.error]) do |config|
+  config.logger = Logger.new(strio)
+end
+
+setup_active_job
+
+draw_routes do
+  active_job_topic DT.topic
+end
+
+DeadlockError = Class.new(StandardError)
+
+class DeadlockedJob < ActiveJob::Base
+  queue_as DT.topic
+
+  retry_on DeadlockError, attempts: 2
+
+  def perform
+    DT[:executions] << executions
+
+    raise DeadlockError
+  end
+end
+
+Karafka.monitor.subscribe("error.occurred") do |event|
+  DT[:errors] << event[:error]
+end
+
+DeadlockedJob.perform_later
+
+start_karafka_and_wait_until do
+  DT[:executions].size >= 4
+end
+
+assert_equal [1], DT[:executions].uniq
+assert(DT[:errors].size >= 3)
+assert_equal [DeadlockError], DT[:errors].map(&:class).uniq
+assert_equal 1, strio.string.scan("DeadlockedJob retry with a wait requires Karafka Pro").size
+assert_equal false, strio.string.include?("NotImplementedError")

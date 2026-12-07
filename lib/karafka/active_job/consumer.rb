@@ -10,6 +10,10 @@ module Karafka
         deserializer: %i[internal active_job deserializer]
       )
 
+      # Fiber-local key holding the id of the job this consumer is executing. The dispatcher
+      # uses it to recognize a Rails retry of that job
+      EXECUTED_JOB_ID_KEY = :karafka_active_job_executed_job_id
+
       # Executes the ActiveJob logic
       # @note ActiveJob does not support batches, so we just run one message after another
       def consume
@@ -36,9 +40,19 @@ module Karafka
           # We publish both to make it consistent with `consumer.x` events
           Karafka.monitor.instrument("active_job.consume", payload)
           Karafka.monitor.instrument("active_job.consumed", payload) do
-            ::ActiveJob::Base.execute(job)
+            execute_job(job)
           end
         end
+      end
+
+      # @param job [Hash] deserialized job
+      def execute_job(job)
+        previous_job_id = Thread.current[EXECUTED_JOB_ID_KEY]
+        Thread.current[EXECUTED_JOB_ID_KEY] = job["job_id"]
+
+        ::ActiveJob::Base.execute(job)
+      ensure
+        Thread.current[EXECUTED_JOB_ID_KEY] = previous_job_id
       end
 
       # @param job_message [Karafka::Messages::Message] message with active job
