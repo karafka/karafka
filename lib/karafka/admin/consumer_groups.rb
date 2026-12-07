@@ -646,6 +646,9 @@ module Karafka
       #   - `:state` [Symbol] cooked group state, one of `:unknown`, `:preparing_rebalance`,
       #     `:completing_rebalance`, `:stable`, `:dead`, `:empty`
       #
+      # @note The `:group_id` is a UTF-8 String. An id created by another client with bytes that
+      #   are not valid UTF-8 keeps them, so its `#valid_encoding?` is `false`.
+      #
       # @raise [Rdkafka::RdkafkaError] when the listing is partial. `ListConsumerGroups` fans out
       #   to every broker and returns valid groups and per-broker errors separately, so an
       #   unreachable broker yields a partial group list plus an error. We surface that error
@@ -671,7 +674,7 @@ module Karafka
 
         report.groups.map do |group|
           {
-            group_id: group[:group_id],
+            group_id: utf8(group[:group_id]),
             state: CONSUMER_GROUP_STATES.fetch(group[:state], :unknown)
           }
         end
@@ -696,7 +699,10 @@ module Karafka
       #     `:client_id`, `:group_instance_id`, `:host`, `:assignment` (topic name => array of
       #     partitions) and `:target_assignment` (partitions the member is moving to during a
       #     rebalance, in the same format; only KIP-848 consumer groups have it, `nil` otherwise)
+      #   All the Strings in it are UTF-8.
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the ids is not a String
+      #   with valid UTF-8 bytes. No consumer group is described then.
       # @raise [Rdkafka::RdkafkaError] when any of the consumer groups could not be described
       #
       # @note Even if you request one consumer group, the result is always an array.
@@ -736,6 +742,8 @@ module Karafka
         group_ids = group_ids.flatten
 
         return [] if group_ids.empty?
+
+        Contracts::ConsumerGroupIds.new.validate!({ group_ids: group_ids })
 
         start_time = self.class.monotonic_now
         described = {}
@@ -954,14 +962,40 @@ module Karafka
       # @param group [Hash] consumer group description from `DescribeConsumerGroupsReport`
       # @return [Hash] consumer group description with the state and type as symbols
       def build_group(group)
+        coordinator = group[:coordinator]
+
         {
-          group_id: group[:group_id],
+          group_id: utf8(group[:group_id]),
           state: CONSUMER_GROUP_STATES.fetch(group[:state], :unknown),
           type: CONSUMER_GROUP_TYPES.fetch(group[:type], :unknown),
-          partition_assignor: group[:partition_assignor],
-          coordinator: group[:coordinator],
-          members: group[:members]
+          partition_assignor: utf8(group[:partition_assignor]),
+          coordinator: coordinator && coordinator.merge(
+            host: utf8(coordinator[:host]),
+            rack: utf8(coordinator[:rack])
+          ),
+          members: group[:members].map { |member| build_member(member) }
         }
+      end
+
+      # @param member [Hash] consumer group member from `DescribeConsumerGroupsReport`
+      # @return [Hash] consumer group member with UTF-8 strings
+      def build_member(member)
+        target_assignment = member[:target_assignment]
+
+        {
+          member_id: utf8(member[:member_id]),
+          client_id: utf8(member[:client_id]),
+          group_instance_id: utf8(member[:group_instance_id]),
+          host: utf8(member[:host]),
+          assignment: member[:assignment].transform_keys { |topic_name| utf8(topic_name) },
+          target_assignment: target_assignment&.transform_keys { |topic_name| utf8(topic_name) }
+        }
+      end
+
+      # @param string [String, nil] string read from librdkafka, which is BINARY
+      # @return [String, nil] UTF-8 copy of the string or nil when there is none
+      def utf8(string)
+        string && String.new(string, encoding: Encoding::UTF_8)
       end
     end
   end

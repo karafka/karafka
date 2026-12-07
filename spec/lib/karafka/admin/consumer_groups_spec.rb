@@ -770,6 +770,27 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
     end
 
+    context "when librdkafka returns a UTF-8 non-ASCII consumer group id as BINARY" do
+      let(:group_id) { "g-zażółć" }
+      let(:report) do
+        instance_double(
+          Rdkafka::Admin::ListConsumerGroupsReport,
+          errors: [],
+          groups: [
+            {
+              group_id: group_id.b,
+              state: Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_STATE_EMPTY
+            }
+          ]
+        )
+      end
+
+      before { allow(instance).to receive(:with_admin).and_return(report) }
+
+      it { expect(listing.first[:group_id]).to eq(group_id) }
+      it { expect(listing.first[:group_id].encoding).to eq(Encoding::UTF_8) }
+    end
+
     context "when the listing is partial with per-broker errors" do
       let(:error) { Rdkafka::RdkafkaError.new(-1) }
       let(:report) do
@@ -868,11 +889,44 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       before { allow(described_class).to receive(:new).and_call_original }
 
       it "describes it and keeps the requested order" do
-        expect(descriptions.map { |group| group[:group_id].b }).to eq(group_ids.map(&:b))
+        expect(descriptions.map { |group| group[:group_id] }).to eq(group_ids)
         expect(descriptions.map { |group| group[:state] }).to eq(%i[dead dead])
       end
 
-      it { expect(descriptions.first[:group_id].encoding).to eq(Encoding::BINARY) }
+      it { expect(descriptions.first[:group_id].encoding).to eq(Encoding::UTF_8) }
+    end
+
+    context "when a consumer group id is not valid UTF-8" do
+      let(:group_ids) { [group_id, "#{group_id}-#{"zażółć".encode("ISO-8859-2")}"] }
+
+      before { allow(admin).to receive(:describe_consumer_groups) }
+
+      it "raises before describing any consumer group" do
+        expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(admin).not_to have_received(:describe_consumer_groups)
+      end
+    end
+
+    context "when a consumer group id is not valid UTF-8 and tagged as BINARY" do
+      let(:group_ids) { ["#{group_id}-\xFF".b] }
+
+      before { allow(admin).to receive(:describe_consumer_groups) }
+
+      it "raises before describing any consumer group" do
+        expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(admin).not_to have_received(:describe_consumer_groups)
+      end
+    end
+
+    context "when a consumer group id is not a String" do
+      let(:group_ids) { [group_id, :billing] }
+
+      before { allow(admin).to receive(:describe_consumer_groups) }
+
+      it "raises before describing any consumer group" do
+        expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(admin).not_to have_received(:describe_consumer_groups)
+      end
     end
 
     context "when the same UTF-8 non-ASCII id is requested in UTF-8 and in BINARY" do
@@ -881,8 +935,9 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
       before { allow(described_class).to receive(:new).and_call_original }
 
-      it "describes it once and returns it for each request" do
-        expect(descriptions.map { |group| group[:group_id].b }).to eq(group_ids.map(&:b))
+      it "describes it once and returns it in UTF-8 for each request" do
+        expect(descriptions.map { |group| group[:group_id] })
+          .to eq([non_ascii_id, non_ascii_id, group_id])
         expect(descriptions.map { |group| group[:state] }).to eq(%i[dead dead dead])
       end
     end
@@ -929,6 +984,71 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
           ]
         )
       end
+    end
+
+    context "when librdkafka returns the description strings as BINARY" do
+      let(:group_id) { "g-zażółć" }
+      let(:group) do
+        described_group(group_id.b, state: Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_STATE_STABLE)
+          .merge(
+            partition_assignor: "range".b,
+            coordinator: { id: 1, host: "127.0.0.1".b, port: 9092, rack: "rack-ąę".b },
+            members: [
+              {
+                member_id: "m-ąę".b,
+                client_id: "c-ąę".b,
+                group_instance_id: "i-ąę".b,
+                host: "/127.0.0.1".b,
+                assignment: { "t1".b => [0, 1] },
+                target_assignment: { "t2".b => [2] }
+              }
+            ]
+          )
+      end
+      let(:description) { descriptions.first }
+      let(:member) { description[:members].first }
+
+      before { allow(admin).to receive(:describe_consumer_groups).and_return(group_report(group)) }
+
+      it "returns them as UTF-8" do
+        expect(description[:group_id]).to eq(group_id)
+        expect(description[:coordinator]).to eq(
+          { id: 1, host: "127.0.0.1", port: 9092, rack: "rack-ąę" }
+        )
+        expect(member).to eq(
+          {
+            member_id: "m-ąę",
+            client_id: "c-ąę",
+            group_instance_id: "i-ąę",
+            host: "/127.0.0.1",
+            assignment: { "t1" => [0, 1] },
+            target_assignment: { "t2" => [2] }
+          }
+        )
+      end
+
+      it "returns no BINARY strings" do
+        strings = [
+          description[:group_id],
+          description[:partition_assignor],
+          *description[:coordinator].values_at(:host, :rack),
+          *member.values_at(:member_id, :client_id, :group_instance_id, :host),
+          *member[:assignment].keys,
+          *member[:target_assignment].keys
+        ]
+
+        expect(strings.map(&:encoding).uniq).to eq([Encoding::UTF_8])
+      end
+    end
+
+    context "when the consumer group has no coordinator" do
+      before do
+        allow(admin)
+          .to receive(:describe_consumer_groups)
+          .and_return(group_report(described_group(group_id).merge(coordinator: nil)))
+      end
+
+      it { expect(descriptions.first[:coordinator]).to be_nil }
     end
 
     context "when mapping the librdkafka numeric types" do
