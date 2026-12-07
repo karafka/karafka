@@ -642,12 +642,9 @@ module Karafka
       # group (offsets present, no live members) apart from a `:dead`/absent one.
       #
       # @return [Array<Hash>] one entry per consumer group. Each entry is a hash with:
-      #   - `:group_id` [String] the consumer group id
+      #   - `:group_id` [String] the consumer group id, as UTF-8
       #   - `:state` [Symbol] cooked group state, one of `:unknown`, `:preparing_rebalance`,
       #     `:completing_rebalance`, `:stable`, `:dead`, `:empty`
-      #
-      # @note The `:group_id` is a UTF-8 String. An id created by another client with bytes that
-      #   are not valid UTF-8 keeps them, so its `#valid_encoding?` is `false`.
       #
       # @raise [Rdkafka::RdkafkaError] when the listing is partial. `ListConsumerGroups` fans out
       #   to every broker and returns valid groups and per-broker errors separately, so an
