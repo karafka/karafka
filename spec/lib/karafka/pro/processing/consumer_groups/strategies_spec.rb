@@ -158,13 +158,25 @@ RSpec.describe_current do
         context "when the client pause fails" do
           let(:pause_args) { [0, 2_000] }
 
-          before { allow(client).to receive(:pause).and_raise(StandardError) }
+          let(:client_error) { StandardError.new }
 
-          it "expect #pause to still pause the pause tracker" do
+          before do
+            coordinator.start(messages_batch)
+            coordinator.increment(:consume)
+            allow(client).to receive(:pause).and_raise(client_error)
+          end
+
+          it "expect #pause to still pause the pause tracker and report the error" do
+            errors = []
+            Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+
             consumer.on_consume
 
             expect(coordinator.pause_tracker.paused?).to be(true)
             expect(coordinator.pause_tracker.current_timeout).to eq(2_000)
+            expect(errors.size).to eq(1)
+            expect(errors.last.payload[:error]).to equal(client_error)
+            expect(errors.last.payload[:type]).to eq("consumer.consume.error")
           end
         end
       end
@@ -196,6 +208,7 @@ RSpec.describe_current do
 
           consumer.on_consume
 
+          expect(client).to have_received(:pause).with(topic.name, 0, 0, 100)
           expect(coordinator.pause_tracker).not_to have_received(:hold)
         end
       end
