@@ -32,12 +32,22 @@ RSpec.describe_current do
   let(:message) { build(:messages_message) }
   let(:coordinator) { build(:processing_coordinator_pro, seek_offset: 0, topic: topic) }
   let(:topic) { build(:routing_topic) }
-  let(:client) { instance_double(Karafka::Connection::ConsumerGroups::Client, pause: true) }
+  let(:client) do
+    instance_double(Karafka::Connection::ConsumerGroups::Client, pause: true, assignment_lost?: false)
+  end
   let(:messages_batch) do
     Karafka::Messages::Builders::Messages.call([message], topic, 0, Time.now)
   end
+  let(:pause_args) { [0, 100] }
+  let(:consumer_class) do
+    args = pause_args
+
+    ClassBuilder.inherit(Karafka::BaseConsumer) do
+      define_method(:consume) { pause(*args) }
+    end
+  end
   let(:consumer) do
-    consumer = Karafka::BaseConsumer.new
+    consumer = consumer_class.new
     consumer.client = client
     consumer.coordinator = coordinator
     consumer.messages = messages_batch
@@ -138,19 +148,24 @@ RSpec.describe_current do
         it "expect #pause to hold the pause tracker until the client pause lands" do
           allow(coordinator.pause_tracker).to receive_messages(hold: nil, pause: nil)
 
-          consumer.pause(0, 100)
+          consumer.on_consume
 
           expect(coordinator.pause_tracker).to have_received(:hold).ordered
           expect(client).to have_received(:pause).ordered
           expect(coordinator.pause_tracker).to have_received(:pause).with(100).ordered
         end
 
-        it "expect #pause to still pause the pause tracker when the client pause fails" do
-          allow(client).to receive(:pause).and_raise(StandardError)
+        context "when the client pause fails" do
+          let(:pause_args) { [0, 2_000] }
 
-          expect { consumer.pause(0, 2_000) }.to raise_error(StandardError)
-          expect(coordinator.pause_tracker.paused?).to be(true)
-          expect(coordinator.pause_tracker.current_timeout).to eq(2_000)
+          before { allow(client).to receive(:pause).and_raise(StandardError) }
+
+          it "expect #pause to still pause the pause tracker" do
+            consumer.on_consume
+
+            expect(coordinator.pause_tracker.paused?).to be(true)
+            expect(coordinator.pause_tracker.current_timeout).to eq(2_000)
+          end
         end
       end
     end
@@ -179,10 +194,23 @@ RSpec.describe_current do
         it "expect #pause not to hold the pause tracker" do
           allow(coordinator.pause_tracker).to receive(:hold)
 
-          consumer.pause(0, 100)
+          consumer.on_consume
 
           expect(coordinator.pause_tracker).not_to have_received(:hold)
         end
       end
     end
+
+  strategies.each do |strategy|
+    context "when having strategy: #{strategy}" do
+      before { consumer.singleton_class.include(strategy) }
+
+      %i[pause resume seek revoked? retrying? attempt retry_after_pause].each do |method_name|
+        it "expect ##{method_name} not to be public" do
+          expect(consumer.respond_to?(method_name)).to be(false)
+          expect(consumer.respond_to?(method_name, true)).to be(true)
+        end
+      end
+    end
+  end
 end

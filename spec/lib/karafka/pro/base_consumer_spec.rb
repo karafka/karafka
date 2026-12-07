@@ -444,6 +444,14 @@ RSpec.describe Karafka::BaseConsumer, type: :pro do
 
   describe "#pause" do
     let(:pause_tracker) { coordinator.pause_tracker }
+    let(:pause_args) { [100] }
+    let(:working_class) do
+      args = pause_args
+
+      ClassBuilder.inherit(described_class) do
+        define_method(:consume) { pause(*args) }
+      end
+    end
 
     before do
       consumer.messages = messages
@@ -451,7 +459,7 @@ RSpec.describe Karafka::BaseConsumer, type: :pro do
     end
 
     context "when not LRJ" do
-      before { consumer.pause(100) }
+      before { consumer.on_consume }
 
       it "expect not to hold the tracker" do
         expect(pause_tracker).not_to have_received(:hold)
@@ -464,7 +472,7 @@ RSpec.describe Karafka::BaseConsumer, type: :pro do
 
       before do
         topic.long_running_job true
-        consumer.pause(100)
+        consumer.on_consume
       end
 
       it "expect to hold the tracker until the client pause lands" do
@@ -476,10 +484,11 @@ RSpec.describe Karafka::BaseConsumer, type: :pro do
 
     context "when LRJ and we pause providing the timeout" do
       let(:strategy) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Lrj::Default }
+      let(:pause_args) { [:consecutive, 2_000] }
 
       before do
         topic.long_running_job true
-        consumer.pause(:consecutive, 2_000)
+        consumer.on_consume
       end
 
       it "expect to pause the client and the tracker with provided timeout" do
