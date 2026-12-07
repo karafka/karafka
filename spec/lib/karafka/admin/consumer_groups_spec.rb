@@ -896,36 +896,20 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       it { expect(descriptions.first[:group_id].encoding).to eq(Encoding::UTF_8) }
     end
 
-    context "when a consumer group id is not valid UTF-8" do
-      let(:group_ids) { [group_id, "#{group_id}-#{"zażółć".encode("ISO-8859-2")}"] }
+    {
+      "not valid UTF-8" => "zażółć".encode("ISO-8859-2"),
+      "not valid UTF-8 and tagged as BINARY" => "\xFF".b,
+      "not a String" => :billing
+    }.each do |case_name, invalid_id|
+      context "when a consumer group id is #{case_name}" do
+        let(:group_ids) { [group_id, invalid_id] }
 
-      before { allow(admin).to receive(:describe_consumer_groups) }
+        before { allow(admin).to receive(:describe_consumer_groups) }
 
-      it "raises before describing any consumer group" do
-        expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
-        expect(admin).not_to have_received(:describe_consumer_groups)
-      end
-    end
-
-    context "when a consumer group id is not valid UTF-8 and tagged as BINARY" do
-      let(:group_ids) { ["#{group_id}-\xFF".b] }
-
-      before { allow(admin).to receive(:describe_consumer_groups) }
-
-      it "raises before describing any consumer group" do
-        expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
-        expect(admin).not_to have_received(:describe_consumer_groups)
-      end
-    end
-
-    context "when a consumer group id is not a String" do
-      let(:group_ids) { [group_id, :billing] }
-
-      before { allow(admin).to receive(:describe_consumer_groups) }
-
-      it "raises before describing any consumer group" do
-        expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
-        expect(admin).not_to have_received(:describe_consumer_groups)
+        it "raises before describing any consumer group" do
+          expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect(admin).not_to have_received(:describe_consumer_groups)
+        end
       end
     end
 
