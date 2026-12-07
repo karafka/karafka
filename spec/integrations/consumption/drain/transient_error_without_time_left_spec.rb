@@ -1,18 +1,16 @@
 # frozen_string_literal: true
 
-# When a transient error (e.g. a timeout) comes behind a message and the batch has no time left
-# for a retry, Karafka should report it and raise it, as the next blocking poll would, reset the
-# client and continue from the committed offset with no gap. With a low `max_wait_time` this is the
-# case users hit.
+# When a transient error (e.g. a timeout) comes behind a message and the batch has no time left,
+# Karafka should not report it or reset the client, as the first attempt of a blocking poll is
+# always retried, and it should consume all the messages with no gap. With a low `max_wait_time`
+# this is the case users hit.
 #
 # The error is injected into whichever poll call comes after the first message, so the spec does
 # not depend on whether that call is a blocking poll or a drain.
 
 MESSAGES = 100
 
-setup_karafka(
-  allow_errors: %w[connection.client.poll.error connection.listener.fetch_loop.error]
-) do |config|
+setup_karafka do |config|
   config.max_wait_time = 100
 end
 
@@ -47,10 +45,6 @@ end
 
 Rdkafka::Consumer.prepend(InjectedTimeout)
 
-Karafka.monitor.subscribe("error.occurred") do |event|
-  DT[:errors] << event
-end
-
 Karafka.monitor.subscribe("client.reset") do
   DT[:resets] << true
 end
@@ -68,13 +62,6 @@ start_karafka_and_wait_until do
   DT[:offsets].include?(MESSAGES - 1)
 end
 
-poll_error, fetch_loop_error = DT[:errors]
-
 assert DT.key?(:injected)
-assert_equal 2, DT[:errors].size
-assert_equal "connection.client.poll.error", poll_error[:type]
-assert_equal TIMED_OUT, poll_error[:error]
-assert_equal "connection.listener.fetch_loop.error", fetch_loop_error[:type]
-assert_equal TIMED_OUT, fetch_loop_error[:error]
-assert_equal 1, DT[:resets].size
+assert DT[:resets].empty?
 assert_equal (0...MESSAGES).to_a, DT[:offsets].uniq.sort

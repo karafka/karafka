@@ -53,7 +53,7 @@ RSpec.describe_current do
     end
 
     it { expect(tracker.exceeded?).to be(true) }
-    it { expect(tracker.retryable?).to be(false) }
+    it { expect(tracker.retryable?).to be(true) }
     it { expect(tracker.remaining).to be_within(1).of(-1) }
     it { expect(tracker.attempts).to eq(1) }
 
@@ -101,7 +101,7 @@ RSpec.describe_current do
     end
 
     it { expect(tracker.exceeded?).to be(false) }
-    it { expect(tracker.retryable?).to be(false) }
+    it { expect(tracker.retryable?).to be(true) }
     it { expect(tracker.remaining).to be_within(4).of(5) }
     it { expect(tracker.attempts).to eq(1) }
 
@@ -113,5 +113,21 @@ RSpec.describe_current do
 
       it { expect(tracker).to have_received(:sleep).with(0.1) }
     end
+  end
+
+  context "when we do not have enough time to backoff on the second attempt" do
+    let(:times) { [1, 1.5, 1.5, 1.895] }
+
+    before do
+      2.times do
+        tracker.start
+        tracker.checkpoint
+      end
+    end
+
+    it { expect(tracker.exceeded?).to be(false) }
+    it { expect(tracker.retryable?).to be(false) }
+    it { expect(tracker.remaining).to be_within(4).of(105) }
+    it { expect(tracker.attempts).to eq(2) }
   end
 end

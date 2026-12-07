@@ -259,10 +259,15 @@ RSpec.describe_current do
 
     [true, "true"].each do |auto_create|
       context "when subscribed topic does not exist and auto creation is #{auto_create.inspect}" do
-        before do
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": auto_create))
+        # Auto creation is resolved when the client is built, so we stub it before that
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": auto_create))
+          end
+        end
 
+        before do
           client.batch_poll
         end
 
@@ -284,10 +289,15 @@ RSpec.describe_current do
 
     [false, "false"].each do |auto_create|
       context "when subscribed topic does not exist and auto creation is #{auto_create.inspect}" do
-        before do
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": auto_create))
+        # Auto creation is resolved when the client is built, so we stub it before that
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": auto_create))
+          end
+        end
 
+        before do
           # Not running, so the error is not retried
           client.batch_poll
         rescue Rdkafka::RdkafkaError
@@ -371,11 +381,44 @@ RSpec.describe_current do
       end
     end
 
-    context "when the poll error action is not supported" do
-      before { allow(client).to receive(:poll_error_action).and_return(:unsupported) }
+    context "when a fatal error is raised" do
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL, fatal: true) }
 
-      it "expect to raise the unsupported case error" do
-        expect { client.batch_poll }.to raise_error(Karafka::Errors::UnsupportedCaseError)
+      before do
+        # Long enough for a retry
+        allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
+        allow(kafka).to receive(:poll).and_invoke(->(_) { raise error }, ->(_) {})
+      end
+
+      it "expect to raise it without retrying" do
+        expect { client.batch_poll }.to raise_error(error)
+        expect(kafka).to have_received(:poll).once
+      end
+
+      it "expect to report it as an error" do
+        expect { client.batch_poll }.to raise_error(error)
+
+        expect(Karafka.monitor).to have_received(:instrument).with(
+          "error.occurred",
+          caller: client,
+          error: error,
+          type: "connection.client.poll.error"
+        ).once
+      end
+    end
+
+    context "when the same error is not fatal" do
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL) }
+
+      before do
+        # Long enough for a retry
+        allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
+        allow(kafka).to receive(:poll).and_invoke(->(_) { raise error }, ->(_) {})
+      end
+
+      it "expect to retry the poll" do
+        client.batch_poll
+        expect(kafka).to have_received(:poll).at_least(:twice)
       end
     end
 
@@ -623,9 +666,11 @@ RSpec.describe_current do
         let(:error) { Rdkafka::RdkafkaError.new(3, details: { topic: topic_name }) }
         let(:drained) { [error, message(0, 1)] }
 
-        before do
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": true))
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": true))
+          end
         end
 
         it "expect to keep the messages after it" do
@@ -743,24 +788,8 @@ RSpec.describe_current do
           context "when the batch has no time left for a retry" do
             before { allow(subscription_group).to receive(:max_wait_time).and_return(100) }
 
-            it "expect to raise it, so the client is reset and fetches it again" do
-              expect { client.batch_poll }.to raise_error(error)
-            end
-          end
-
-          context "when the blocking poll before the drain used up the time for a retry" do
-            before do
-              allow(subscription_group).to receive(:max_wait_time).and_return(1_000)
-              polls = [first, nil]
-
-              allow(kafka).to receive(:poll) do
-                sleep(0.95)
-                polls.shift
-              end
-            end
-
-            it "expect to raise it as the next blocking poll would" do
-              expect { client.batch_poll }.to raise_error(error)
+            it "expect to keep the messages around it as a blocking poll would retry it" do
+              expect(buffer_state).to eq([topic_name, 0] => { offsets: [0, 1, 3], eof: false })
             end
           end
         end
@@ -1045,11 +1074,14 @@ RSpec.describe_current do
         let(:error) { Rdkafka::RdkafkaError.new(3, details: { topic: topic_name }) }
         let(:drained) { [message(0, 1), error] }
 
-        before do
-          allow(Karafka::App).to receive(:running?).and_return(false)
-          allow(subscription_group).to receive(:kafka)
-            .and_return(subscription_group.kafka.merge("allow.auto.create.topics": false))
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            allow(group).to receive(:kafka)
+              .and_return(group.kafka.merge("allow.auto.create.topics": false))
+          end
         end
+
+        before { allow(Karafka::App).to receive(:running?).and_return(false) }
 
         it "expect to raise it" do
           expect { client.batch_poll }.to raise_error(error)
@@ -1072,7 +1104,16 @@ RSpec.describe_current do
           [message(0, 1), Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT)]
         end
 
-        before { allow(client).to receive(:poll_error_action).and_return(:unsupported) }
+        let(:classifier_class) { Karafka::Connection::ConsumerGroups::PollErrorClassifier }
+        let(:decision) { classifier_class::Decision.new(action: :unsupported, report: false) }
+
+        subject(:client) do
+          allow(classifier_class)
+            .to receive(:new)
+            .and_return(instance_double(classifier_class, call: decision))
+
+          described_class.new(subscription_group, -> { true })
+        end
 
         it "expect to raise the unsupported case error" do
           expect { client.batch_poll }.to raise_error(Karafka::Errors::UnsupportedCaseError)

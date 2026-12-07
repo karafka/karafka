@@ -46,24 +46,7 @@ module Karafka
         # before we move to a regular unsubscribe.
         COOP_UNSUBSCRIBE_FACTOR = 0.5
 
-        # Errors upon which we early report that something is off without retrying prior to the
-        # report. Aside from those we ALWAYS early report on any fatal error.
-        EARLY_REPORT_ERRORS = [
-          :inconsistent_group_protocol, # 23
-          :max_poll_exceeded, # -147
-          :network_exception, # 13
-          :transport, # -195
-          :topic_authorization_failed, # 29
-          :group_authorization_failed, # 30
-          :cluster_authorization_failed, # 31
-          :illegal_generation,
-          # this will not recover as fencing is permanent
-          :auto_offset_reset, # -140
-          # This can happen with new rebalance protocol and same group.instance.id in use
-          :unreleased_instance_id # 111
-        ].freeze
-
-        private_constant :MAX_POLL_RETRIES, :COOP_UNSUBSCRIBE_FACTOR, :EARLY_REPORT_ERRORS
+        private_constant :MAX_POLL_RETRIES, :COOP_UNSUBSCRIBE_FACTOR
 
         # Creates a new consumer instance.
         #
@@ -84,7 +67,16 @@ module Karafka
           @drain_seek_planner = DrainSeekPlanner.new
           @batch_polling = batch_polling
           @rebalance_manager = RebalanceManager.new(@subscription_group.id, @buffer)
+          @poll_error_classifier = PollErrorClassifier.new(
+            auto_create_topics: Karafka::Core::Helpers::Kafka::Config.enabled?(
+              @subscription_group.kafka[:"allow.auto.create.topics"]
+            )
+          )
           @rebalance_callback = Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
+            @subscription_group,
+            id
+          )
+          @offset_commit_callback = Instrumentation::Callbacks::ConsumerGroups::OffsetCommit.new(
             @subscription_group,
             id
           )
@@ -731,22 +723,24 @@ module Karafka
           # tick interval time limitations and not because time run out without any data
           time_poll.exceeded? ? nil : :tick_time
         rescue Rdkafka::RdkafkaError => e
-          retryable = time_poll.attempts <= MAX_POLL_RETRIES && time_poll.retryable?
+          decision = @poll_error_classifier.call(e, app_running: Karafka::App.running?)
 
-          action = poll_error_action(e, retryable)
+          case decision.action
+          when :return_details
+            return e.details
+          when :topics_unknown
+            instrument_topics_unknown(e)
 
-          case action
-          when :eof then return e.details
-          when :skip then return nil
-          when :raise then raise
-          when :retry then nil
-          else
-            raise Karafka::Errors::UnsupportedCaseError, action
+            return nil
           end
 
-          # Most of the errors can be safely ignored as librdkafka will recover from them
-          # See https://github.com/edenhill/librdkafka/issues/1987#issuecomment-422008750
-          # See https://github.com/edenhill/librdkafka/wiki/Error-handling
+          retryable = decision.action == :retry &&
+            time_poll.attempts <= MAX_POLL_RETRIES &&
+            time_poll.retryable?
+
+          instrument_poll_error(e) if decision.report || !retryable
+
+          raise unless retryable
 
           time_poll.checkpoint
           time_poll.backoff
@@ -795,25 +789,30 @@ module Karafka
 
             # A drain neither waits nor retries, so an error is judged as on the first attempt of a
             # blocking `#poll`, with the time the batch has left after the blocking poll before it,
-            # as the next blocking poll would see it: it is skipped when there is time to retry and
-            # raised when there is not, so the client is reset and fetches it again. An error that
-            # keeps coming behind messages is seen only by drains, so it never gets a backoff. The
-            # time left does not change during the drain, so it is checked once
+            # as the next blocking poll would see it. An error that keeps coming behind messages is
+            # seen only by drains, so it never gets a backoff. The time left does not change during
+            # the drain, so it is checked once
             if retryable.nil?
               attempt = TimeTrackers::Poll.new(time_poll.remaining - time_poll.elapsed)
               attempt.start
               retryable = attempt.retryable?
             end
 
-            action = poll_error_action(item, retryable)
+            decision = @poll_error_classifier.call(item, app_running: Karafka::App.running?)
 
-            case action
+            case decision.action
+            when :topics_unknown
+              instrument_topics_unknown(item)
+            when :retry
+              instrument_poll_error(item) if decision.report || !retryable
+
+              raise item unless retryable
             when :raise
+              instrument_poll_error(item)
+
               raise item
-            when :skip, :retry
-              nil
             else
-              raise Karafka::Errors::UnsupportedCaseError, action
+              raise Karafka::Errors::UnsupportedCaseError, decision.action
             end
           end
 
@@ -894,69 +893,25 @@ module Karafka
           partitions ? partitions.key?(seek.partition) : false
         end
 
-        # Instruments a polling error and decides how it should be handled
-        #
+        # @param error [Rdkafka::RdkafkaError] unknown topic error from polling
+        def instrument_topics_unknown(error)
+          Karafka.monitor.instrument(
+            "client.topics.unknown",
+            caller: self,
+            subscription_group: @subscription_group,
+            topic: error.details[:topic],
+            error: error
+          )
+        end
+
         # @param error [Rdkafka::RdkafkaError] error from polling
-        # @param retryable [Boolean] can we still retry given our time and attempts
-        # @return [Symbol] `:eof` when partition end was reached, `:skip` when the error should be
-        #   ignored, `:raise` when it should be raised and `:retry` when we can poll again
-        def poll_error_action(error, retryable)
-          early_report = false
-
-          # There are retryable issues on which we want to report fast as they are source of
-          # problems and can mean some bigger system instabilities
-          # Those are mainly network issues and exceeding the max poll interval
-          # We want to report early on max poll interval exceeding because it may mean that the
-          # underlying processing is taking too much time and it is not LRJ
-
-          case error.code
-          when *EARLY_REPORT_ERRORS
-            early_report = true
-          # See
-          # https://github.com/confluentinc/confluent-kafka-dotnet/issues/1366#issuecomment-821842990
-          # librdkafka reports subscribed topics that do not exist. With auto creation allowed they
-          # may still be created, so we only report it and wait
-          when :unknown_topic_or_part # 3
-            if Karafka::Core::Helpers::Kafka::Config.enabled?(@subscription_group.kafka[:"allow.auto.create.topics"])
-              Karafka.monitor.instrument(
-                "client.topics.unknown",
-                caller: self,
-                subscription_group: @subscription_group,
-                topic: error.details[:topic],
-                error: error
-              )
-
-              return :skip
-            end
-
-            early_report = true
-
-            # No sense in retrying when no topic/partition and we're no longer running
-            retryable = false unless Karafka::App.running?
-          # If we detect the end of partition which can happen if `enable.partition.eof` is set to
-          # true, we can just return fast. This will fast yield whatever set of messages we
-          # already have instead of waiting. This can be used for better latency control when we do
-          # not expect a lof of lag and want to quickly move to processing.
-          # We can also pass the eof notion to the consumers for improved decision making.
-          when :partition_eof
-            return :eof
-          end
-
-          # Any fatal error should always cause early report
-          early_report = true if error.fatal?
-          # Partition errors may skip their message on retry, so we report them
-          early_report = true if error.details.key?(:offset)
-
-          if early_report || !retryable
-            Karafka.monitor.instrument(
-              "error.occurred",
-              caller: self,
-              error: error,
-              type: "connection.client.poll.error"
-            )
-          end
-
-          retryable ? :retry : :raise
+        def instrument_poll_error(error)
+          Karafka.monitor.instrument(
+            "error.occurred",
+            caller: self,
+            error: error,
+            type: "connection.client.poll.error"
+          )
         end
 
         # Builds a new rdkafka consumer instance based on the subscription group configuration
@@ -972,6 +927,7 @@ module Karafka
 
           config = Rdkafka::Config.new(@subscription_group.kafka)
           config.consumer_rebalance_listener = @rebalance_callback
+          config.consumer_offset_commit_listener = @offset_commit_callback
           # We want to manage the events queue independently from the messages queue. Thanks to that
           # we can ensure, that we get statistics and errors often enough even when not polling
           # new messages. This allows us to report statistics while data is still being processed

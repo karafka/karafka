@@ -128,10 +128,42 @@ RSpec.describe_current do
       expect { dispatcher.dispatch_at(job, time_now + 10) }.to raise_error(NotImplementedError)
     end
 
+    it "expect the future dispatch error to name Karafka Pro" do
+      expect { dispatcher.dispatch_at(job, time_now + 10) }
+        .to raise_error(NotImplementedError, /requires Karafka Pro/)
+    end
+
+    it "expect not to name any error when none is being handled" do
+      expect { dispatcher.dispatch_at(job, time_now + 10) }
+        .to raise_error(NotImplementedError) { |error| expect(error.message).not_to include("after:") }
+    end
+
     it "expect not to raise an error on current time dispatches" do
       allow(Karafka.producer).to receive(:produce_async)
 
       expect { dispatcher.dispatch_at(job, time_now) }.not_to raise_error
+    end
+
+    context "when scheduled in the future while an error is being handled" do
+      let(:job_error) { StandardError.new("job failed") }
+
+      let(:schedule_in_rescue) do
+        lambda do
+          raise job_error
+        rescue
+          dispatcher.dispatch_at(job, time_now + 3)
+        end
+      end
+
+      it "expect to raise NotImplementedError naming the handled error" do
+        expect { schedule_in_rescue.call }
+          .to raise_error(NotImplementedError, /after: StandardError: job failed/)
+      end
+
+      it "expect to keep the handled error as the cause" do
+        expect { schedule_in_rescue.call }
+          .to raise_error(NotImplementedError) { |error| expect(error.cause).to eq(job_error) }
+      end
     end
   end
 end

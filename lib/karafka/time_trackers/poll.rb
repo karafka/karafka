@@ -48,9 +48,10 @@ module Karafka
       end
 
       # @return [Boolean] If anything went wrong, can we retry after a backoff period or not
-      #   (do we have enough time)
+      #   (do we have enough time). The first attempt is always retryable, even when its backoff
+      #   exceeds the remaining time, as one short overrun is cheaper than raising the error
       def retryable?
-        remaining > backoff_interval
+        attempts <= 1 || remaining > backoff_interval
       end
 
       # Sleeps for amount of time matching attempt, so we sleep more with each attempt in case of

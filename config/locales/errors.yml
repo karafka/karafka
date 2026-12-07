@@ -60,6 +60,7 @@ en:
         internal.supervision_sleep_format: needs to be an integer bigger than 0
         internal.forceful_exit_code_format: needs to be an integer bigger or equal to 0
         internal.forceful_shutdown_wait_format: needs to be an integer bigger or equal to 0
+        internal.forceful_flush_timeout_format: needs to be an integer bigger or equal to 0
 
         internal.routing.builder_format: needs to be present
         internal.routing.subscription_groups_builder_format: needs to be present
@@ -123,6 +124,10 @@ en:
         wrong_broker_count_for_partition: partition broker count does not match target replication factor
         duplicate_brokers_for_partition: partition has duplicate brokers
         invalid_brokers_for_partition: partition references non-existent brokers
+
+      consumer_group_ids:
+        missing: needs to be present
+        group_ids_format: needs to be an array of strings with valid UTF-8 bytes
 
     routing:
       without_declarative_definition: lacks explicit declarative topics definition
