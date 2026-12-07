@@ -789,10 +789,10 @@ module Karafka
 
             # A drain neither waits nor retries, so an error is judged by the time tracker as on the
             # first attempt of a blocking `#poll`, with the time the batch has left after the
-            # blocking poll before it. A first attempt is always retryable now, but we ask the
-            # tracker so the drain follows its retry policy if it changes. An error that keeps coming
-            # behind messages is seen only by drains, so it never gets a backoff. The time left does
-            # not change during the drain, so it is checked once
+            # blocking poll before it. The tracker allows a first attempt regardless of the time
+            # left, but we still ask it, so the drain follows its retry policy if that changes. An
+            # error that keeps coming behind messages is seen only by drains, so it never gets a
+            # backoff. The time left does not change during the drain, so it is checked once
             if retryable.nil?
               attempt = TimeTrackers::Poll.new(time_poll.remaining - time_poll.elapsed)
               attempt.start
@@ -844,14 +844,15 @@ module Karafka
         # With one message per poll we never had to seek, and in steady state we still do not: with
         # ascending offsets and no rebalance inside of the drain, both lists are empty.
         #
-        # Rewinds: a rebalance used to end the batch, so messages from after a re-assignment could
-        # only come in a later batch. A drain serves the rebalance callbacks in the middle of its
-        # call, so it can return messages of one partition from both before its revocation and
-        # after its re-assignment. We cannot tell them apart and drop them all, as we do for any
-        # revoked partition, but the ones from after the re-assignment were already taken from
-        # librdkafka and would be lost. We go back to the lowest of them, and only when librdkafka
-        # is already past it, so a partition is never moved forward. It needs both callbacks
-        # within one non-blocking call, so it is rare, but it does not need anything to be broken.
+        # Rewinds: a blocking poll that serves a rebalance ends the batch, so it never returns
+        # messages from both sides of a re-assignment. A drain serves the rebalance callbacks in the
+        # middle of its call, so it can return messages of one partition from both before its
+        # revocation and after its re-assignment. We cannot tell them apart and drop them all, as we
+        # do for any revoked partition, but the ones from after the re-assignment were already taken
+        # from librdkafka and would be lost. We go back to the lowest of them, and only when
+        # librdkafka is already past it, so a partition is never moved forward. It needs both
+        # callbacks within one non-blocking call, so it is rare, but it does not need anything to be
+        # broken.
         #
         # Alignments: a blocking poll sets the position of a partition to its message, while a
         # drain moves it only forward. When offsets go back without a seek (e.g. a recreated

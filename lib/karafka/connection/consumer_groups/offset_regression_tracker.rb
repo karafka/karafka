@@ -21,7 +21,7 @@ module Karafka
           @previous_topic = nil
           @previous_partition = nil
           @previous_offset = nil
-          @rewound = nil
+          @rewound = {}
         end
 
         # Records the message as the last one handed over for its partition and flags its partition
@@ -60,8 +60,10 @@ module Karafka
         # @return [Hash{String => Array<Integer>}, nil] partitions per topic with messages tracked
         #   behind the previous message of their partition since the last call, nil when none
         def rewound
-          rewound = @rewound
-          @rewound = nil
+          return nil if @rewound.empty?
+
+          rewound = @rewound.dup
+          @rewound.clear
           rewound
         end
 
@@ -71,7 +73,7 @@ module Karafka
         #
         # @param revoked_partitions [Hash{String => Array<Integer>}] revoked partitions per topic
         def forget(revoked_partitions)
-          @rewound = nil
+          @rewound.clear
 
           revoked_partitions.each do |topic_name, partitions|
             clear_previous if @previous_topic == topic_name && partitions.include?(@previous_partition)
@@ -86,7 +88,7 @@ module Karafka
         def clear
           @last_offsets.clear
           clear_previous
-          @rewound = nil
+          @rewound.clear
         end
 
         private
@@ -96,7 +98,7 @@ module Karafka
         # @param topic_name [String]
         # @param partition [Integer]
         def rewind(topic_name, partition)
-          partitions = ((@rewound ||= {})[topic_name] ||= [])
+          partitions = (@rewound[topic_name] ||= [])
           partitions << partition unless partitions.include?(partition)
         end
 
