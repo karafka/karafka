@@ -15,7 +15,6 @@ Warning.process do |warning|
   next if warning.include?("OpenStruct use") &&
     (warning.include?("/test/") || warning.include?("/spec/"))
   next if warning.include?("vendor/")
-  next if warning.include?("fixture_file")
 
   raise "Warning in your code: #{warning}"
 end
@@ -155,63 +154,7 @@ end
 require "karafka/core/helpers/minitest_locator"
 extend Karafka::Core::Helpers::MinitestLocator.new(__FILE__)
 
-# Alias for two producers that we need in tests. Regular one that is not transactional and the
-# other one that is transactional for transactional tests
-Producers = Struct.new(:regular, :transactional, keyword_init: true)
-PRODUCERS = Producers.new(
-  regular: Karafka.producer,
-  transactional: WaterDrop::Producer.new do |p_config|
-    p_config.kafka = Karafka::Setup::AttributesMap.producer(Karafka::App.config.kafka.dup)
-    p_config.kafka[:"transactional.id"] = SecureRandom.uuid
-    p_config.logger = Karafka::App.config.logger
-  end
-).freeze
-
-Minitest.after_run do
-  PRODUCERS.regular.close
-  PRODUCERS.transactional.close
-end
-
 # We by default use the default listeners for tests to check how they work and that
 # they don't not break anything
 Karafka.monitor.subscribe(Karafka::Instrumentation::LoggerListener.new)
 Karafka.monitor.subscribe(Karafka::Instrumentation::ProctitleListener.new)
-
-# @param file_path [String] path within fixtures dir to the expected file
-# @return [String] fixture file content
-def fixture_file(file_path)
-  File.read(
-    File.join(
-      Karafka.gem_root,
-      "spec",
-      "support",
-      "fixtures",
-      file_path
-    )
-  )
-end
-
-# Generates a Kafka topic name with a test file fingerprint for traceability.
-# The 6-char hash in the middle identifies the originating test file, making it possible to trace
-# Kafka warnings back to the test that created the topic.
-# Format: it-{TEST_HASH}-{RANDOM_UUID}
-#
-# @return [String] fingerprinted topic name
-def generate_topic_name
-  test_file = File.expand_path(caller_locations(1, 1).first.path)
-  relative_path = test_file.sub("#{Karafka.gem_root}/", "")
-  hash = Digest::MD5.hexdigest(relative_path)[0, 6]
-  "it-#{hash}-#{SecureRandom.uuid}"
-end
-
-# Karafka CLI tests would report invalid options otherwise, so Minitest gets the args first
-minitest_args = ARGV.dup
-ARGV.clear
-
-Minitest.singleton_class.prepend(
-  Module.new do
-    define_method(:run) do |args = []|
-      super(minitest_args)
-    end
-  end
-)
