@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# OSS Karafka should not support `#enqueue_at` outside of a consumer retry and should name Pro
+# OSS Karafka should raise `NotImplementedError` naming Karafka Pro on a future `#enqueue_at` outside
+# of a consumer
 
 setup_karafka(allow_errors: true)
 setup_active_job
