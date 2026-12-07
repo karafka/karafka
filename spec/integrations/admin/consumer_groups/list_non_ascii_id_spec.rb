@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Karafka::Admin.list_consumer_groups should return a consumer group id with UTF-8 non-ASCII
-# characters as a UTF-8 String, so it compares equal to the id used to create it.
+# characters as a UTF-8 String, so it compares equal to the id that created it.
 
 setup_karafka
 
