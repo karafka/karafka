@@ -727,6 +727,31 @@ RSpec.describe_current do
           client.batch_poll
           expect(Karafka.monitor).not_to have_received(:instrument).with("error.occurred", any_args)
         end
+
+        context "when the time tracker does not allow a retry" do
+          before do
+            allow(Karafka::TimeTrackers::Poll).to receive(:new).and_wrap_original do |original, *args|
+              original.call(*args).tap do |tracker|
+                allow(tracker).to receive(:retryable?).and_return(false)
+              end
+            end
+          end
+
+          it "expect to raise it" do
+            expect { client.batch_poll }.to raise_error(error)
+          end
+
+          it "expect to report it as an error" do
+            expect { client.batch_poll }.to raise_error(error)
+
+            expect(Karafka.monitor).to have_received(:instrument).with(
+              "error.occurred",
+              caller: client,
+              error: error,
+              type: "connection.client.poll.error"
+            )
+          end
+        end
       end
 
       context "when the drain has many errors and eofs" do

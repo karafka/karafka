@@ -787,11 +787,12 @@ module Karafka
               next
             end
 
-            # A drain neither waits nor retries, so an error is judged as on the first attempt of a
-            # blocking `#poll`, with the time the batch has left after the blocking poll before it,
-            # as the next blocking poll would see it. An error that keeps coming behind messages is
-            # seen only by drains, so it never gets a backoff. The time left does not change during
-            # the drain, so it is checked once
+            # A drain neither waits nor retries, so an error is judged by the time tracker as on the
+            # first attempt of a blocking `#poll`, with the time the batch has left after the
+            # blocking poll before it. A first attempt is always retryable now, but we ask the
+            # tracker so the drain follows its retry policy if it changes. An error that keeps coming
+            # behind messages is seen only by drains, so it never gets a backoff. The time left does
+            # not change during the drain, so it is checked once
             if retryable.nil?
               attempt = TimeTrackers::Poll.new(time_poll.remaining - time_poll.elapsed)
               attempt.start
