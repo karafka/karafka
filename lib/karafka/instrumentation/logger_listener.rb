@@ -155,17 +155,6 @@ module Karafka
         MSG
       end
 
-      # Warns that a job retry with a wait is not supported without Karafka Pro
-      #
-      # @param event [Karafka::Core::Monitoring::Event] event details including payload
-      def on_active_job_delayed_retry_unsupported(event)
-        warn <<~MSG.tr("\n", " ").strip!
-          #{event[:job].class} retry with a wait requires Karafka Pro.
-          Karafka retries it with its pause and backoff instead, and the retry_on attempts limit
-          does not apply. To bound retries, use retry_on with wait: 0, jitter: 0 and a Dead Letter Queue.
-        MSG
-      end
-
       # Prints info about a subscribed topic that does not exist yet
       #
       # @param event [Karafka::Core::Monitoring::Event] event details including payload

@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 # In OSS, a Continuation resume with the default `resume_options` (a wait) cannot be scheduled.
-# Karafka should report `NotImplementedError` with the `resume_options` hint and not the delayed
-# `retry_on` warning
+# Karafka should report `NotImplementedError` with the `resume_options` hint
 
 ENV["KARAFKA_CLI"] = "true"
 
@@ -26,11 +25,8 @@ ENV["KARAFKA_BOOT_FILE"] = dummy_boot_file
 
 ExampleApp.initialize!
 
-strio = StringIO.new
-
 setup_karafka(allow_errors: %w[consumer.consume.error]) do |config|
   config.concurrency = 1
-  config.logger = Logger.new(strio)
 end
 
 draw_routes do
@@ -65,4 +61,3 @@ end
 
 assert_equal [NotImplementedError], DT[:errors].map(&:class).uniq
 assert DT[:errors].first.message.include?("self.resume_options = { wait: 0 }")
-assert_equal false, strio.string.include?("requires Karafka Pro.")
