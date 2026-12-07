@@ -1,25 +1,25 @@
 # frozen_string_literal: true
 
-RSpec.describe Karafka::Declaratives::Repository do
-  subject(:repository) { described_class.new }
+describe Karafka::Declaratives::Repository do
+  let(:repository) { described_class.new }
 
   describe "#find_or_create" do
     it "creates a new topic declaration" do
       topic = repository.find_or_create(:orders)
-      expect(topic).to be_a(Karafka::Declaratives::Topic)
-      expect(topic.name).to eq("orders")
+      assert_kind_of Karafka::Declaratives::Topic, topic
+      assert_equal "orders", topic.name
     end
 
     it "returns the same declaration for the same name" do
       first = repository.find_or_create(:orders)
       second = repository.find_or_create(:orders)
-      expect(first).to equal(second)
+      assert_same second, first
     end
 
     it "handles string and symbol names as equivalent" do
       sym = repository.find_or_create(:orders)
       str = repository.find_or_create("orders")
-      expect(sym).to equal(str)
+      assert_same str, sym
     end
   end
 
@@ -32,19 +32,19 @@ RSpec.describe Karafka::Declaratives::Repository do
 
     it "returns only active topics" do
       topics = repository.active
-      expect(topics.size).to eq(1)
-      expect(topics.first.name).to eq("active_topic")
+      assert_equal 1, topics.size
+      assert_equal "active_topic", topics.first.name
     end
   end
 
   describe "#find" do
     it "returns nil for unknown topics" do
-      expect(repository.find(:unknown)).to be_nil
+      assert_nil repository.find(:unknown)
     end
 
     it "returns the topic if it exists" do
       repository.find_or_create(:orders)
-      expect(repository.find(:orders)).to be_a(Karafka::Declaratives::Topic)
+      assert_kind_of Karafka::Declaratives::Topic, repository.find(:orders)
     end
   end
 
@@ -57,30 +57,30 @@ RSpec.describe Karafka::Declaratives::Repository do
     it "yields each topic" do
       names = []
       repository.each { |topic| names << topic.name }
-      expect(names).to contain_exactly("topic_a", "topic_b")
+      assert_equal ["topic_a", "topic_b"].sort, names.sort
     end
   end
 
   describe "#size" do
     it "returns 0 for empty repository" do
-      expect(repository.size).to eq(0)
+      assert_equal 0, repository.size
     end
 
     it "returns the number of declarations" do
       repository.find_or_create(:a)
       repository.find_or_create(:b)
-      expect(repository.size).to eq(2)
+      assert_equal 2, repository.size
     end
   end
 
   describe "#empty?" do
     it "returns true when empty" do
-      expect(repository.empty?).to be(true)
+      assert_same true, repository.empty?
     end
 
     it "returns false when not empty" do
       repository.find_or_create(:a)
-      expect(repository.empty?).to be(false)
+      assert_same false, repository.empty?
     end
   end
 
@@ -88,7 +88,7 @@ RSpec.describe Karafka::Declaratives::Repository do
     it "removes all declarations" do
       repository.find_or_create(:a)
       repository.clear
-      expect(repository.empty?).to be(true)
+      assert_same true, repository.empty?
     end
   end
 end

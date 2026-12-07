@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:validator_class) do
+describe_current do
+  let(:validator_class) do
     Class.new(described_class) do
       configure do |config|
         config.error_messages = YAML.safe_load_file(
@@ -14,18 +14,18 @@ RSpec.describe_current do
   end
 
   describe "#validate!" do
-    subject(:validation) { validator_class.new.validate!(data) }
+    let(:validation) { validator_class.new.validate!(data) }
 
     context "when data is valid" do
       let(:data) { { id: "1" } }
 
-      it { expect { validation }.not_to raise_error }
+      it { validation }
     end
 
     context "when data is not valid" do
       let(:data) { { id: 1 } }
 
-      it { expect { validation }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      it { assert_raises(Karafka::Errors::InvalidConfigurationError) { validation } }
     end
   end
 end

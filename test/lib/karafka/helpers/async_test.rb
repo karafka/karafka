@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
+describe_current do
   describe "#async_call" do
-    subject(:async_executor) do
+    let(:async_executor) do
       Class.new do
         include Karafka::Helpers::Async
 
@@ -19,8 +19,8 @@ RSpec.describe_current do
       async_executor.async_call("name")
       async_executor.join
 
-      expect(async_executor.name).to eq("name")
-      expect(async_executor.thread_id).not_to eq(Thread.current.object_id)
+      assert_equal "name", async_executor.name
+      refute_equal Thread.current.object_id, async_executor.thread_id
     end
   end
 end

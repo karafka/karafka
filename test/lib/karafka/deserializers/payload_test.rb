@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:deserializer) { described_class.new }
+describe_current do
+  let(:deserializer) { described_class.new }
 
   let(:params) do
     metadata = Karafka::Messages::Metadata.new
@@ -21,7 +21,7 @@ RSpec.describe_current do
       let(:raw_payload) { content_source.to_json }
 
       it "expect to deserialize" do
-        expect(params.payload).to eq content_source
+        assert_equal content_source, params.payload
       end
     end
 
@@ -30,16 +30,15 @@ RSpec.describe_current do
       let(:expected_error) { JSON::ParserError }
 
       it "expect to raise with Karafka internal deserializing error" do
-        expect { params.payload }.to raise_error(expected_error)
+        assert_raises(expected_error) { params.payload }
       end
     end
 
     context "when we deserialize nil that can be used for log compaction" do
-      let(:content_source) { nil }
       let(:raw_payload) { nil }
 
       it "expect to deserialize" do
-        expect(params.payload).to eq content_source
+        assert_nil params.payload
       end
     end
   end

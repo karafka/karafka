@@ -1,18 +1,24 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:runner) { described_class.new(interval: 500) { buffer << true } }
+describe_current do
+  let(:runner) { described_class.new(interval: 500) { buffer << true } }
 
   let(:buffer) { [] }
 
   context "when we run it for the first time" do
-    it { expect { runner.call }.to change(buffer, :size).from(0).to(1) }
+    it do
+      runner.call
+      assert_equal 1, buffer.size
+    end
   end
 
   context "when consecutive calls within time window" do
     before { runner.call }
 
-    it { expect { 100.times { runner.call } }.not_to change(buffer, :size) }
+    it do
+      100.times { runner.call }
+      assert_equal 1, buffer.size
+    end
   end
 
   context "when running after reset" do
@@ -21,7 +27,10 @@ RSpec.describe_current do
       runner.reset
     end
 
-    it { expect { runner.call }.to change(buffer, :size).from(1).to(2) }
+    it do
+      runner.call
+      assert_equal 2, buffer.size
+    end
   end
 
   context "when running after the window" do
@@ -30,17 +39,24 @@ RSpec.describe_current do
       sleep(0.5)
     end
 
-    it { expect { runner.call }.to change(buffer, :size).from(1).to(2) }
+    it do
+      runner.call
+      assert_equal 2, buffer.size
+    end
   end
 
   context "when using call! method" do
     context "when it is for the first time" do
-      it { expect { runner.call! }.to change(buffer, :size).from(0).to(1) }
+      it do
+        runner.call!
+        assert_equal 1, buffer.size
+      end
     end
 
     context "when called consecutively within time window" do
       it "executes the block each time" do
-        expect { 3.times { runner.call! } }.to change(buffer, :size).from(0).to(3)
+        3.times { runner.call! }
+        assert_equal 3, buffer.size
       end
     end
 
@@ -48,7 +64,8 @@ RSpec.describe_current do
       before { runner.call }
 
       it "executes the block bypassing interval restriction" do
-        expect { runner.call! }.to change(buffer, :size).from(1).to(2)
+        runner.call!
+        assert_equal 2, buffer.size
       end
     end
 
@@ -56,7 +73,8 @@ RSpec.describe_current do
       before { runner.call! }
 
       it "does not execute due to interval restriction" do
-        expect { runner.call }.not_to change(buffer, :size)
+        runner.call
+        assert_equal 1, buffer.size
       end
     end
 
@@ -68,28 +86,29 @@ RSpec.describe_current do
       end
 
       it "executes immediately bypassing the interval" do
-        expect { runner.call! }.to change(buffer, :size).from(1).to(2)
+        runner.call!
+        assert_equal 2, buffer.size
       end
     end
   end
 
   context "when call forwards arguments to the block" do
-    subject(:runner) { described_class.new(interval: 500) { |**opts| buffer << opts } }
+    let(:runner) { described_class.new(interval: 500) { |**opts| buffer << opts } }
 
     it "forwards keyword arguments" do
       runner.call(safe: true)
-      expect(buffer).to eq([{ safe: true }])
+      assert_equal [{ safe: true }], buffer
     end
 
     it "forwards no arguments when none provided" do
       runner.call
-      expect(buffer).to eq([{}])
+      assert_equal [{}], buffer
     end
 
     it "does not forward arguments when within interval" do
       runner.call(first: true)
       runner.call(second: true)
-      expect(buffer).to eq([{ first: true }])
+      assert_equal [{ first: true }], buffer
     end
   end
 end

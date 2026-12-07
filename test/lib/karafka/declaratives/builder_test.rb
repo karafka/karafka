@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe Karafka::Declaratives::Builder do
-  subject(:builder) { described_class.new }
+describe Karafka::Declaratives::Builder do
+  let(:builder) { described_class.new }
 
   describe "#draw" do
     it "evaluates the block in the builder context" do
@@ -13,10 +13,10 @@ RSpec.describe Karafka::Declaratives::Builder do
       end
 
       topics = builder.topics
-      expect(topics.size).to eq(1)
-      expect(topics.first.name).to eq("orders")
-      expect(topics.first.partitions).to eq(10)
-      expect(topics.first.replication_factor).to eq(3)
+      assert_equal 1, topics.size
+      assert_equal "orders", topics.first.name
+      assert_equal 10, topics.first.partitions
+      assert_equal 3, topics.first.replication_factor
     end
 
     it "supports multiple draw calls (additive)" do
@@ -32,7 +32,7 @@ RSpec.describe Karafka::Declaratives::Builder do
         end
       end
 
-      expect(builder.topics.size).to eq(2)
+      assert_equal 2, builder.topics.size
     end
 
     it "supports config entries inside topic blocks" do
@@ -45,9 +45,9 @@ RSpec.describe Karafka::Declaratives::Builder do
       end
 
       topic = builder.find_topic(:orders)
-      expect(topic.details).to eq(
-        "retention.ms": 604_800_000,
-        "cleanup.policy": "delete"
+      assert_equal(
+        { "retention.ms": 604_800_000, "cleanup.policy": "delete" },
+        topic.details
       )
     end
   end
@@ -55,14 +55,14 @@ RSpec.describe Karafka::Declaratives::Builder do
   describe "#topic" do
     it "creates a new topic declaration" do
       declaration = builder.topic(:orders)
-      expect(declaration).to be_a(Karafka::Declaratives::Topic)
-      expect(declaration.name).to eq("orders")
+      assert_kind_of Karafka::Declaratives::Topic, declaration
+      assert_equal "orders", declaration.name
     end
 
     it "returns the same declaration for the same name" do
       first = builder.topic(:orders)
       second = builder.topic(:orders)
-      expect(first).to equal(second)
+      assert_same second, first
     end
 
     it "evaluates the block on the declaration" do
@@ -70,7 +70,7 @@ RSpec.describe Karafka::Declaratives::Builder do
         partitions 10
       end
 
-      expect(builder.find_topic(:orders).partitions).to eq(10)
+      assert_equal 10, builder.find_topic(:orders).partitions
     end
   end
 
@@ -87,8 +87,8 @@ RSpec.describe Karafka::Declaratives::Builder do
       end
 
       topics = builder.topics
-      expect(topics.size).to eq(1)
-      expect(topics.first.name).to eq("active_one")
+      assert_equal 1, topics.size
+      assert_equal "active_one", topics.first.name
     end
   end
 
@@ -104,10 +104,10 @@ RSpec.describe Karafka::Declaratives::Builder do
         topic :events
       end
 
-      expect(builder.find_topic(:orders).partitions).to eq(5)
-      expect(builder.find_topic(:orders).replication_factor).to eq(3)
-      expect(builder.find_topic(:events).partitions).to eq(5)
-      expect(builder.find_topic(:events).replication_factor).to eq(3)
+      assert_equal 5, builder.find_topic(:orders).partitions
+      assert_equal 3, builder.find_topic(:orders).replication_factor
+      assert_equal 5, builder.find_topic(:events).partitions
+      assert_equal 3, builder.find_topic(:events).replication_factor
     end
 
     it "allows topic-specific values to override defaults" do
@@ -124,9 +124,9 @@ RSpec.describe Karafka::Declaratives::Builder do
         topic :events
       end
 
-      expect(builder.find_topic(:orders).partitions).to eq(10)
-      expect(builder.find_topic(:orders).replication_factor).to eq(3)
-      expect(builder.find_topic(:events).partitions).to eq(5)
+      assert_equal 10, builder.find_topic(:orders).partitions
+      assert_equal 3, builder.find_topic(:orders).replication_factor
+      assert_equal 5, builder.find_topic(:events).partitions
     end
 
     it "applies default config details" do
@@ -141,26 +141,26 @@ RSpec.describe Karafka::Declaratives::Builder do
         end
       end
 
-      expect(builder.find_topic(:orders).details).to eq("retention.ms": 604_800_000)
-      expect(builder.find_topic(:events).details).to include("retention.ms": 604_800_000)
-      expect(builder.find_topic(:events).details).to include("cleanup.policy": "compact")
+      assert_equal({ "retention.ms": 604_800_000 }, builder.find_topic(:orders).details)
+      assert_equal 604_800_000, builder.find_topic(:events).details[:"retention.ms"]
+      assert_equal "compact", builder.find_topic(:events).details[:"cleanup.policy"]
     end
   end
 
   describe "#find_topic" do
     it "returns nil for unknown topics" do
-      expect(builder.find_topic(:unknown)).to be_nil
+      assert_nil builder.find_topic(:unknown)
     end
 
     it "returns the topic if declared" do
       builder.topic(:orders)
-      expect(builder.find_topic(:orders)).to be_a(Karafka::Declaratives::Topic)
+      assert_kind_of Karafka::Declaratives::Topic, builder.find_topic(:orders)
     end
   end
 
   describe "#repository" do
     it "returns the repository instance" do
-      expect(builder.repository).to be_a(Karafka::Declaratives::Repository)
+      assert_kind_of Karafka::Declaratives::Repository, builder.repository
     end
   end
 end
