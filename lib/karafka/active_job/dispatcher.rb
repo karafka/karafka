@@ -55,9 +55,9 @@ module Karafka
         end
       end
 
-      # Dispatches jobs for now or the past. Future jobs need Karafka Pro Scheduled Messages, so
-      # they are not dispatched. Past and present are supported for things like continuation and
-      # `#retry_on` API with no wait and no jitter.
+      # Dispatches jobs due at the current time or in the past. Future jobs need Karafka Pro
+      # Scheduled Messages, so they are not dispatched. Past and present are supported for things
+      # like continuation and `#retry_on` API with no wait and no jitter.
       #
       # @param job [Object] job we want to enqueue
       # @param timestamp [Time] time when job should run

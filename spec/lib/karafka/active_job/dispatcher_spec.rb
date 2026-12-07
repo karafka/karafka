@@ -154,14 +154,19 @@ RSpec.describe_current do
       end
 
       it "expect to report it once per job class" do
-        other_job = job_class.new
-        Thread.current[executed_job_id_key] = other_job.job_id
-        3.times { expect { retry_in_rescue(other_job) }.to raise_error(job_error) }
+        retried_jobs = Array.new(3) { job_class.new }
+
+        retried_jobs.each do |retried_job|
+          Thread.current[executed_job_id_key] = retried_job.job_id
+          expect { retry_in_rescue(retried_job) }.to raise_error(job_error)
+        end
 
         expect(Karafka.monitor).to have_received(:instrument).with(
           "active_job.delayed_retry.unsupported",
-          hash_including(caller: dispatcher, job: other_job, error: job_error)
+          hash_including(caller: dispatcher, job: retried_jobs.first, error: job_error)
         ).once
+        expect(Karafka.monitor)
+          .to have_received(:instrument).with("active_job.delayed_retry.unsupported", anything).once
       end
 
       it "expect to report each job class" do
