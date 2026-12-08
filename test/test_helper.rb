@@ -1,0 +1,160 @@
+# frozen_string_literal: true
+
+require "warning"
+
+if Warning.respond_to?(:categories)
+  (Warning.categories - %i[experimental]).each do |cat|
+    Warning[cat] = true
+  end
+end
+$VERBOSE = true
+
+Warning.process do |warning|
+  next unless warning.include?(Dir.pwd)
+  # Allow OpenStruct usage only in tests
+  next if warning.include?("OpenStruct use") &&
+    (warning.include?("/test/") || warning.include?("/spec/"))
+  next if warning.include?("vendor/")
+
+  raise "Warning in your code: #{warning}"
+end
+
+ENV["KARAFKA_ENV"] = "test"
+
+%w[
+  active_support
+  singleton
+  factory_bot
+  ostruct
+  simplecov
+  tempfile
+  zlib
+  fugit
+].each do |lib|
+  require lib
+end
+
+# Are we running regular tests or pro tests
+SPECS_TYPE = ENV.fetch("SPECS_TYPE", "default")
+
+# Don't include unnecessary stuff into rcov
+SimpleCov.start do
+  skip "/vendor/"
+  skip "/gems/"
+  skip "/.bundle/"
+  skip "/doc/"
+  skip "/spec/"
+  skip "/test/"
+  skip "/config/"
+  skip "/lib/karafka/railtie"
+  skip "/lib/karafka/patches"
+  # We do not test strategies here. We do it via integration test suite
+  skip "/lib/karafka/cli/topics/align"
+  skip "/lib/karafka/cli/topics/base"
+  skip "/lib/karafka/cli/topics/plan"
+  skip "/processing/consumer_groups/strategies"
+  # Consumers are tested in integrations
+  skip "/consumer"
+  # CLI commands are also checked via integrations
+  skip "/cli/topics.rb"
+  skip "/vendors/"
+
+  # Distinct from the spec runs, so the results of all runs merge into one report
+  command_name "minitest-#{SPECS_TYPE}"
+  merge_timeout 3600
+end
+
+require "minitest/autorun"
+require "minitest/spec"
+require "mocha/minitest"
+
+# Shared with spec/ until all of its specs move here. The locator is replaced below
+Dir["#{File.expand_path("../spec/support", __dir__)}/**/*.rb"].each do |f|
+  next if f.end_with?("rspec_locator.rb")
+
+  require f
+end
+
+# Provides described_class by walking the describe hierarchy
+module MinitestDescribedClass
+  def described_class
+    self.class.described_class
+  end
+end
+
+class Minitest::Spec
+  include MinitestDescribedClass
+  include FactoryBot::Syntax::Methods
+
+  class << self
+    alias_method :context, :describe
+
+    # @return [Class, Module, nil] the closest described class or module
+    def described_class
+      klass = self
+
+      while klass.respond_to?(:desc)
+        return klass.desc if klass.desc.is_a?(Module)
+
+        klass = klass.superclass
+      end
+
+      nil
+    end
+  end
+end
+
+Minitest::Spec.class_eval do
+  before do
+    # When we test things, we subscribe sometimes with one-off monitors, they need to always be
+    # cleared not to spam and break the test suite
+    Karafka.monitor.notifications_bus.clear
+
+    Karafka::Pro::Loader.pre_setup_all(Karafka::App.config) if SPECS_TYPE == "pro"
+  end
+
+  # Minitest::Spec defines `after` as a `teardown` method, so a second global `after` would
+  # replace this one: all global cleanup has to stay here
+  after do
+    Karafka::App.routes.clear
+    Karafka::App.declaratives.repository.clear
+    Karafka.monitor.notifications_bus.clear
+    Karafka::App.config.internal.routing.activity_manager.clear
+    Karafka::Processing::ConsumerGroups::InlineInsights::Tracker.clear
+    Karafka::App.config.pause.timeout = 1
+    Karafka::App.config.pause.max_timeout = 1
+    Karafka::App.config.pause.with_exponential_backoff = false
+  end
+end
+
+require "karafka"
+require "active_job/karafka"
+require "karafka/pro/loader"
+
+# This will make all the pro components visible but will not use them anywhere
+Karafka::Pro::Loader.require_all if SPECS_TYPE == "pro"
+
+# We extend this manually since it's done by a Railtie that we do not run here
+ActiveJob::Base.extend Karafka::ActiveJob::JobExtensions
+
+# Test setup for the framework
+module Karafka
+  # Configuration for test env
+  class App
+    setup do |config|
+      config.kafka = { "bootstrap.servers": "127.0.0.1:9092" }
+      config.client_id = rand.to_s
+      config.pause.timeout = 1
+      config.pause.max_timeout = 1
+      config.pause.with_exponential_backoff = false
+    end
+  end
+end
+
+require "karafka/core/helpers/minitest_locator"
+extend Karafka::Core::Helpers::MinitestLocator.new(__FILE__)
+
+# We by default use the default listeners for tests to check how they work and that
+# they don't not break anything
+Karafka.monitor.subscribe(Karafka::Instrumentation::LoggerListener.new)
+Karafka.monitor.subscribe(Karafka::Instrumentation::ProctitleListener.new)
