@@ -46,18 +46,36 @@ RSpec.describe_current do
     end
 
     context "when envelope mode runs on a recent enough openssl gem" do
-      it "expect to pass" do
+      it "expect to pass", jruby_unsupported: :openssl_version do
         expect { verification }.not_to raise_error
       end
     end
 
     context "when envelope mode runs on an openssl gem too old for the EVP PKey API" do
-      before { stub_const("OpenSSL::VERSION", "2.2.1") }
+      before do
+        stub_const("RUBY_ENGINE", "ruby")
+        stub_const("OpenSSL::VERSION", "2.2.1")
+      end
 
       it "expect to raise the dependency constraints error" do
         expect { verification }.to raise_error(
           Karafka::Errors::DependencyConstraintsError,
-          /requires the openssl gem >= 3\.0/
+          "encryption.mode = :envelope requires the openssl gem >= 3.0, 2.2.1 detected"
+        )
+      end
+    end
+
+    context "when envelope mode runs on JRuby" do
+      before do
+        stub_const("RUBY_ENGINE", "jruby")
+        stub_const("OpenSSL::VERSION", "2.2.3")
+      end
+
+      it "expect to raise the dependency constraints error pointing to MRI and direct mode" do
+        expect { verification }.to raise_error(
+          Karafka::Errors::DependencyConstraintsError,
+          "encryption.mode = :envelope requires MRI, as JRuby-OpenSSL has no " \
+          "`OpenSSL::PKey#encrypt`/`#decrypt`. Use encryption.mode = :direct on JRuby"
         )
       end
     end

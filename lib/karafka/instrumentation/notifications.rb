@@ -34,7 +34,9 @@ module Karafka
         client.pause
         client.resume
         client.reset
+        client.topics.unknown
         client.events_poll
+        client.offsets.committed
 
         connection.listener.before_fetch_loop
         connection.listener.fetch_loop
@@ -48,6 +50,7 @@ module Karafka
         connection.listener.quiet
         connection.listener.stopping
         connection.listener.stopped
+        connection.listener.shutdown.skipped
 
         consumer.initialize
         consumer.initialized
@@ -86,6 +89,7 @@ module Karafka
 
         filtering.throttled
         filtering.seek
+        filtering.expired
 
         oauthbearer.token_refresh
 

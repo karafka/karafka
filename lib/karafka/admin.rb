@@ -35,11 +35,15 @@ module Karafka
     #   short-lived instance. Routing is capability based: rdkafka admin instances are used by
     #   admin-based operations (`with_admin` and everything built on top of it, e.g.
     #   `cluster_info`), any other external client is used by consumer-based operations
-    #   (`with_consumer` and everything built on top of it). The lifecycle of an external
-    #   client belongs fully to its owner: it is never configured, started or closed here and
-    #   all operations run within its identity, including its `group.id`. This is a low-level
-    #   internal API: the caller is responsible for providing a client capable of the invoked
-    #   operations and for invoking only operations that are safe to run on a live client.
+    #   (`with_consumer` and everything built on top of it: `#read_topic` and
+    #   `#trigger_rebalance`). Only those operations run within the identity of an external
+    #   consumer client, including its `group.id`. All other operations, including consumer
+    #   group offset and lag reads and offset changes, use their own short-lived admin instance
+    #   when the external client is not an rdkafka admin. The lifecycle of an external client
+    #   belongs fully to its owner: it is never configured, started or closed here. This is a
+    #   low-level internal API: the caller is responsible for providing a client capable of the
+    #   invoked operations and for invoking only operations that are safe to run on a live
+    #   client.
     #
     # @note Raw and proxied rdkafka instances are resolved once at construction, so the admin
     #   instance should not outlive them. `Karafka::Connection::ConsumerGroups::Client` instances
@@ -51,8 +55,8 @@ module Karafka
     #   admin = Karafka::Admin.new(kafka: { 'bootstrap.servers': 'other-cluster:9092' })
     #   admin.cluster_info
     #
-    # @example Read lags of a running consumer via its own client connection
-    #   admin = Karafka::Admin.new(external_client: client)
+    # @example Read consumer group lags via an existing rdkafka admin instance
+    #   admin = Karafka::Admin.new(external_client: rdkafka_admin)
     #   admin.read_lags_with_offsets({ 'my-group' => ['events'] })
     def initialize(kafka: {}, external_client: nil)
       @custom_kafka = kafka
@@ -104,178 +108,89 @@ module Karafka
     end
 
     class << self
-      # Delegate topic-related operations to Topics class
+      # Class methods run each operation on a new default instance. They take the same arguments
+      # as the instance methods, so see the referenced methods for their details.
 
-      # @param topic_name [String, Symbol] topic name
-      # @param partition [Integer] partition
-      # @param count [Integer] how many messages we want to get at most
-      # @param start_offset [Integer, Time] offset from which we should start
-      # @param settings [Hash] kafka extra settings
       # @see Topics.read
-      def read_topic(topic_name, partition, count, start_offset = -1, settings = {})
-        new.read_topic(topic_name, partition, count, start_offset, settings)
-      end
+      def read_topic(...) = new.read_topic(...)
 
-      # @param topic_name [String] topic name
-      # @param partition_count [Integer] number of partitions we expect
-      # @param replication_factor [Integer] number of replicas
-      # @param topic_config [Hash] topic config details
       # @see Topics.create
-      def create_topic(topic_name, partition_count, replication_factor, topic_config = {})
-        new.create_topic(topic_name, partition_count, replication_factor, topic_config)
-      end
+      def create_topic(...) = new.create_topic(...)
 
-      # @param topic_name [String] topic name
       # @see Topics.delete
-      def delete_topic(topic_name)
-        new.delete_topic(topic_name)
-      end
+      def delete_topic(...) = new.delete_topic(...)
 
-      # @param topic_name [String] topic name
-      # @param partition_count [Integer] total number of partitions we expect to end up with
       # @see Topics.create_partitions
-      def create_partitions(topic_name, partition_count)
-        new.create_partitions(topic_name, partition_count)
-      end
+      def create_partitions(...) = new.create_partitions(...)
 
-      # @param name_or_hash [String, Symbol, Hash] topic name or hash with topics and partitions
-      # @param partition [Integer, nil] partition (nil when using hash format)
       # @see Topics.read_watermark_offsets
-      def read_watermark_offsets(name_or_hash, partition = nil)
-        new.read_watermark_offsets(name_or_hash, partition)
-      end
+      def read_watermark_offsets(...) = new.read_watermark_offsets(...)
 
-      # @param topic_partition_offsets [Hash{String => Array<Hash>}] topics with partition specs
-      # @param isolation_level [Integer, nil] optional isolation level constant
       # @see Topics.read_partition_offsets
-      def read_partition_offsets(topic_partition_offsets, isolation_level: nil)
-        new.read_partition_offsets(topic_partition_offsets, isolation_level: isolation_level)
-      end
+      def read_partition_offsets(...) = new.read_partition_offsets(...)
 
-      # @param topic_partition_offsets [Hash{String => Array<Hash>}] topics with partition specs
-      # @return [Array<Hash>] new low watermark offsets of the partitions
       # @note This operation is destructive and irreversible.
       # @see Topics.delete_records
-      def delete_records(topic_partition_offsets)
-        new.delete_records(topic_partition_offsets)
-      end
+      def delete_records(...) = new.delete_records(...)
 
-      # @param topic_name [String] name of the topic we're interested in
       # @see Topics.info
-      def topic_info(topic_name)
-        new.topic_info(topic_name)
-      end
+      def topic_info(...) = new.topic_info(...)
 
-      # @param topic_names [Array<String>] names of the topics to describe
-      # @param include_authorized_operations [Boolean] should we also fetch the operations this
-      #   client is authorized to perform on the topics
-      # @return [Array<Hash>] topics details in the order of `topic_names`
-      # @see Topics.describe
-      def describe_topics(topic_names, include_authorized_operations: false)
-        new.describe_topics(
-          topic_names,
-          include_authorized_operations: include_authorized_operations
-        )
-      end
+      # @see #describe_topics
+      def describe_topics(...) = new.describe_topics(...)
 
-      # @param group_id [String] id of the group for which we want to move the
-      #   existing offset
-      # @param topics_with_partitions_and_offsets [Hash] Hash with list of topics and settings
       # @see ConsumerGroups.seek
-      def seek_consumer_group(group_id, topics_with_partitions_and_offsets)
-        new.seek_consumer_group(group_id, topics_with_partitions_and_offsets)
-      end
+      def seek_consumer_group(...) = new.seek_consumer_group(...)
 
       # Takes consumer group and its topics and copies all the offsets to a new named group
       #
-      # @param previous_name [String] old consumer group name
-      # @param new_name [String] new consumer group name
-      # @param topics [Array<String>] topics for which we want to migrate offsets during rename
-      # @return [Boolean] true if anything was migrated, otherwise false
       # @see ConsumerGroups.copy
-      def copy_consumer_group(previous_name, new_name, topics)
-        new.copy_consumer_group(previous_name, new_name, topics)
-      end
+      def copy_consumer_group(...) = new.copy_consumer_group(...)
 
       # Takes consumer group and its topics and migrates all the offsets to a new named group
       #
-      # @param previous_name [String] old consumer group name
-      # @param new_name [String] new consumer group name
-      # @param topics [Array<String>] topics for which we want to migrate offsets during rename
-      # @param delete_previous [Boolean] should we delete previous consumer group after rename.
-      #   Defaults to true.
-      # @return [Boolean] true if rename (and optionally removal) was ok or false if there was
-      #   nothing really to rename
       # @see ConsumerGroups.rename
-      def rename_consumer_group(previous_name, new_name, topics, delete_previous: true)
-        new.rename_consumer_group(
-          previous_name,
-          new_name,
-          topics,
-          delete_previous: delete_previous
-        )
-      end
+      def rename_consumer_group(...) = new.rename_consumer_group(...)
 
-      # Removes given group (if exists)
+      # Removes given consumer group
       #
-      # @param group_id [String] group name
       # @see ConsumerGroups.delete
-      def delete_consumer_group(group_id)
-        new.delete_consumer_group(group_id)
-      end
+      def delete_consumer_group(...) = new.delete_consumer_group(...)
+
+      # Deletes committed offsets of a consumer group for given topics or topics partitions
+      #
+      # @see ConsumerGroups.delete_offsets
+      def delete_consumer_group_offsets(...) = new.delete_consumer_group_offsets(...)
 
       # Lists all consumer groups in the cluster with their current state
       #
-      # @return [Array<Hash>] array of `{ group_id:, state: }` entries
       # @see ConsumerGroups.list
-      def list_consumer_groups
-        new.list_consumer_groups
-      end
+      def list_consumer_groups = new.list_consumer_groups
 
-      # Describes consumer groups: their state, assignor, coordinator and members
+      # Describes consumer groups: their state, type, assignor, coordinator and members
       #
-      # @param group_ids [Array<String>] consumer groups to describe
-      # @return [Array<Hash>] consumer group details in the order of `group_ids`
-      # @see ConsumerGroups.describe
-      def describe_consumer_groups(group_ids)
-        new.describe_consumer_groups(group_ids)
-      end
+      # @see #describe_consumer_groups
+      def describe_consumer_groups(...) = new.describe_consumer_groups(...)
 
       # Triggers a rebalance for the specified group
       #
-      # @param group_id [String] group id to trigger rebalance for
-      # @see ConsumerGroups.trigger_rebalance
       # @note This API should be used only for development.
-      def trigger_rebalance(group_id)
-        new.trigger_rebalance(group_id)
-      end
+      # @see ConsumerGroups.trigger_rebalance
+      def trigger_rebalance(...) = new.trigger_rebalance(...)
 
       # Reads lags and offsets for given topics in the context of groups defined in the routing
-      # @param groups_with_topics [Hash{String => Array<String>}] hash with group
-      #   names with array of topics to query per group inside
-      # @param active_topics_only [Boolean] if set to false, when we use routing topics, will
-      #   select also topics that are marked as inactive in routing
-      # @return [Hash{String => Hash{Integer => Hash{Integer => Object}}}] hash where the top
-      #   level keys are the groups and values are hashes with topics and inside
-      #   partitions with lags and offsets
+      #
       # @see ConsumerGroups.read_lags_with_offsets
-      def read_lags_with_offsets(groups_with_topics = {}, active_topics_only: true)
-        new.read_lags_with_offsets(
-          groups_with_topics,
-          active_topics_only: active_topics_only
-        )
-      end
+      def read_lags_with_offsets(...) = new.read_lags_with_offsets(...)
+
+      # Reads all committed offsets of given consumer groups
+      #
+      # @see ConsumerGroups.read_committed_offsets
+      def read_committed_offsets(...) = new.read_committed_offsets(...)
 
       # Plans a replication factor increase for a topic that can be used with Kafka's
       # reassignment tools. Since librdkafka does not support increasing replication factor
       # directly, this method generates the necessary JSON and commands for manual execution.
-      #
-      # @param topic [String] name of the topic to plan replication for
-      # @param replication_factor [Integer] target replication factor (must be higher than current)
-      # @param brokers [Hash{Integer => Array<Integer>}] optional manual broker assignments
-      #   per partition. Keys are partition IDs, values are arrays of broker IDs. If not provided,
-      #   assignments distribution will happen automatically.
-      # @return [Replication] plan object with JSON, commands, and instructions
       #
       # @example Plan replication increase with automatic broker distribution
       #   plan = Karafka::Admin.plan_topic_replication(topic: 'events', replication_factor: 3)
@@ -304,105 +219,70 @@ module Karafka
       #   puts plan.partitions_assignment
       #   # => { 0=>[1, 2, 4], 1=>[2, 3, 4], 2=>[1, 3, 5] }
       #
+      # @see #plan_topic_replication
       # @see Replication.plan for more details
-      def plan_topic_replication(topic:, replication_factor:, brokers: nil)
-        new.plan_topic_replication(
-          topic: topic,
-          replication_factor: replication_factor,
-          brokers: brokers
-        )
-      end
+      def plan_topic_replication(...) = new.plan_topic_replication(...)
 
-      # @return [Rdkafka::Metadata] cluster metadata info
-      def cluster_info
-        new.cluster_info
-      end
+      # @see #cluster_info
+      def cluster_info = new.cluster_info
 
-      # @param include_authorized_operations [Boolean] should we also fetch the operations this
-      #   client is authorized to perform on the cluster
-      # @return [Hash] cluster id, controller and brokers
       # @see #describe_cluster
-      def describe_cluster(include_authorized_operations: false)
-        new.describe_cluster(include_authorized_operations: include_authorized_operations)
-      end
+      def describe_cluster(...) = new.describe_cluster(...)
 
       # Creates consumer instance and yields it. After usage it closes the consumer instance
       # This API can be used in other pieces of code and allows for low-level consumer usage
       #
-      # @param settings [Hash] extra settings to customize consumer
-      #
-      # @note We always ship and yield a proxied consumer because admin API performance is not
-      #   that relevant. That is, there are no high frequency calls that would have to be delegated
-      def with_consumer(settings = {}, &)
-        new.with_consumer(settings, &)
-      end
+      # @see #with_consumer
+      def with_consumer(...) = new.with_consumer(...)
 
       # Creates admin instance and yields it. After usage it closes the admin instance
-      def with_admin(&)
-        new.with_admin(&)
-      end
+      #
+      # @see #with_admin
+      def with_admin(...) = new.with_admin(...)
     end
 
-    # Instance methods - these use the custom kafka configuration
+    # Instance methods - these use the custom kafka configuration. Those that only forward to
+    # `Topics` and `ConsumerGroups` take the same arguments, so see there for their details.
 
-    # @param topic_name [String, Symbol] topic name
-    # @param partition [Integer] partition
-    # @param count [Integer] how many messages we want to get at most
-    # @param start_offset [Integer, Time] offset from which we should start
-    # @param settings [Hash] kafka extra settings (optional)
     # @see Topics#read
-    def read_topic(topic_name, partition, count, start_offset = -1, settings = {})
-      topics_admin.read(topic_name, partition, count, start_offset, settings)
+    def read_topic(...)
+      topics_admin.read(...)
     end
 
-    # @param topic_name [String] topic name
-    # @param partition_count [Integer] number of partitions for this topic
-    # @param replication_factor [Integer] number of replicas
-    # @param topic_config [Hash] topic config details
     # @see Topics#create
-    def create_topic(topic_name, partition_count, replication_factor, topic_config = {})
-      topics_admin.create(topic_name, partition_count, replication_factor, topic_config)
+    def create_topic(...)
+      topics_admin.create(...)
     end
 
-    # @param topic_name [String] topic name
     # @see Topics#delete
-    def delete_topic(topic_name)
-      topics_admin.delete(topic_name)
+    def delete_topic(...)
+      topics_admin.delete(...)
     end
 
-    # @param topic_name [String] topic name
-    # @param partition_count [Integer] total number of partitions we expect to end up with
     # @see Topics#create_partitions
-    def create_partitions(topic_name, partition_count)
-      topics_admin.create_partitions(topic_name, partition_count)
+    def create_partitions(...)
+      topics_admin.create_partitions(...)
     end
 
-    # @param name_or_hash [String, Symbol, Hash] topic name or hash with topics and partitions
-    # @param partition [Integer, nil] partition (nil when using hash format)
     # @see Topics#read_watermark_offsets
-    def read_watermark_offsets(name_or_hash, partition = nil)
-      topics_admin.read_watermark_offsets(name_or_hash, partition)
+    def read_watermark_offsets(...)
+      topics_admin.read_watermark_offsets(...)
     end
 
-    # @param topic_partition_offsets [Hash{String => Array<Hash>}] topics with partition specs
-    # @param isolation_level [Integer, nil] optional isolation level constant
     # @see Topics#read_partition_offsets
-    def read_partition_offsets(topic_partition_offsets, isolation_level: nil)
-      topics_admin.read_partition_offsets(topic_partition_offsets, isolation_level: isolation_level)
+    def read_partition_offsets(...)
+      topics_admin.read_partition_offsets(...)
     end
 
-    # @param topic_partition_offsets [Hash{String => Array<Hash>}] topics with partition specs
-    # @return [Array<Hash>] new low watermark offsets of the partitions
     # @note This operation is destructive and irreversible.
     # @see Topics#delete_records
-    def delete_records(topic_partition_offsets)
-      topics_admin.delete_records(topic_partition_offsets)
+    def delete_records(...)
+      topics_admin.delete_records(...)
     end
 
-    # @param topic_name [String] name of the topic we're interested in
     # @see Topics#info
-    def topic_info(topic_name)
-      topics_admin.info(topic_name)
+    def topic_info(...)
+      topics_admin.info(...)
     end
 
     # @param topic_names [Array<String>] names of the topics to describe
@@ -417,45 +297,31 @@ module Karafka
       )
     end
 
-    # @param group_id [String] group for which we want to move offsets
-    # @param topics_with_partitions_and_offsets [Hash] hash with topics and settings
     # @see ConsumerGroups#seek
-    def seek_consumer_group(group_id, topics_with_partitions_and_offsets)
-      consumer_groups_admin.seek(
-        group_id,
-        topics_with_partitions_and_offsets
-      )
+    def seek_consumer_group(...)
+      consumer_groups_admin.seek(...)
     end
 
-    # @param previous_name [String] old consumer group name
-    # @param new_name [String] new consumer group name
-    # @param topics [Array<String>] topics for which we want to copy offsets
     # @see ConsumerGroups#copy
-    def copy_consumer_group(previous_name, new_name, topics)
-      consumer_groups_admin.copy(previous_name, new_name, topics)
+    def copy_consumer_group(...)
+      consumer_groups_admin.copy(...)
     end
 
-    # @param previous_name [String] old consumer group name
-    # @param new_name [String] new consumer group name
-    # @param topics [Array<String>] topics for which we want to migrate offsets
-    # @param delete_previous [Boolean] should we delete previous consumer group after rename
     # @see ConsumerGroups#rename
-    def rename_consumer_group(previous_name, new_name, topics, delete_previous: true)
-      consumer_groups_admin.rename(
-        previous_name,
-        new_name,
-        topics,
-        delete_previous: delete_previous
-      )
+    def rename_consumer_group(...)
+      consumer_groups_admin.rename(...)
     end
 
-    # @param group_id [String] group name
     # @see ConsumerGroups#delete
-    def delete_consumer_group(group_id)
-      consumer_groups_admin.delete(group_id)
+    def delete_consumer_group(...)
+      consumer_groups_admin.delete(...)
     end
 
-    # @return [Array<Hash>] array of `{ group_id:, state: }` entries
+    # @see ConsumerGroups#delete_offsets
+    def delete_consumer_group_offsets(...)
+      consumer_groups_admin.delete_offsets(...)
+    end
+
     # @see ConsumerGroups#list
     def list_consumer_groups
       consumer_groups_admin.list
@@ -468,21 +334,20 @@ module Karafka
       consumer_groups_admin.describe(*group_ids)
     end
 
-    # @param group_id [String] group id to trigger rebalance for
     # @see ConsumerGroups#trigger_rebalance
-    def trigger_rebalance(group_id)
-      consumer_groups_admin.trigger_rebalance(group_id)
+    def trigger_rebalance(...)
+      consumer_groups_admin.trigger_rebalance(...)
     end
 
-    # @param groups_with_topics [Hash{String => Array<String>}] hash with group
-    #   names with array of topics
-    # @param active_topics_only [Boolean] if set to false, will select also inactive topics
     # @see ConsumerGroups#read_lags_with_offsets
-    def read_lags_with_offsets(groups_with_topics = {}, active_topics_only: true)
-      consumer_groups_admin.read_lags_with_offsets(
-        groups_with_topics,
-        active_topics_only: active_topics_only
-      )
+    def read_lags_with_offsets(...)
+      consumer_groups_admin.read_lags_with_offsets(...)
+    end
+
+    # @param group_ids [Array<String>] consumer groups to read
+    # @see ConsumerGroups#read_committed_offsets
+    def read_committed_offsets(group_ids)
+      consumer_groups_admin.read_committed_offsets(*group_ids)
     end
 
     # @param topic [String] topic name to plan replication for

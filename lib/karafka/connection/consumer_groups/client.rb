@@ -6,8 +6,10 @@ module Karafka
     module ConsumerGroups
       # An abstraction layer on top of the rdkafka consumer.
       #
-      # It is threadsafe and provides some security measures so we won't end up operating on a
-      # closed consumer instance as it causes Ruby VM process to crash.
+      # One thread, the listener, polls and closes it. Workers may call `#pause`, `#seek`,
+      # `#store_offset`, `#commit_offsets` and `#assignment_lost?` from their own threads. It also
+      # provides some security measures so we won't end up operating on a closed consumer instance
+      # as it causes Ruby VM process to crash.
       class Client
         include Karafka::Core::Helpers::Time
         include Helpers::ConfigImporter.new(
@@ -43,24 +45,7 @@ module Karafka
         # before we move to a regular unsubscribe.
         COOP_UNSUBSCRIBE_FACTOR = 0.5
 
-        # Errors upon which we early report that something is off without retrying prior to the
-        # report. Aside from those we ALWAYS early report on any fatal error.
-        EARLY_REPORT_ERRORS = [
-          :inconsistent_group_protocol, # 23
-          :max_poll_exceeded, # -147
-          :network_exception, # 13
-          :transport, # -195
-          :topic_authorization_failed, # 29
-          :group_authorization_failed, # 30
-          :cluster_authorization_failed, # 31
-          :illegal_generation,
-          # this will not recover as fencing is permanent
-          :auto_offset_reset, # -140
-          # This can happen with new rebalance protocol and same group.instance.id in use
-          :unreleased_instance_id # 111
-        ].freeze
-
-        private_constant :MAX_POLL_RETRIES, :COOP_UNSUBSCRIBE_FACTOR, :EARLY_REPORT_ERRORS
+        private_constant :MAX_POLL_RETRIES, :COOP_UNSUBSCRIBE_FACTOR
 
         # Creates a new consumer instance.
         #
@@ -78,7 +63,16 @@ module Karafka
           @subscription_group = subscription_group
           @buffer = RawMessagesBuffer.new
           @rebalance_manager = RebalanceManager.new(@subscription_group.id, @buffer)
+          @poll_error_classifier = PollErrorClassifier.new(
+            auto_create_topics: Karafka::Core::Helpers::Kafka::Config.enabled?(
+              @subscription_group.kafka[:"allow.auto.create.topics"]
+            )
+          )
           @rebalance_callback = Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
+            @subscription_group,
+            id
+          )
+          @offset_commit_callback = Instrumentation::Callbacks::ConsumerGroups::OffsetCommit.new(
             @subscription_group,
             id
           )
@@ -342,7 +336,7 @@ module Karafka
 
             unsubscribe
 
-            until assignment.empty?
+            until assignment.empty? && left_group?
               used += monotonic_now - stopped_at
               stopped_at = monotonic_now
 
@@ -391,6 +385,7 @@ module Karafka
 
             @interval_runner.reset
             @closed = false
+            @unsubscribing = false
             @paused_tpls.clear
           end
         end
@@ -699,43 +694,28 @@ module Karafka
           # tick interval time limitations and not because time run out without any data
           time_poll.exceeded? ? nil : :tick_time
         rescue Rdkafka::RdkafkaError => e
-          early_report = false
+          decision = @poll_error_classifier.call(e, app_running: Karafka::App.running?)
 
-          retryable = time_poll.attempts <= MAX_POLL_RETRIES && time_poll.retryable?
-
-          # There are retryable issues on which we want to report fast as they are source of
-          # problems and can mean some bigger system instabilities
-          # Those are mainly network issues and exceeding the max poll interval
-          # We want to report early on max poll interval exceeding because it may mean that the
-          # underlying processing is taking too much time and it is not LRJ
-
-          case e.code
-          when *EARLY_REPORT_ERRORS
-            early_report = true
-          # See
-          # https://github.com/confluentinc/confluent-kafka-dotnet/issues/1366#issuecomment-821842990
-          # This will be raised each time poll detects a non-existing topic. When auto creation is
-          # on, we can safely ignore it
-          when :unknown_topic_or_part # 3
-            return nil if @subscription_group.kafka[:"allow.auto.create.topics"]
-
-            early_report = true
-
-            # No sense in retrying when no topic/partition and we're no longer running
-            retryable = false unless Karafka::App.running?
-          # If we detect the end of partition which can happen if `enable.partition.eof` is set to
-          # true, we can just return fast. This will fast yield whatever set of messages we
-          # already have instead of waiting. This can be used for better latency control when we do
-          # not expect a lof of lag and want to quickly move to processing.
-          # We can also pass the eof notion to the consumers for improved decision making.
-          when :partition_eof
+          case decision.action
+          when :return_details
             return e.details
+          when :topics_unknown
+            Karafka.monitor.instrument(
+              "client.topics.unknown",
+              caller: self,
+              subscription_group: @subscription_group,
+              topic: e.details[:topic],
+              error: e
+            )
+
+            return nil
           end
 
-          # Any fatal error should always cause early report
-          early_report = true if e.fatal?
+          retryable = decision.action == :retry &&
+            time_poll.attempts <= MAX_POLL_RETRIES &&
+            time_poll.retryable?
 
-          if early_report || !retryable
+          if decision.report || !retryable
             Karafka.monitor.instrument(
               "error.occurred",
               caller: self,
@@ -745,10 +725,6 @@ module Karafka
           end
 
           raise unless retryable
-
-          # Most of the errors can be safely ignored as librdkafka will recover from them
-          # See https://github.com/edenhill/librdkafka/issues/1987#issuecomment-422008750
-          # See https://github.com/edenhill/librdkafka/wiki/Error-handling
 
           time_poll.checkpoint
           time_poll.backoff
@@ -771,6 +747,7 @@ module Karafka
 
           config = Rdkafka::Config.new(@subscription_group.kafka)
           config.consumer_rebalance_listener = @rebalance_callback
+          config.consumer_offset_commit_listener = @offset_commit_callback
           # We want to manage the events queue independently from the messages queue. Thanks to that
           # we can ensure, that we get statistics and errors often enough even when not polling
           # new messages. This allows us to report statistics while data is still being processed
@@ -857,6 +834,19 @@ module Karafka
           # done, we could not intercept the invocations to kafka via client methods.
           @kafka.start
           @kafka
+        end
+
+        # @return [Boolean] true when this member is no longer in the group. The assignment is
+        #   empty while the revoke-time offset commit is still in flight, and the classic protocol
+        #   sends the `LeaveGroup` only after that commit. A close in between drops the leave and
+        #   the other members wait for `session.timeout.ms`. librdkafka clears the member id when
+        #   it sends the `LeaveGroup`, so we wait for that.
+        # @note The KIP-848 consumer protocol keeps its client-generated member id after the
+        #   leave, and librdkafka leaves on close there, so we do not wait for it.
+        def left_group?
+          return true if @subscription_group.kafka[:"group.protocol"].to_s.casecmp?("consumer")
+
+          kafka.member_id.to_s.empty?
         end
 
         # Decides whether or not we should unsubscribe prior to closing.

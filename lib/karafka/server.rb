@@ -3,6 +3,7 @@
 module Karafka
   # Karafka consuming server class
   class Server
+    extend Karafka::Core::Helpers::Time
     extend Helpers::ConfigImporter.new(
       cli_contract: %i[internal cli contract],
       activity_manager: %i[internal routing activity_manager],
@@ -10,6 +11,7 @@ module Karafka
       shutdown_timeout: %i[shutdown_timeout],
       forceful_exit_code: %i[internal forceful_exit_code],
       forceful_shutdown_wait: %i[internal forceful_shutdown_wait],
+      forceful_flush_timeout: %i[internal forceful_flush_timeout],
       process: %i[internal process],
       jobs_queue_class: %i[internal processing jobs_queue_class]
     )
@@ -159,7 +161,33 @@ module Karafka
         # we assigned to it and force shutdown as we prefer to stop the process rather than wait
         # indefinitely even with risk of VM crash as this is a last resort.
         Thread.new do
-          listeners.each(&:shutdown)
+          # A terminated listener thread may still be inside a native call on its client (a poll).
+          # Calling that client from here at the same time would use one consumer from two threads.
+          # Half of the wait goes to those calls, so the other half remains for the client shutdown.
+          # Clients of listeners that are still alive stay open, as when this wait runs out.
+          deadline = monotonic_now + (forceful_shutdown_wait / 2)
+
+          listeners.each do |listener|
+            next unless listener.alive?
+
+            listener.join([deadline - monotonic_now, 0].max / 1_000.0)
+          end
+
+          skipped = []
+
+          listeners.each do |listener|
+            listener.alive? ? skipped << listener : listener.shutdown
+          end
+
+          # Reported after all the shutdowns, so a failing subscriber cannot prevent any of them
+          skipped.each do |listener|
+            Karafka.monitor.instrument(
+              "connection.listener.shutdown.skipped",
+              caller: self,
+              listener: listener,
+              subscription_group: listener.subscription_group
+            )
+          end
         rescue => e
           # If anything wrong happened during shutdown, we also want to record it
           Karafka.monitor.instrument(
@@ -183,6 +211,11 @@ module Karafka
         # that must guarantee the process terminates. On a normal (graceful) shutdown the producer
         # is still closed via the `ensure` block below, which `exit!` deliberately skips here.
         #
+        # `exit!` skips the IO finalizers, so without a flush the buffered logs (including the
+        # forceful shutdown details reported above) would be lost. Unlike the producer, a flush
+        # of the logs does not depend on the cluster.
+        flush_logs
+
         # exit! is not within the instrumentation as it would not trigger due to exit
         Kernel.exit!(forceful_exit_code)
       ensure
@@ -230,6 +263,26 @@ module Karafka
         # We don't have to safe-guard it with check states as the state transitions work only
         # in one direction
         Karafka::App.quiet!
+      end
+
+      private
+
+      # Flushes the buffered data of the default logger, `$stdout` and `$stderr`
+      # @note A stream that cannot be flushed (closed, broken pipe, no `#flush`) is skipped. The
+      #   flush runs in a thread we wait on for at most `forceful_flush_timeout`, so a stalled
+      #   reader (full pipe) cannot block the forceful exit.
+      def flush_logs
+        logger = Karafka.logger
+        streams = [$stdout, $stderr]
+        streams.unshift(logger) if logger.is_a?(Karafka::Instrumentation::Logger)
+
+        Thread.new do
+          streams.each do |stream|
+            stream.flush
+          rescue
+            nil
+          end
+        end.join(forceful_flush_timeout / 1_000.0)
       end
     end
 

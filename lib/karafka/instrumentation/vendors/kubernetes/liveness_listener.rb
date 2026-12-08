@@ -49,7 +49,7 @@ module Karafka
           #   happen that often, process should be considered dead.
           # @param stability_ttl [Integer, nil] max time in ms a subscription group can remain in
           #   the same tracked non-"steady" librdkafka `cgrp.join_state` (e.g. `wait-join`,
-          #   `wait-assn`, `wait-sync`) before the process is considered unhealthy. When nil
+          #   `wait-assign-call`, `wait-sync`) before the process is considered unhealthy. When nil
           #   (default), it is derived lazily on first health evaluation as the maximum
           #   `max.poll.interval.ms` across all active subscription groups, multiplied by 2,
           #   which keeps the threshold safe relative to the user's actual poll intervals rather
@@ -66,17 +66,20 @@ module Karafka
           #   The timer resets on every join_state transition between tracked states because any
           #   change indicates the join protocol is still progressing; only a consumer frozen in
           #   the same non-steady state continuously triggers the alarm. A consumer cycling
-          #   rapidly between non-steady states (e.g. wait-join -> wait-assn -> wait-join) will
+          #   rapidly between non-steady states (e.g. wait-join -> wait-sync -> wait-join) will
           #   not trip this check - it only catches consumers frozen in a single join state.
           #   Requires `statistics.interval.ms` to be configured in the Kafka client settings;
           #   without it `statistics.emitted` never fires, tracking hashes remain empty, and this
           #   check has no effect (no misreporting).
+          # @param client_read_timeout [Integer] time in ms we wait for a client to send the request
+          #   line before we close its connection
           def initialize(
             hostname: nil,
             port: 3000,
             consuming_ttl: DEFAULT_CONSUMING_TTL,
             polling_ttl: DEFAULT_POLLING_TTL,
-            stability_ttl: nil
+            stability_ttl: nil,
+            client_read_timeout: DEFAULT_CLIENT_READ_TIMEOUT
           )
             # If this is set to a symbol, it indicates unrecoverable error like fencing
             # While fencing can be partial (for one of the SGs), we still should consider this
@@ -100,7 +103,7 @@ module Karafka
             @join_states = {}
             # Maps subscription_group_id => monotonic_now when the current non-steady state began.
             @instabilities = {}
-            super(hostname: hostname, port: port)
+            super(hostname: hostname, port: port, client_read_timeout: client_read_timeout)
           end
 
           # @param _event [Karafka::Core::Monitoring::Event]
@@ -121,7 +124,7 @@ module Karafka
           end
 
           # Track when each subscription group's consumer enters or leaves a non-steady join state.
-          # A prolonged non-steady state (e.g., wait-join, wait-assn caused by a broker stuck in
+          # A prolonged non-steady state (e.g., wait-join, or wait-sync caused by a broker stuck in
           # CompletingRebalance) is reported as unhealthy.
           #
           # `steady`, `init`, and `wait-metadata` all clear any stale tracking for the subscription
@@ -135,7 +138,7 @@ module Karafka
           # The stuck timer resets on every transition between tracked states because any change
           # indicates the join protocol is still progressing. Only a consumer frozen in the same
           # non-steady state continuously for stability_ttl is flagged. A consumer cycling
-          # rapidly between non-steady states (e.g. wait-join -> wait-assn -> wait-join) will not
+          # rapidly between non-steady states (e.g. wait-join -> wait-sync -> wait-join) will not
           # trip this alarm - only a frozen-in-one-state consumer is caught.
           # @param event [Karafka::Core::Monitoring::Event]
           def on_statistics_emitted(event)

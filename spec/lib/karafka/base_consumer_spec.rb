@@ -12,6 +12,13 @@ RSpec.describe_current do
     expect(described_class).to equal(Karafka::Consumers::ConsumerGroup)
   end
 
+  %i[pause resume seek revoked? retrying? attempt retry_after_pause].each do |method_name|
+    it "expect ##{method_name} to be private" do
+      expect(described_class.private_method_defined?(method_name)).to be(true)
+      expect(consumer.respond_to?(method_name)).to be(false)
+    end
+  end
+
   it "expect to be a consumer-group consumer" do
     expect(consumer.group_type).to eq(:consumer)
     expect(consumer).to be_consumer_group
@@ -412,6 +419,51 @@ RSpec.describe_current do
         end
 
         consumer.on_revoked
+      end
+    end
+  end
+
+  describe "#on_idle" do
+    before { consumer.coordinator.increment(:idle) }
+
+    context "when everything went ok on idle" do
+      it { expect { consumer.on_idle }.not_to raise_error }
+
+      it "expect to run proper instrumentation" do
+        events = []
+        Karafka.monitor.subscribe("consumer.idle") { |event| events << event }
+
+        consumer.on_idle
+
+        expect(events.size).to eq(1)
+        expect(events.first.payload[:caller]).to eq(consumer)
+      end
+
+      it "expect not to run error instrumentation" do
+        errors = []
+        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+
+        consumer.on_idle
+
+        expect(errors).to be_empty
+      end
+    end
+
+    context "when something goes wrong on idle" do
+      before { allow(consumer).to receive(:handle_idle).and_raise(StandardError) }
+
+      it { expect { consumer.on_idle }.not_to raise_error }
+
+      it "expect to run the error instrumentation" do
+        errors = []
+        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+
+        consumer.on_idle
+
+        expect(errors.size).to eq(1)
+        expect(errors.first.payload[:caller]).to eq(consumer)
+        expect(errors.first.payload[:error]).to be_a(StandardError)
+        expect(errors.first.payload[:type]).to eq("consumer.idle.error")
       end
     end
   end

@@ -205,7 +205,7 @@ module Karafka
 
           # Code that should run on idle runs without messages available
           def handle_idle
-            nil
+            monitor.instrument("consumer.idle", caller: self)
           ensure
             coordinator.decrement(:idle)
           end

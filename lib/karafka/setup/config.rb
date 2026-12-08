@@ -198,6 +198,8 @@ module Karafka
         # How long should we wait on the listeners forceful shutdown when they are stuck beyond the
         # shutdown timeout before forcing a bypass
         setting :forceful_shutdown_wait, default: 5_000
+        # How long (in ms) should we wait for the logs flush before the forceful exit
+        setting :forceful_flush_timeout, default: 1_000
 
         setting :swarm do
           # Manager for swarm nodes control
@@ -407,9 +409,9 @@ module Karafka
         setting :active_job do
           # option dispatcher [Karafka::ActiveJob::Dispatcher] default dispatcher for ActiveJob
           setting :dispatcher, default: ActiveJob::Dispatcher.new
-          # option job_options_contract [Karafka::Contracts::JobOptionsContract] contract for
+          # option job_options_contract [Karafka::ActiveJob::Contracts::JobOptions] contract for
           #   ensuring, that extra job options defined are valid
-          setting :job_options_contract, default: ActiveJob::JobOptionsContract.new
+          setting :job_options_contract, default: ActiveJob::Contracts::JobOptions.new
           # option consumer [Class] consumer class that should be used to consume ActiveJob data
           setting :consumer_class, default: ActiveJob::Consumer
           # option deserializer [Karafka::ActiveJob::Deserializer] deserializer for ActiveJob jobs
@@ -494,7 +496,7 @@ module Karafka
             # In some cases WaterDrop updates the config and we don't want our consumer config to
             # be polluted by those updates, that's why we copy
             producer_kafka = AttributesMap.producer(config.kafka.dup)
-            # We inject some defaults (mostly for dev) unless user defined them
+            # We inject some defaults (mostly for non-production) unless user defined them
             Setup::DefaultsInjector.producer(producer_kafka)
             producer_config.kafka = producer_kafka
             # We also propagate same listener to the default producer to make sure, that the

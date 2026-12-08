@@ -158,6 +158,68 @@ RSpec.describe_current do
         it { expect(coordinator.collapsed?).to be(true) }
       end
     end
+
+    context "when another worker reaches the coordinator while the error is being tracked" do
+      let(:other_consumer) { instance_double(Karafka::BaseConsumer) }
+      let(:threads) { [] }
+      let(:blocked) { [] }
+
+      before do
+        allow(coordinator.errors_tracker).to receive(:<<).and_wrap_original do |original, error|
+          thread = Thread.new { coordinator.success!(other_consumer) }
+          threads << thread
+
+          100.times do
+            break if thread.status == "sleep" || !thread.alive?
+
+            sleep(0.01)
+          end
+
+          blocked << (thread.status == "sleep")
+          original.call(error)
+        end
+
+        coordinator.failure!(consumer, StandardError.new)
+        threads.each(&:join)
+      end
+
+      it "expect to track the error under the coordinator lock" do
+        expect(blocked).to eq([true])
+      end
+    end
+
+    context "when many virtual partitions fail at the same time" do
+      let(:threads_count) { 8 }
+      let(:failures_per_thread) { 1_000 }
+      let(:errors) { [ArgumentError, KeyError, IOError] }
+
+      before do
+        gate = Queue.new
+
+        threads = Array.new(threads_count) do |index|
+          vp_consumer = instance_double(Karafka::BaseConsumer)
+
+          Thread.new do
+            gate.pop
+
+            failures_per_thread.times do |count|
+              coordinator.failure!(vp_consumer, errors[(index + count) % errors.size].new)
+            end
+          end
+        end
+
+        threads_count.times { gate << true }
+        threads.each(&:join)
+      end
+
+      it "expect to count every error" do
+        expect(coordinator.errors_tracker.size).to eq(threads_count * failures_per_thread)
+      end
+
+      it "expect not to exceed the errors storage limit" do
+        expect(coordinator.errors_tracker.all.size).to eq(100)
+      end
+    end
   end
 
   describe "#active_within?" do
@@ -173,10 +235,17 @@ RSpec.describe_current do
     end
 
     context "when the coordinator was active just before the specified interval" do
-      before { sleep(0.1) }
+      let(:now) { [1_000.0] }
+
+      before do
+        allow(coordinator).to receive(:monotonic_now) { now.first }
+        coordinator.increment(:consume)
+        coordinator.decrement(:consume)
+        now[0] = 1_199.0
+      end
 
       it "returns true for the edge of the time frame" do
-        expect(coordinator.active_within?(205)).to be(true)
+        expect(coordinator.active_within?(200)).to be(true)
       end
     end
 
