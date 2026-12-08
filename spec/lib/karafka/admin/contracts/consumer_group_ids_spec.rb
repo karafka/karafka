@@ -58,11 +58,13 @@ RSpec.describe_current do
     let(:group_ids) { "billing" }
 
     it { expect(result).not_to be_success }
+    it { expect(utf8_result).not_to be_success }
   end
 
   context "when the ids are missing" do
     let(:result) { contract.call({}) }
 
     it { expect(result).not_to be_success }
+    it { expect(contract.call({ utf8: true })).not_to be_success }
   end
 end
