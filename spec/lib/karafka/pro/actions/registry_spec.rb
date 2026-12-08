@@ -31,7 +31,7 @@
 RSpec.describe_current do
   subject(:registry) { described_class.new }
 
-  let(:lags) { Karafka::Pro::Actions::Lags }
+  let(:lags) { Karafka::Pro::Actions::Queries::Lags }
   let(:replacement) { Class.new(lags) }
   let(:errors) { Karafka::Pro::Actions::Errors }
 

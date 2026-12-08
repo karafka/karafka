@@ -38,12 +38,12 @@ module Karafka
     module Actions
       # Actions provided by Karafka itself
       CORE = [
-        Cluster,
-        Lags,
-        Messages,
-        Routing,
-        Topic,
-        Topics
+        Queries::Cluster,
+        Queries::Lags,
+        Queries::Messages,
+        Queries::Routing,
+        Queries::Topic,
+        Queries::Topics
       ].freeze
 
       private_constant :CORE

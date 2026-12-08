@@ -28,18 +28,29 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-RSpec.describe_current do
-  subject(:action) { described_class.new(admin: admin) }
+module Karafka
+  module Pro
+    module Actions
+      # Read-only queries exposed by `karafka query`
+      module Queries
+        # Cluster id, controller and brokers
+        class Cluster < Read
+          action_name "cluster"
+          description "Cluster id, controller and brokers"
+          sources :broker
 
-  let(:admin) { instance_double(Karafka::Pro::Actions::ReadOnlyAdmin) }
-  let(:broker) { { id: 1, host: "127.0.0.1", port: 9092, rack: nil } }
+          # @return [Hash] cluster details
+          def call
+            cluster = admin.describe_cluster
 
-  before do
-    allow(admin).to receive(:describe_cluster).and_return(
-      cluster_id: "abc", controller: broker, brokers: [broker], authorized_operations: nil
-    )
+            {
+              cluster_id: cluster[:cluster_id],
+              controller: cluster[:controller],
+              brokers: cluster[:brokers]
+            }
+          end
+        end
+      end
+    end
   end
-
-  it { expect(described_class.mode).to eq(:read) }
-  it { expect(action.call).to eq(cluster_id: "abc", controller: broker, brokers: [broker]) }
 end

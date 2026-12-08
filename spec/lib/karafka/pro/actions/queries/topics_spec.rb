@@ -31,7 +31,7 @@
 RSpec.describe_current do
   subject(:action) { described_class.new(admin: admin) }
 
-  let(:admin) { instance_double(Karafka::Pro::Actions::ReadOnlyAdmin) }
+  let(:admin) { instance_double(Karafka::Pro::Actions::Admin) }
   let(:metadata) do
     Struct.new(:topics).new(
       [

@@ -33,7 +33,7 @@ module Karafka
     module Actions
       # Facade exposing only the reading part of `Karafka::Admin`. Read actions get this
       # instead of `Karafka::Admin`, so they cannot change the cluster state.
-      class ReadOnlyAdmin
+      class Admin
         # @return [Hash] cluster id, controller and brokers
         def describe_cluster
           Karafka::Admin.describe_cluster

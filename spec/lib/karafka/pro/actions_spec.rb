@@ -53,7 +53,9 @@ RSpec.describe_current do
   end
 
   describe "read-only guarantees" do
-    let(:forbidden) { /\bAdmin\b|Rdkafka|WaterDrop|[Pp]roducer|Commanding/ }
+    let(:forbidden) do
+      /(?<!Actions)::Admin\b|\bAdmin(::|\.(?!new\b))|Rdkafka|WaterDrop|[Pp]roducer|Commanding/
+    end
 
     it "expect every core action to be a read action" do
       expect(read_actions).to all(be < Karafka::Pro::Actions::Read)
@@ -62,7 +64,11 @@ RSpec.describe_current do
     it "expect the check to catch direct and relative references" do
       violations = [
         "Karafka::Admin.delete_topic(name)",
+        "::Karafka::Admin.delete_topic(name)",
         "Admin::Topics.delete(name)",
+        "Admin::Configs.alter(resource)",
+        "Admin.delete_topic(name)",
+        "Pro::Admin::Recovery.read_committed_offsets(id)",
         "::Rdkafka::Config.new({}).admin",
         "Karafka.producer.produce_sync(topic: name)",
         "WaterDrop::Producer.new",
@@ -71,10 +77,11 @@ RSpec.describe_current do
 
       expect(violations).to all(match(forbidden))
       expect(forbidden.match?("admin.cluster_info")).to be(false)
-      expect(forbidden.match?("ReadOnlyAdmin.new")).to be(false)
+      expect(forbidden.match?("Admin.new")).to be(false)
+      expect(forbidden.match?("Karafka::Pro::Actions::Admin.new")).to be(false)
     end
 
-    it "expect read actions not to reference Admin, rdkafka, producers or commanding" do
+    it "expect read actions not to reference Karafka::Admin, rdkafka, producers or commanding" do
       read_actions.each do |action|
         source = File
           .readlines(Object.const_source_location(action.name).first)
@@ -143,7 +150,7 @@ RSpec.describe_current do
       }
     end
 
-    let(:admin) { instance_double(Karafka::Pro::Actions::ReadOnlyAdmin) }
+    let(:admin) { instance_double(Karafka::Pro::Actions::Admin) }
     let(:metadata) do
       Struct.new(:topics).new(
         [
@@ -190,8 +197,8 @@ RSpec.describe_current do
     it "expect the actions outputs to match the snapshot" do
       outputs = read_actions.to_h do |action|
         args = {
-          Karafka::Pro::Actions::Topic => { topic_name: "orders" },
-          Karafka::Pro::Actions::Messages => { topic_name: "orders", partition: 0 }
+          Karafka::Pro::Actions::Queries::Topic => { topic_name: "orders" },
+          Karafka::Pro::Actions::Queries::Messages => { topic_name: "orders", partition: 0 }
         }.fetch(action, {})
         output = action.new(admin: admin).call(**args)
         output = output.rows.first if output.is_a?(Karafka::Pro::Actions::Base::Page)

@@ -48,8 +48,8 @@ module Karafka
           end
         end
 
-        # @param admin [ReadOnlyAdmin] read-only Admin facade
-        def initialize(admin: ReadOnlyAdmin.new)
+        # @param admin [Admin] read-only Admin facade
+        def initialize(admin: Admin.new)
           super()
           @admin = admin
         end

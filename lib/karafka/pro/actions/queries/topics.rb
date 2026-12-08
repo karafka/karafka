@@ -31,21 +31,36 @@
 module Karafka
   module Pro
     module Actions
-      # Cluster id, controller and brokers
-      class Cluster < Read
-        action_name "cluster"
-        description "Cluster id, controller and brokers"
-        sources :broker
+      module Queries
+        # Topics in the cluster with their partition counts
+        class Topics < Read
+          action_name "topics"
+          description "Topics in the cluster with their partition counts, sorted by name"
+          sources :broker
 
-        # @return [Hash] cluster details
-        def call
-          cluster = admin.describe_cluster
+          arg :pattern, type: :regexp, description: "Regular expression topic names must match"
+          paginated
 
-          {
-            cluster_id: cluster[:cluster_id],
-            controller: cluster[:controller],
-            brokers: cluster[:brokers]
-          }
+          # @param pattern [String, nil] regular expression topic names must match
+          # @param page [Integer, nil] page number
+          # @param per_page [Integer, nil] page size
+          # @return [Base::Page] topics page
+          def call(pattern: nil, page: nil, per_page: nil)
+            matcher = pattern && Regexp.new(pattern)
+
+            topics = admin.cluster_info.topics.filter_map do |topic|
+              next if matcher && !matcher.match?(topic[:topic_name])
+
+              {
+                topic: topic[:topic_name],
+                partition_count: topic[:partition_count]
+              }
+            end
+
+            topics.sort_by! { |topic| topic[:topic] }
+
+            paginate(topics, page: page, per_page: per_page)
+          end
         end
       end
     end
