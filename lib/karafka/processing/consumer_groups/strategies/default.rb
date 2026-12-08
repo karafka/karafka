@@ -144,7 +144,6 @@ module Karafka
           def handle_before_consume
             coordinator.pause_tracker.increment
 
-            # If parallel deserialization was dispatched, retrieve and inject results now.
             deser = messages.metadata.deserialization
             Deserializing::Parallel::Injector.call(messages, deser.retrieve) if deser
           end
