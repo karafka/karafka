@@ -134,7 +134,9 @@ Lint/RaiseException:
 
 # Containment of non-StandardError errors in the processing flow is deliberate: errors escaping
 # the consumer would bypass the after-consume retry/pause flow and offsets would be committed
-# past unprocessed batches
+# past unprocessed batches. In the parallel deserialization pool, an error escaping a Ractor
+# worker would end it without answering the dispatched batch, so the payload is marked for
+# inline deserialization instead
 Lint/RescueException:
   Exclude:
     - lib/karafka/consumers/consumer_group.rb
