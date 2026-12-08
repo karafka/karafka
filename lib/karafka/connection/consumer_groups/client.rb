@@ -853,10 +853,13 @@ module Karafka
         #
         # We cannot do it when there is a static group membership assignment as it would be
         # reassigned. We cannot do it also for assign mode because then there are no subscriptions
-        # We also do not do it if there are no assignments at all as it does not make sense
+        # We also do not do it if there are no assignments at all as it does not make sense. A
+        # client without a consumer (never started or already reset) has no assignments and we do
+        # not want to build a consumer only to check that
         #
         # @return [Boolean] should we unsubscribe prior to shutdown
         def unsubscribe?
+          return false unless @kafka
           return false if @unsubscribing
           return false if @subscription_group.kafka.key?(:"group.instance.id")
           return false unless @mode.subscribe?
