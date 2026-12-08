@@ -180,9 +180,11 @@ RSpec.describe_current do
         before { pool.start(2, min_payloads: 50) }
 
         def retrieve(deserializer)
-          Timeout.timeout(5) do
+          retrieving = Thread.new do
             pool.dispatch_async(messages, deserializer, distributor).retrieve
           end
+
+          retrieving.join(5) ? retrieving.value : raise("Pool did not answer within 5 seconds")
         end
 
         context "when the deserializer cannot be copied into a Ractor" do

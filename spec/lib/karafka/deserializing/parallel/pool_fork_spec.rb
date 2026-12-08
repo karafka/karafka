@@ -30,14 +30,14 @@ RSpec.describe Karafka::Deserializing::Parallel::Pool, mode: :fork do
 
         pid = fork do
           reader.close
-          result = Timeout.timeout(5) do
+          retrieving = Thread.new do
             pool.dispatch_async(messages, deserializer, distributor).retrieve
           end
-          writer.write(result.first)
+          exit!(1) unless retrieving.join(5)
+
+          writer.write(retrieving.value.first)
           writer.close
           exit!(0)
-        rescue Timeout::Error
-          exit!(1)
         end
 
         writer.close

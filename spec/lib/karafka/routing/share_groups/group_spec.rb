@@ -129,7 +129,7 @@ RSpec.describe Karafka::Routing::ShareGroups::Group do
         defaults do
           config(partitions: 2)
           dead_letter_queue(topic: "dlq", independent: true)
-          deserializers(payload: deserializer)
+          deserializing(payload: deserializer)
         end
 
         consumer_group "cg" do
@@ -146,12 +146,12 @@ RSpec.describe Karafka::Routing::ShareGroups::Group do
       expect(consumer_topic.declaratives.partitions).to eq(2)
       expect(consumer_topic.dead_letter_queue.topic).to eq("dlq")
       expect(consumer_topic.dead_letter_queue.independent).to be(true)
-      expect(consumer_topic.deserializers.payload).to eq(payload_deserializer)
+      expect(consumer_topic.deserializing.payload).to eq(payload_deserializer)
     end
 
     it "expect share topics not to get any of the defaults" do
       expect(share_topic.to_h).not_to include(:declaratives, :dead_letter_queue)
-      expect(share_topic.deserializers.payload).to be_a(Karafka::Deserializers::Payload)
+      expect(share_topic.deserializing.payload).to be_a(Karafka::Deserializing::Deserializers::Payload)
     end
   end
 

@@ -1,7 +1,7 @@
 # Karafka Framework Changelog
 
 ## 2.6.2 (Unreleased)
-- **[Breaking]** Rename the per-topic `deserializers` routing setting to `deserializing` (`deserializers` stays as an alias). `topic.to_h` emits `deserializing:` instead of `deserializers:`. The default deserializers move to `Karafka::Deserializing::Deserializers`, with `Karafka::Deserializers` kept as an alias.
+- **[Breaking]** Rename the per-topic `deserializers` routing setting to `deserializing` (`deserializers` stays as an alias); `topic.to_h` emits `deserializing:` instead of `deserializers:`. Default deserializers move to `Karafka::Deserializing::Deserializers` (`Karafka::Deserializers` stays as an alias).
 - **[EOL]** Drop Ruby 3.2 support; require Ruby 3.3+.
 - **[EOL]** Drop Rails 7.0 and 7.1 compatibility; require Rails 7.2+.
 - **[Feature]** Add `Instrumentation::Vendors::NewRelic::MetricsListener` for publishing Karafka metrics to New Relic. Context is encoded in the metric name, as New Relic custom metrics do not support tags (svyatmuzyka).
@@ -18,7 +18,7 @@
 - **[Feature]** [Pro] Add `Karafka::Pro::Admin::DeadLetterQueues.copy` to replay DLQ messages (all, or given partitions and an offset range) back to their source topic and partition with their key and original headers, or to a given topic. Each copy increments a `replay_count` header.
 - **[Feature]** Add `Karafka::Admin.read_committed_offsets` to read all committed offsets of given consumer groups (`{ group_id => { topic => { partition => offset } } }`) without listing their topics.
 - **[Feature]** Add `validate_only:`, `operation_timeout_ms:` and `request_timeout_ms:` to `Karafka::Admin.create_topic` and `.create_partitions` (and their `Admin::Topics` counterparts). With `validate_only: true` the broker only validates the request. Requires karafka-rdkafka `>= 0.32.0`.
-- **[Feature]** Add an opt-in Ractor-based parallel deserialization engine (requires Ruby 4.0+), enabled globally with `config.deserializing.parallel.active = true` and per topic with `deserializing(parallel: true)`. Batches below `min_payloads`, the feature disabled, or a custom `internal.messages.parser` (e.g. Pro Encryption) fall back to inline deserialization.
+- **[Feature]** Add opt-in Ractor-based parallel deserialization (Ruby 4.0+), enabled with `config.deserializing.parallel.active = true` and per topic with `deserializing(parallel: true)`. Batches below `min_payloads` or with a custom `internal.messages.parser` (e.g. Pro Encryption) are deserialized inline.
 - [Enhancement] Defer default log file creation until the first write and keep logging working (to stdout) when the log file cannot be created or written, e.g. on read-only filesystems (ydah).
 - [Enhancement] Stop allocating 6 objects per consumed message: build the default topic deserializers only once and read `max_messages` once per poll batch.
 - [Enhancement] Stop allocating a keyword `Hash` per consumed message when building its metadata.

@@ -9,9 +9,11 @@ module Karafka
         # Singleton instance for efficiency
         INSTANCE = new.freeze
 
-        # @return [Immediate] the singleton instance
-        def self.instance
-          INSTANCE
+        class << self
+          # @return [Immediate] the singleton instance
+          def instance
+            INSTANCE
+          end
         end
 
         # @return [nil] always nil since no parallel deserialization happened
