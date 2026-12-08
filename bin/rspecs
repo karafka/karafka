@@ -2,9 +2,8 @@
 
 set -e
 
-# We remove old coverage because under heavy development and parallel spec execution, the
-# rspec results formatter tends to crash
-rm -rf ./coverage
+# Coverage is not removed here: bin/tests runs first and removes it, so its results merge into
+# the total checked after the pro specs
 
 # Run only regular non-forking specs first
 SPECS_TYPE=regular bundle exec rspec \

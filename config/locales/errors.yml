@@ -124,6 +124,10 @@ en:
         duplicate_brokers_for_partition: partition has duplicate brokers
         invalid_brokers_for_partition: partition references non-existent brokers
 
+      consumer_group_ids:
+        missing: needs to be present
+        group_ids_format: needs to be an array of strings with valid UTF-8 bytes
+
     routing:
       without_declarative_definition: lacks explicit declarative topics definition
       groups_names_not_unique: group names must be unique across all group types (consumer and share groups)
