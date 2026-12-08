@@ -99,6 +99,7 @@
 - [Fix] Raise fatal librdkafka poll errors (e.g. `fenced_instance_id`, or `unreleased_instance_id` with KIP-848) so the listener resets the client after `reset_backoff`, instead of retrying them and consuming nothing until restart. With two live processes sharing one `group.instance.id`, the reset repeats once per `reset_backoff`.
 - [Fix] Retry a retryable poll error (e.g. `max_poll_exceeded`) at least once, even with `max_wait_time` <= 100 ms or late in a batch, instead of resetting the client and waiting `reset_backoff`. The retry may run up to about 200 ms past `max_wait_time`.
 - [Fix] Instrument the registered `consumer.idle` event on idle runs (e.g. when Pro filtering removed all messages). Report errors raised in the idle flow on `error.occurred` as `consumer.idle.error` instead of `consumer.wrap.error`.
+- [Fix] End the listener reset backoff (`internal.connection.reset_backoff`, 60 seconds by default) after a fetch loop error as soon as Karafka quiets or stops, and stop the listener without joining the consumer group again, so a TERM in this time no longer ends in a forceful shutdown.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
