@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '4.0.10'
           bundler-cache: true
@@ -78,7 +78,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '4.0.10'
           bundler-cache: true
@@ -118,6 +118,7 @@ jobs:
       fail-fast: false
       matrix:
         ruby:
+          - '4.1.0-preview1'
           - '4.0'
           - '3.4'
           - '3.3'
@@ -143,7 +144,7 @@ jobs:
         run: rm -f Gemfile.lock
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler-cache: true
@@ -153,6 +154,11 @@ jobs:
       - name: Wait for Kafka
         run: |
           bundle exec bin/wait_for_kafka
+
+      - name: Run all tests
+        env:
+          GITHUB_COVERAGE: ${{matrix.coverage}}
+        run: bin/tests
 
       - name: Run all specs
         env:
@@ -173,10 +179,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby:
-          - '4.0'
-          - '3.4'
-          - '3.3'
+        # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0-preview1", "4.0", "3.3"]') || fromJSON('["4.1.0-preview1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
@@ -198,7 +202,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           # Do not use cache here as we run bundle install also later in some of the integration
           # tests and we need to be able to run it without cache
@@ -235,7 +239,13 @@ jobs:
         env:
           SPECS_SEED: ${{ github.run_id }}
           SPECS_GROUP: ${{ matrix.parallel_group }}
+          SPECS_CONCURRENCY: 7
+          SPECS_TIMINGS_FILE: ${{ runner.temp }}/specs_timings.tsv
         run: bin/integrations --exclude '/pro' --exclude '/multi_broker'
+
+      - name: Print integration specs timings
+        if: always()
+        run: cat "$RUNNER_TEMP/specs_timings.tsv" || true
 
       - name: Check Kafka logs for unexpected warnings
         run: bin/verify_kafka_warnings
@@ -251,13 +261,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby:
-          - '4.0'
-          - '3.4'
-          - '3.3'
+        # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0-preview1", "4.0", "3.3"]') || fromJSON('["4.1.0-preview1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
+          - '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install package dependencies
@@ -273,7 +282,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler: 'latest'
@@ -306,8 +315,15 @@ jobs:
           KARAFKA_PRO_LICENSE_CHECKSUM: ${{ secrets.KARAFKA_PRO_LICENSE_CHECKSUM }}
           SPECS_SEED: ${{ github.run_id }}
           SPECS_GROUP: ${{ matrix.parallel_group }}
+          SPECS_CONCURRENCY: 7
+          SPECS_TIMINGS_FILE: ${{ runner.temp }}/specs_timings.tsv
+          SPECS_GROUPS: 3
         run: |
           bin/integrations '/pro'
+
+      - name: Print integration specs timings
+        if: always()
+        run: cat "$RUNNER_TEMP/specs_timings.tsv" || true
 
       - name: Check Kafka logs for unexpected warnings
         run: bin/verify_kafka_warnings

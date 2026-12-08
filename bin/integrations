@@ -72,6 +72,12 @@ class Scenario
     'cli/declaratives/delete/existing_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/create/new_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/plan/when_changes_with_detailed_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/migrate/new_with_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/migrate/existing_config_change_with_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/migrate/existing_more_partitions_with_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/align/existing_with_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/repartition/less_present_with_exit_code_spec.rb' => [2].freeze,
+    'cli/declaratives/reset/existing_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/align/incorrectly_spec.rb' => [1].freeze,
     'setup/with_kip_848_protocol_incorrect_config_spec.rb' => [1].freeze
   }.freeze
@@ -99,6 +105,7 @@ class Scenario
     'swarm/post_fork_producer_statistics_disabled_spec.rb' => 'fork',
     'swarm/quiet_during_dead_node_restart_backoff_spec.rb' => 'fork',
     'swarm/regular_flow_with_post_fork_producer_spec.rb' => 'fork',
+    'swarm/share_groups_excluded_via_cli_spec.rb' => 'fork',
     'swarm/share_groups_fail_fast_before_fork_spec.rb' => 'fork',
     'swarm/start_stop_after_time_spec.rb' => 'fork',
     'swarm/static_memberships_without_a_conflict_spec.rb' => 'fork',
@@ -320,10 +327,13 @@ class Scenario
         bundle exec ruby -r #{ROOT_PATH}/spec/integrations_helper.rb #{file_name}
       CMD
     else
+      # Command line requires run before the bundler/setup one from RUBYOPT and Bundler 4.1 no
+      # longer exports GEM_HOME, so with a vendored bundle the helper gems are not found unless
+      # bundler/setup is required first
       <<~CMD
         KARAFKA_GEM_DIR=#{ROOT_PATH} \
         KARAFKA_SPEC_PATH=#{@path} \
-        bundle exec ruby -r ./spec/integrations_helper.rb #{@path}
+        bundle exec ruby -r bundler/setup -r ./spec/integrations_helper.rb #{@path}
       CMD
     end
   end

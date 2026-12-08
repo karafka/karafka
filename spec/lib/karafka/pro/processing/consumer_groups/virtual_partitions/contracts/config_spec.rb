@@ -38,8 +38,8 @@ RSpec.describe_current do
             sample_size: 10_000,
             distribution: :consistent,
             report_file: "report.json",
-            recommended_score: 70,
-            maybe_score: 40,
+            recommended_threshold: 70,
+            maybe_threshold: 40,
             score_weights: {
               utilization: 40,
               parallelization: 30,
@@ -75,8 +75,8 @@ RSpec.describe_current do
     sample_size: [0, "1", nil],
     distribution: [:random, "consistent"],
     report_file: ["", nil, 1],
-    recommended_score: [-1, 101, 70.0],
-    maybe_score: [-1, 101, "40"]
+    recommended_threshold: [-1, 101, 70.0],
+    maybe_threshold: [-1, 101, "40"]
   }.each do |key, values|
     values.each do |value|
       context "when #{key} is #{value.inspect}" do
@@ -101,19 +101,19 @@ RSpec.describe_current do
     end
   end
 
-  context "when maybe_score is above recommended_score" do
-    before { estimator[:maybe_score] = 71 }
+  context "when maybe_threshold is above recommended_threshold" do
+    before { estimator[:maybe_threshold] = 71 }
 
     it { expect(contract.call(config)).not_to be_success }
 
     it do
-      expect(errors[:"consumer_groups.virtual_partitions.estimator.maybe_score"])
-        .to eq("needs to be equal or lower than recommended_score")
+      expect(errors[:"consumer_groups.virtual_partitions.estimator.maybe_threshold"])
+        .to eq("needs to be equal or lower than recommended_threshold")
     end
   end
 
-  context "when maybe_score is equal to recommended_score" do
-    before { estimator[:maybe_score] = 70 }
+  context "when maybe_threshold is equal to recommended_threshold" do
+    before { estimator[:maybe_threshold] = 70 }
 
     it { expect(contract.call(config)).to be_success }
   end
