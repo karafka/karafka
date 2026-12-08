@@ -311,6 +311,9 @@ module Karafka
       # @return [Boolean] true if rename (and optionally removal) was ok or false if there was
       #   nothing really to rename
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
+      #   a null byte
+      #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
       #   active members. Kafka accepts offset changes only for consumer groups without members,
       #   so this method should **not** be executed on a running consumer group.
