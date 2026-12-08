@@ -38,8 +38,8 @@ module Karafka
         # events immediately available
         INITIAL_EVENTS_POLL_TIMEOUT = 100
 
-        # How often (in ms) the reset backoff checks if it should end early because this listener
-        # is no longer running
+        # How often (in ms) the reset backoff checks if this listener still runs, so it can end
+        # early on a quiet or stop request
         RESET_BACKOFF_CHECK_INTERVAL = 100
 
         private_constant :INITIAL_EVENTS_POLL_TIMEOUT, :RESET_BACKOFF_CHECK_INTERVAL
@@ -523,7 +523,7 @@ module Karafka
         end
 
         # Sleeps up to `reset_backoff` before the fetch loop retries after an error. Ends early
-        # once this listener is no longer running, so the backoff does not delay a quiet or stop
+        # when this listener stops running, so the backoff does not delay a quiet or stop
         def wait_reset_backoff
           deadline = monotonic_now + reset_backoff
 
