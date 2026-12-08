@@ -155,6 +155,11 @@ jobs:
         run: |
           bundle exec bin/wait_for_kafka
 
+      - name: Run all tests
+        env:
+          GITHUB_COVERAGE: ${{matrix.coverage}}
+        run: bin/tests
+
       - name: Run all specs
         env:
           GITHUB_COVERAGE: ${{matrix.coverage}}
