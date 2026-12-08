@@ -72,7 +72,11 @@ start_karafka_and_wait_until do
   DT[:follower_partitions] = assigned_partitions(DT.topics[1])
 
   next true if DT[:follower_partitions] == [0, 1, 2]
-  next !partitions_adder.alive? unless DT.key?(:partitions_added_at)
+
+  # Thread state first: the adder may set the key and exit between the two reads
+  adder_done = !partitions_adder.alive?
+
+  next adder_done unless DT.key?(:partitions_added_at)
 
   Time.now - DT[:partitions_added_at] > 60
 end
