@@ -250,6 +250,36 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       it { expect(rename).to be(false) }
     end
 
+    context "when a consumer group id has a null byte" do
+      let(:group_id) { SecureRandom.uuid }
+      let(:topics) { [name] }
+      let(:offsets) { described_class.read_committed_offsets(group_id) }
+
+      before do
+        Karafka::Admin::Topics.create(name, 1, 1)
+        described_class.seek(group_id, name => { 0 => 10 })
+      end
+
+      context "when it is the new name" do
+        let(:previous_name) { group_id }
+        let(:new_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "raises and keeps the previous consumer group with its offsets" do
+          expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect(offsets).to eq(group_id => { name => { 0 => 10 } })
+        end
+      end
+
+      context "when it is the previous name" do
+        let(:previous_name) { "#{group_id}\0x" }
+
+        it "raises and keeps the consumer group named by its part before the null byte" do
+          expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect(offsets).to eq(group_id => { name => { 0 => 10 } })
+        end
+      end
+    end
+
     context "when the previous consumer group has active members" do
       let(:instance) { described_class.new }
 

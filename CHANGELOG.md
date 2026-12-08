@@ -58,7 +58,7 @@
 - [Fix] Stop `Admin` operations from retrying forever when their result never becomes visible. They now raise `ResultNotVisibleError` after `admin.max_retries_duration`.
 - [Fix] Keep the Datadog `LoggerListener` job types cache consistent on JRuby when many workers fill it at once.
 - [Fix] Reset ActiveJob current attributes also when restoring them from the job payload fails part way, so they no longer stay on the worker thread. Attributes the consumer does not declare are now skipped and a non-Hash attributes payload raises `Karafka::Errors::InvalidConfigurationError`.
-- [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a consumer group id passed to `Karafka::Admin` has a null byte, instead of acting on the consumer group named by the part before it (e.g. deleting it) or, in `describe_consumer_groups`, never returning.
+- [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a consumer group id passed to the `Karafka::Admin` consumer group methods has a null byte, instead of acting on the consumer group named by the part before it (e.g. deleting it) or, in `describe_consumer_groups`, never returning.
 - [Fix] [Pro] Stop an LRJ retry pause from staying paused forever when the listener resumed the partition before the client pause landed.
 - [Fix] [Pro] Validate all four schedule headers of scheduled messages. Only the cancel headers were checked, so a schedule missing `schedule_target_topic` passed and one missing `schedule_target_epoch` raised `KeyError`.
 - [Fix] Stop forceful shutdown from using a listener's client from two threads at once on JRuby. A listener still running after termination now keeps its client open and is reported via `connection.listener.shutdown.skipped`.
