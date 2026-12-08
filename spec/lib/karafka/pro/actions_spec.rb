@@ -68,6 +68,7 @@ RSpec.describe_current do
         "Admin::Topics.delete(name)",
         "Admin::Configs.alter(resource)",
         "Admin.delete_topic(name)",
+        "admin_class = Karafka::Admin",
         "Pro::Admin::Recovery.read_committed_offsets(id)",
         "::Rdkafka::Config.new({}).admin",
         "Karafka.producer.produce_sync(topic: name)",
