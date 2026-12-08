@@ -172,7 +172,7 @@ RSpec.describe_current do
     end
   end
 
-  context "when links are active" do
+  context "when messages carry producer trace contexts" do
     let(:producer_spans) { Array.new(3) { tracer.start_span("producer").tap(&:finish) } }
     let(:trace_headers) do
       lambda do |span|
@@ -185,13 +185,14 @@ RSpec.describe_current do
       end
     end
     let(:raw_headers) { producer_spans.map(&trace_headers) + [{}] }
+    let(:links_active) { true }
     let(:max_messages) { 128 }
 
     before do
       OpenTelemetry.propagation = OpenTelemetry::Trace::Propagation::TraceContext.text_map_propagator
 
       listener.setup do |config|
-        config.links.active = true
+        config.links.active = links_active
         config.links.max_messages = max_messages
       end
 
@@ -200,6 +201,12 @@ RSpec.describe_current do
     end
 
     after { OpenTelemetry.propagation = OpenTelemetry::Context::Propagation::NoopTextMapPropagator.new }
+
+    context "when links are not active" do
+      let(:links_active) { false }
+
+      it { expect(process_span.links).to be_nil }
+    end
 
     it "expect to link the producers trace contexts and skip messages without one" do
       expect(process_span.links.map { |link| link.span_context.span_id })
