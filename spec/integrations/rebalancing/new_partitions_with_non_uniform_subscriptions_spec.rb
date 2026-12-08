@@ -67,7 +67,6 @@ partitions_adder = Thread.new do
   DT[:partitions_added_at] = Time.now
 end
 
-# Well past the 5 seconds of `topic.metadata.refresh.interval.ms` Karafka sets by default
 start_karafka_and_wait_until do
   DT[:follower_partitions] = assigned_partitions(DT.topics[1])
 
@@ -78,6 +77,7 @@ start_karafka_and_wait_until do
 
   next adder_done unless DT.key?(:partitions_added_at)
 
+  # Well past the 5 seconds of `topic.metadata.refresh.interval.ms` Karafka sets by default
   Time.now - DT[:partitions_added_at] > 60
 end
 
