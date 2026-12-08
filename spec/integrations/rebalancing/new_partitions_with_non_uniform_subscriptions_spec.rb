@@ -8,10 +8,15 @@
 # of topics that only other members subscribe to. Otherwise no rebalance happens and the new
 # partitions stay unassigned (confluentinc/librdkafka#4533).
 #
-# Subscription group of topic A joins first to become the leader. Subscription group of topic B
-# joins only after that.
+# Subscription group of topic A joins first and becomes the leader. Subscription group of topic B
+# joins only once A is assigned, so the group is stable and the coordinator keeps the existing
+# leader when B joins.
 
 setup_karafka
+
+def assigned_partitions(topic_name)
+  Karafka::App.assignments.find { |topic, _| topic.name == topic_name }&.last&.sort || []
+end
 
 Karafka::Connection::ConsumerGroups::Client.prepend(
   Module.new do
@@ -19,7 +24,7 @@ Karafka::Connection::ConsumerGroups::Client.prepend(
 
     def build_consumer
       if @subscription_group.subscriptions.include?(DT.topics[1])
-        sleep(0.1) until DT.key?(:leader_assigned)
+        sleep(0.1) until assigned_partitions(DT.topics[0]) == [0] || Karafka::App.done?
       end
 
       super
@@ -27,15 +32,8 @@ Karafka::Connection::ConsumerGroups::Client.prepend(
   end
 )
 
-class LeaderConsumer < Karafka::BaseConsumer
+class Consumer < Karafka::BaseConsumer
   def consume
-    DT[:leader_assigned] = true
-  end
-end
-
-class FollowerConsumer < Karafka::BaseConsumer
-  def consume
-    DT[:follower_partitions] << messages.metadata.partition
   end
 end
 
@@ -46,44 +44,37 @@ end
 draw_routes do
   subscription_group :leader do
     topic DT.topics[0] do
-      consumer LeaderConsumer
+      consumer Consumer
     end
   end
 
   subscription_group :follower do
     topic DT.topics[1] do
-      consumer FollowerConsumer
+      consumer Consumer
     end
   end
 end
 
-produce(DT.topics[0], "0")
-produce(DT.topics[1], "0")
+partitions_adder = Thread.new do
+  deadline = Time.now + 120
 
-Thread.new do
-  sleep(0.1) until DT[:follower_partitions].include?(0)
+  sleep(0.1) until assigned_partitions(DT.topics[1]) == [0] || Time.now > deadline
+
+  next unless assigned_partitions(DT.topics[1]) == [0]
 
   Karafka::Admin.create_partitions(DT.topics[1], 3)
-
-  sleep(0.1) until Karafka::Admin.topic_info(DT.topics[1])[:partition_count] == 3
-
-  # The app producer still has the old partition count of this topic and raises
-  # `unknown_partition` for partitions 1 and 2
-  producer = WaterDrop::Producer.new do |config|
-    config.kafka = Karafka::Setup::AttributesMap.producer(Karafka::App.config.kafka.dup)
-  end
-
-  producer.produce_sync(topic: DT.topics[1], payload: "1", partition: 1)
-  producer.produce_sync(topic: DT.topics[1], payload: "2", partition: 2)
-  producer.close
 
   DT[:partitions_added_at] = Time.now
 end
 
 # Well past the 5 seconds of `topic.metadata.refresh.interval.ms` Karafka sets by default
 start_karafka_and_wait_until do
-  DT[:follower_partitions].uniq.size == 3 ||
-    (DT.key?(:partitions_added_at) && Time.now - DT[:partitions_added_at] > 60)
+  DT[:follower_partitions] = assigned_partitions(DT.topics[1])
+
+  next true if DT[:follower_partitions] == [0, 1, 2]
+  next !partitions_adder.alive? unless DT.key?(:partitions_added_at)
+
+  Time.now - DT[:partitions_added_at] > 60
 end
 
-assert_equal [0, 1, 2], DT[:follower_partitions].uniq.sort, DT[:assignments]
+assert_equal [0, 1, 2], DT[:follower_partitions], DT[:assignments]
