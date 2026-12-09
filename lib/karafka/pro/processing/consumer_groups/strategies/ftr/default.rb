@@ -48,6 +48,8 @@ module Karafka
                 monitor.instrument("consumer.idle", caller: self) do
                   handle_post_filtering
                 end
+              ensure
+                coordinator.decrement(:idle)
               end
 
               # Standard flow without any features
