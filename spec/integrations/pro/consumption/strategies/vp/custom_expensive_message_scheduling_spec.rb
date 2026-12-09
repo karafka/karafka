@@ -120,8 +120,6 @@ setup_karafka do |config|
   config.internal.processing.scheduler_class = ExpensiveFirstScheduler
 end
 
-MUTEX = Mutex.new
-
 # Consumer that processes messages with varying processing times
 class ExpensiveMessageConsumer < Karafka::BaseConsumer
   def consume
@@ -180,7 +178,7 @@ class ExpensiveMessageConsumer < Karafka::BaseConsumer
     DT[:vps_completed] << vp_id
 
     # Track VP start order (first process time for each VP)
-    MUTEX.synchronize { DT[:vp_start_times][vp_id] ||= Time.now.to_f }
+    DT[:vp_start_times][vp_id] ||= Time.now.to_f
   end
 end
 

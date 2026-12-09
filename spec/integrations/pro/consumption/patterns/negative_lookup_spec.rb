@@ -33,13 +33,12 @@
 setup_karafka
 
 DT[0] = Set.new
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
     raise "#{topic.name} matched" if topic.name.include?("activities")
 
-    MUTEX.synchronize { DT[0] << topic }
+    DT[0] << topic
   end
 end
 
@@ -80,5 +79,5 @@ produce_many("it-activities.#{ENDING}", DT.uuids(1))
 produce_many("it-active.#{ENDING}", DT.uuids(1))
 
 start_karafka_and_wait_until do
-  MUTEX.synchronize { DT[0].size } >= 2
+  DT[0].size >= 2
 end

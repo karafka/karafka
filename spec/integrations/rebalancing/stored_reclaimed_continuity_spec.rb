@@ -10,7 +10,6 @@ end
 
 DT[:all] = { 0 => [], 1 => [] }
 DT[:data] = { 0 => [], 1 => [] }
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def initialized
@@ -21,10 +20,8 @@ class Consumer < Karafka::BaseConsumer
     DT[:running] = true
 
     messages.each do |message|
-      MUTEX.synchronize do
-        DT[:all][partition] << message.offset
-        DT[:data][partition] << message.raw_payload.to_i
-      end
+      DT[:all][partition] << message.offset
+      DT[:data][partition] << message.raw_payload.to_i
 
       raise if @buffer.include?(message.offset)
 
@@ -75,10 +72,8 @@ other = Thread.new do
     consumer.subscribe(DT.topic)
 
     consumer.each do |message|
-      MUTEX.synchronize do
-        DT[:all][message.partition] << message.offset
-        DT[:data][message.partition] << message.payload.to_i
-      end
+      DT[:all][message.partition] << message.offset
+      DT[:data][message.partition] << message.payload.to_i
 
       consumer.store_offset(message)
       consumer.commit

@@ -47,7 +47,7 @@ end
 
 # Initialize counters and collections
 DT[:consume_attempts] = 0
-DT[:total_received] = 0
+DT[:total_received] = []
 DT[:processed_offsets] = []
 DT[:successful_attempts] = []
 DT[:failed_attempts] = []
@@ -55,7 +55,6 @@ DT[:errors] = []
 DT[:handler_statuses] = []
 DT[:unexpected_failures] = []
 DT[:received_by_topic] = Hash.new { |h, k| h[k] = [] }
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
@@ -146,10 +145,8 @@ end
 class ValidationConsumer < Karafka::BaseConsumer
   def consume
     messages.each do |msg|
-      MUTEX.synchronize do
-        DT[:received_by_topic][topic.name] << msg.raw_payload
-        DT[:total_received] += 1
-      end
+      DT[:received_by_topic][topic.name] << msg.raw_payload
+      DT[:total_received] << true
     end
   end
 end
@@ -175,7 +172,7 @@ test_messages = Array.new(15) { |i| "msg#{i}_#{DT.uuid}" }
 produce_many(DT.topics[0], test_messages)
 
 start_karafka_and_wait_until do
-  DT[:total_received] >= 15
+  DT[:total_received].size >= 15
 end
 
 # Verify at least one failed attempt
@@ -187,7 +184,7 @@ assert DT[:errors].first[:first_offset] <= 1
 assert DT[:errors].first[:message].include?("offset 1")
 
 # Verify all 15 messages were eventually produced and received
-assert_equal 15, DT[:total_received]
+assert_equal 15, DT[:total_received].size
 
 # Verify each target topic received exactly one message
 15.times do |i|

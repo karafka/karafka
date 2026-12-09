@@ -7,7 +7,6 @@ setup_karafka
 DT[:revoked] = []
 DT[:pre] = Set.new
 DT[:post] = Set.new
-MUTEX = Mutex.new
 
 Karafka::App.monitor.subscribe("consumer.before_schedule_revoked") do
   DT[:revoked] << Time.now.to_f
@@ -17,10 +16,10 @@ class Consumer < Karafka::BaseConsumer
   def consume
     if DT[:revoked].empty?
       DT[:pre_states] << Karafka::App.assignments
-      MUTEX.synchronize { DT[:pre] << messages.metadata.partition }
+      DT[:pre] << messages.metadata.partition
     else
       DT[:post_states] << Karafka::App.assignments
-      MUTEX.synchronize { DT[:post] << messages.metadata.partition }
+      DT[:post] << messages.metadata.partition
     end
   end
 
@@ -59,7 +58,7 @@ other = Thread.new do
 end
 
 start_karafka_and_wait_until do
-  if MUTEX.synchronize { DT[:post].empty? }
+  if DT[:post].empty?
     false
   else
     sleep 2

@@ -6,11 +6,9 @@
 
 setup_karafka
 
-MUTEX = Mutex.new
-
 class Consumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize { DT[:client_ids][topic.name] = client.id }
+    DT[:client_ids][topic.name] = client.id
 
     mark_as_consumed!(messages.last)
   end

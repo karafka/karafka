@@ -37,16 +37,15 @@ setup_karafka
 DT[:revoked] = []
 DT[:pre] = Set.new
 DT[:post] = Set.new
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
     # Pre rebalance
     if DT[:revoked].empty?
-      MUTEX.synchronize { DT[:pre] << messages.metadata.partition }
+      DT[:pre] << messages.metadata.partition
     # Post rebalance
     else
-      MUTEX.synchronize { DT[:post] << messages.metadata.partition }
+      DT[:post] << messages.metadata.partition
     end
   end
 
@@ -85,7 +84,7 @@ other = Thread.new do
 end
 
 start_karafka_and_wait_until do
-  if MUTEX.synchronize { DT[:post].empty? }
+  if DT[:post].empty?
     false
   else
     sleep 2

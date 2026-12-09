@@ -33,11 +33,10 @@
 setup_karafka
 
 DT[:partitions] = Set.new
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize { DT[:partitions] << partition }
+    DT[:partitions] << partition
   end
 
   def shutdown
@@ -64,7 +63,7 @@ end
 end
 
 start_karafka_and_wait_until do
-  MUTEX.synchronize { DT[:partitions].size } >= 2
+  DT[:partitions].size >= 2
 end
 
 assert_equal 2, DT[:shutdowns].size

@@ -6,11 +6,9 @@
 
 setup_karafka
 
-MUTEX = Mutex.new
-
 class Consumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize { DT[:subscription_groups][topic.name] = topic.subscription_group.id }
+    DT[:subscription_groups][topic.name] = topic.subscription_group.id
   end
 end
 
@@ -45,7 +43,7 @@ DT[:subscription_groups] = {}
 5.times { |i| produce(DT.topics[i], "1") }
 
 start_karafka_and_wait_until do
-  MUTEX.synchronize { DT[:subscription_groups].size } >= 5
+  DT[:subscription_groups].size >= 5
 end
 
 subscription_groups = Karafka::App.subscription_groups.values.first

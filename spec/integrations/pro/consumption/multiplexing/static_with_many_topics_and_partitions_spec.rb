@@ -38,11 +38,10 @@ setup_karafka do |config|
 end
 
 DT[:used] = Set.new
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize { DT[:used] << "#{topic.name}-#{partition}" }
+    DT[:used] << "#{topic.name}-#{partition}"
   end
 end
 
@@ -75,5 +74,5 @@ end
 end
 
 start_karafka_and_wait_until do
-  MUTEX.synchronize { DT[:used].size } >= 100
+  DT[:used].size >= 100
 end

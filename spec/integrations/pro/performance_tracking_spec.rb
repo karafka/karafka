@@ -41,13 +41,11 @@ TOPICS = DT.topics.first(5)
 # Simulated different performance for different topics
 MESSAGE_SPEED = TOPICS.map.with_index { |topic, index| [topic, index] }.to_h
 
-MUTEX = Mutex.new
-
 class Consumer < Karafka::BaseConsumer
   def consume
     # Samples are scoped by subscription group id, so we capture the one backing this topic to
     # read the matching p95 later
-    MUTEX.synchronize { DT[:sg_ids][messages.metadata.topic] = topic.subscription_group.id }
+    DT[:sg_ids][messages.metadata.topic] = topic.subscription_group.id
 
     # We add 10ms per message to make sure that the metrics tracking track it as expected
     messages.each do
@@ -80,9 +78,8 @@ start_karafka_and_wait_until do
   # metrics that are evicted when a partition is revoked (including on shutdown), so they must be
   # read during processing rather than after the consumer has stopped.
   tracker = Karafka::Pro::Instrumentation::PerformanceTracker.instance
-  sg_ids = MUTEX.synchronize { DT[:sg_ids].dup }
   DT[:p95] = TOPICS.map do |topic_name|
-    [topic_name, tracker.processing_time_p95(sg_ids.fetch(topic_name), topic_name, 0)]
+    [topic_name, tracker.processing_time_p95(DT[:sg_ids].fetch(topic_name), topic_name, 0)]
   end.to_h
 
   true

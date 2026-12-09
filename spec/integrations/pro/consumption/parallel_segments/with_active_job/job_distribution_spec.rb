@@ -49,7 +49,6 @@ class TrackingJob < ActiveJob::Base
 end
 
 DT[:segments] = Set.new
-MUTEX = Mutex.new
 
 # Separate monitoring consumer that tracks segment information
 # This consumer will run in a different consumer group but consume the same topic
@@ -65,7 +64,7 @@ class SegmentMonitorConsumer < Karafka::BaseConsumer
       arguments = payload["arguments"]
       job_id = arguments.first
 
-      MUTEX.synchronize { DT[:segments] << segment_id }
+      DT[:segments] << segment_id
 
       # Record the segment that received this message
       DT[:message_segments] << {
@@ -137,7 +136,7 @@ end
 
 # Start Karafka and wait until enough jobs are processed
 start_karafka_and_wait_until do
-  DT[:processed_jobs].size >= 20 && MUTEX.synchronize { DT[:segments].size } >= 3
+  DT[:processed_jobs].size >= 20 && DT[:segments].size >= 3
 end
 
 # 1. Verify each message was routed to its expected segment

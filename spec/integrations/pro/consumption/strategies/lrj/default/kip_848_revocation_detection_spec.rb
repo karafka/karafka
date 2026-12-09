@@ -41,23 +41,22 @@ end
 DT[:started] = Set.new
 DT[:revoked] = Set.new
 DT[:revoked_method] = Set.new
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize { DT[:started] << partition }
+    DT[:started] << partition
 
-    until MUTEX.synchronize { DT[:revoked].any? }
+    until DT[:revoked].any?
       sleep(1)
 
       next unless revoked?
 
-      MUTEX.synchronize { DT[:revoked] << true }
+      DT[:revoked] << true
     end
   end
 
   def revoked
-    MUTEX.synchronize { DT[:revoked_method] << true }
+    DT[:revoked_method] << true
   end
 end
 
@@ -79,7 +78,7 @@ end
 end
 
 thread = Thread.new do
-  sleep(0.1) until MUTEX.synchronize { DT[:started].size } >= 2
+  sleep(0.1) until DT[:started].size >= 2
 
   consumer = Rdkafka::Config.new(
     Karafka::Setup::AttributesMap.consumer(
@@ -94,7 +93,7 @@ thread = Thread.new do
 end
 
 start_karafka_and_wait_until do
-  MUTEX.synchronize { DT[:revoked].any? } && DT.key?(:revoked_method)
+  DT[:revoked].any? && DT.key?(:revoked_method)
 end
 
 thread.join

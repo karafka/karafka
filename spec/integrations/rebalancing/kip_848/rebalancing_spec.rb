@@ -6,11 +6,10 @@
 setup_karafka(consumer_group_protocol: true)
 
 DT[:c1_partitions] = Set.new
-MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize { DT[:c1_partitions] << messages.metadata.partition }
+    DT[:c1_partitions] << messages.metadata.partition
   end
 end
 
@@ -29,7 +28,7 @@ end
 4.times { |i| produce(DT.topic, "test#{i}", partition: i) }
 
 thread = Thread.new do
-  sleep(0.1) until MUTEX.synchronize { DT[:c1_partitions].size } >= 4
+  sleep(0.1) until DT[:c1_partitions].size >= 4
 
   # Start a second consumer that will join and cause rebalancing
   consumer = Rdkafka::Config.new(
@@ -58,7 +57,7 @@ end
 start_karafka_and_wait_until do
   # Wait until first consumer has processed from all 4 partitions initially
   # and second consumer has joined
-  MUTEX.synchronize { DT[:c1_partitions].size } == 4 && DT[:c2_got_messages]
+  DT[:c1_partitions].size == 4 && DT[:c2_got_messages]
 end
 
 # First consumer should have received messages from all 4 partitions

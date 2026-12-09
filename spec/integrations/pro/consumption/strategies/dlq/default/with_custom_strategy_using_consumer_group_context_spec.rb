@@ -34,7 +34,6 @@
 setup_karafka(allow_errors: %w[consumer.consume.error])
 
 DT[:dlq_topics] = Set.new
-MUTEX = Mutex.new
 
 class DqlErrorStrategy
   def call(errors_tracker, _attempt)
@@ -57,7 +56,7 @@ end
 
 class ErrorsConsumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize { DT[:dlq_topics] << topic.name }
+    DT[:dlq_topics] << topic.name
   end
 end
 
@@ -96,7 +95,7 @@ end
 produce_many(DT.topics[0], DT.uuids(1))
 
 start_karafka_and_wait_until do
-  MUTEX.synchronize { DT[:dlq_topics].size } >= 2
+  DT[:dlq_topics].size >= 2
 end
 
 assert_equal [DT.topics[1], DT.topics[2]].sort, DT[:dlq_topics].sort

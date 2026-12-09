@@ -51,8 +51,6 @@ class SegmentSpecificDlqStrategy
   end
 end
 
-MUTEX = Mutex.new
-
 class Consumer < Karafka::BaseConsumer
   def consume
     segment_id = topic.group.segment_id
@@ -66,7 +64,7 @@ class Consumer < Karafka::BaseConsumer
       }
 
       # Store which segment got which key for verification
-      MUTEX.synchronize { DT[:key_segment_map][message.key] = segment_id }
+      DT[:key_segment_map][message.key] = segment_id
     end
 
     # Always raise an error to trigger DLQ
@@ -91,7 +89,7 @@ class DlqConsumer < Karafka::BaseConsumer
     end
 
     # Track DLQ topics for final assertion
-    MUTEX.synchronize { DT[:dlq_topics] << topic.name }
+    DT[:dlq_topics] << topic.name
   end
 end
 
@@ -156,7 +154,7 @@ Karafka::App.producer.produce_many_sync(all_messages)
 # Start Karafka and wait until we've received messages in all DLQ topics
 start_karafka_and_wait_until do
   # We want to see messages in all 3 segment-specific DLQ topics
-  MUTEX.synchronize { DT[:dlq_topics].size } >= 3
+  DT[:dlq_topics].size >= 3
 end
 
 # 1. Verify DLQ routing decisions happened for each segment
