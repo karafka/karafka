@@ -7,73 +7,6 @@
 class DataCollector
   include Singleton
 
-  # Builds a subclass of a collection whose public methods run under a reentrant lock, so specs
-  # can change `DT[key]` values from many threads (for example Virtual Partitions workers)
-  # without losing entries on JRuby
-  #
-  # @param base [Class] collection class to synchronize
-  # @return [Class] synchronized subclass of the base
-  def self.synchronized(base)
-    Class.new(base) do
-      # @param args [Array] arguments accepted by the base `.new`
-      # @param kwargs [Hash] keyword arguments accepted by the base `.new`
-      # @param block [Proc] block accepted by the base `.new`
-      def initialize(*args, **kwargs, &block)
-        @monitor = Monitor.new
-        super
-      end
-
-      base.public_instance_methods(false).each do |name|
-        define_method(name) do |*args, **kwargs, &block|
-          @monitor.synchronize { super(*args, **kwargs, &block) }
-        end
-      end
-    end
-  end
-
-  # @param value [Object] value we want to store
-  # @return [Object] synchronized copy of a plain Array, Hash or Set, other values as they are
-  # @note Hash values are converted as well, so `DT[key] = { 0 => [] }` is safe all the way down
-  def self.synchronize(value)
-    if value.instance_of?(Array)
-      SynchronizedArray.new(value)
-    elsif value.instance_of?(Set)
-      SynchronizedSet.new(value)
-    elsif value.instance_of?(Hash)
-      hash = SynchronizedHash.new(&value.default_proc)
-      hash.default = value.default unless value.default_proc
-      value.each { |key, nested| hash[key] = nested }
-      hash
-    else
-      value
-    end
-  end
-
-  # Array with every public method under a lock
-  SynchronizedArray = synchronized(Array)
-
-  # Set with every public method under a lock
-  SynchronizedSet = synchronized(Set)
-
-  # Hash with every public method under a lock. Assigned values are synchronized too, so
-  # `DT[key][partition] ||= []` gives a locked inner Array and a default proc runs atomically
-  SynchronizedHash = Class.new(synchronized(Hash)) do
-    %i[[]= store].each do |name|
-      define_method(name) do |key, value|
-        super(key, DataCollector.synchronize(value))
-      end
-    end
-
-    # @param key [Object] key to read
-    # @return [Object] stored value, so a default proc result is the synchronized copy it stored
-    def [](key)
-      @monitor.synchronize do
-        value = super
-        key?(key) ? fetch(key) : value
-      end
-    end
-  end
-
   # Mutex we use to ensure we don't have multi-threaded issues when collecting data
   MUTEX = Mutex.new
 
@@ -179,6 +112,75 @@ class DataCollector
     # @return [Boolean] is there anything under given key
     def key?(key)
       instance.data.key?(key)
+    end
+
+    # @param value [Object] value we want to store
+    # @return [Object] synchronized copy of a plain Array, Hash or Set, other values as they are
+    # @note Hash values are converted as well, so `DT[key] = { 0 => [] }` is safe all the way down
+    def synchronize(value)
+      if value.instance_of?(Array)
+        SynchronizedArray.new(value)
+      elsif value.instance_of?(Set)
+        SynchronizedSet.new(value)
+      elsif value.instance_of?(Hash)
+        hash = SynchronizedHash.new(&value.default_proc)
+        hash.default = value.default unless value.default_proc
+        value.each { |key, nested| hash[key] = nested }
+        hash
+      else
+        value
+      end
+    end
+
+    private
+
+    # Builds a subclass of a collection whose public methods run under a reentrant lock, so specs
+    # can change `DT[key]` values from many threads (for example Virtual Partitions workers)
+    # without losing entries on JRuby
+    #
+    # @param base [Class] collection class to synchronize
+    # @return [Class] synchronized subclass of the base
+    def synchronized(base)
+      Class.new(base) do
+        # @param args [Array] arguments accepted by the base `.new`
+        # @param kwargs [Hash] keyword arguments accepted by the base `.new`
+        # @param block [Proc] block accepted by the base `.new`
+        def initialize(*args, **kwargs, &block)
+          @monitor = Monitor.new
+          super
+        end
+
+        base.public_instance_methods(false).each do |name|
+          define_method(name) do |*args, **kwargs, &block|
+            @monitor.synchronize { super(*args, **kwargs, &block) }
+          end
+        end
+      end
+    end
+  end
+
+  # Array with every public method under a lock
+  SynchronizedArray = synchronized(Array)
+
+  # Set with every public method under a lock
+  SynchronizedSet = synchronized(Set)
+
+  # Hash with every public method under a lock. Assigned values are synchronized too, so
+  # `DT[key][partition] ||= []` gives a locked inner Array and a default proc runs atomically
+  SynchronizedHash = Class.new(synchronized(Hash)) do
+    %i[[]= store].each do |name|
+      define_method(name) do |key, value|
+        super(key, DataCollector.synchronize(value))
+      end
+    end
+
+    # @param key [Object] key to read
+    # @return [Object] stored value, so a default proc result is the synchronized copy it stored
+    def [](key)
+      @monitor.synchronize do
+        value = super
+        key?(key) ? fetch(key) : value
+      end
     end
   end
 
