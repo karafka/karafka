@@ -493,7 +493,7 @@ RSpec.describe_current do
     end
 
     context "when max_wait_time is not an int" do
-      before { config[:max_wait_time] = 2.1 }
+      before { config[:max_wait_time] = 10.5 }
 
       it { expect(contract.call(config)).not_to be_success }
     end
@@ -504,10 +504,27 @@ RSpec.describe_current do
       it { expect(contract.call(config)).not_to be_success }
     end
 
+    context "when max_wait_time is below the minimum of 10" do
+      before { config[:max_wait_time] = 9 }
+
+      it { expect(contract.call(config)).not_to be_success }
+
+      it "states the minimum in the error message" do
+        expect(contract.call(config).errors.to_h[:max_wait_time])
+          .to eq("needs to be an integer bigger or equal to 10")
+      end
+    end
+
+    context "when max_wait_time is equal to the minimum of 10" do
+      before { config[:max_wait_time] = 10 }
+
+      it { expect(contract.call(config)).to be_success }
+    end
+
     context "when max_wait_time is equal to shutdown_timeout" do
       before do
-        config[:max_wait_time] = 5
-        config[:shutdown_timeout] = 5
+        config[:max_wait_time] = 50
+        config[:shutdown_timeout] = 50
       end
 
       it { expect(contract.call(config)).not_to be_success }
@@ -515,8 +532,8 @@ RSpec.describe_current do
 
     context "when max_wait_time is more than shutdown_timeout" do
       before do
-        config[:max_wait_time] = 15
-        config[:shutdown_timeout] = 5
+        config[:max_wait_time] = 150
+        config[:shutdown_timeout] = 50
       end
 
       it { expect(contract.call(config)).not_to be_success }
