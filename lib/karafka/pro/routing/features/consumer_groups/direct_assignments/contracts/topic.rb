@@ -88,15 +88,8 @@ module Karafka
                   # Can be true for all partitions assignment and in this case we do not check
                   next unless direct_assignments[:partitions].is_a?(Hash)
 
-                  # This contract runs before the swarm one, so open ranges are not rejected yet
-                  # and cannot be expanded
-                  next unless nodes.values.all? do |ps|
-                    ps.is_a?(Array) ||
-                      (ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer))
-                  end
-
                   direct_partitions = direct_assignments[:partitions].keys
-                  swarm_partitions = nodes.values.flat_map(&:to_a)
+                  swarm_partitions = nodes.values.flatten
 
                   next unless swarm_partitions.all?(Integer)
                   next if direct_partitions.sort == swarm_partitions.sort

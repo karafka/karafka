@@ -60,6 +60,8 @@ module Karafka
 
                     # Partitions ranges are expanded per partition, so they need to be closed
                     values.all? do |ps|
+                      next true if ps == []
+
                       ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
                     end
                   end

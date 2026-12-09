@@ -204,6 +204,12 @@ RSpec.describe_current do
     end
   end
 
+  context "when nodes hash uses ranges of partitions and an empty array" do
+    let(:nodes) { { 0 => [], 1 => 0..4 } }
+
+    it { expect(validation).to be_success }
+  end
+
   context "when nodes hash contains unreachable node" do
     let(:nodes) { { 1_000 => [0, 1] } }
 
