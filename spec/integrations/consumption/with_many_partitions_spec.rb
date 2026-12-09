@@ -11,17 +11,13 @@ setup_karafka do |config|
   config.admin.max_wait_time = 60_000 * 5
 end
 
-MUTEX = Mutex.new
-
 DT[:data] = {}
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    MUTEX.synchronize do
-      messages.each do |message|
-        DT[:data][partition] ||= []
-        DT[:data][partition] << [message.partition, message.offset]
-      end
+    messages.each do |message|
+      DT[:data][partition] ||= []
+      DT[:data][partition] << [message.partition, message.offset]
     end
   end
 end
@@ -48,7 +44,8 @@ end
 Karafka.producer.produce_many_sync(messages.flatten)
 
 start_karafka_and_wait_until do
-  DT[:data].size >= PARTITIONS && DT[:data].values.flatten.size >= (PARTITIONS * 2)
+  DT[:data].size >= PARTITIONS &&
+    DT[:data].values.sum { |pairs| pairs.flatten.size } >= (PARTITIONS * 2)
 end
 
 DT[:data].each do |partition, offsets|
