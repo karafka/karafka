@@ -66,8 +66,8 @@ class DataCollector
     #
     # @param key [Object] anything we want to have as a key
     # @param value [Object] anything we want to store
-    # @note A plain Array, Hash or Set is stored as its synchronized copy, so `DT[key] = {}`
-    #   stays safe for changes from many threads
+    # @note A plain Array, Hash or Set is stored as its synchronized copy, so each call on
+    #   `DT[key]` is safe from many threads. A compound step such as `+=` or `||=` is two calls
     def []=(key, value)
       value = DataCollector.synchronize(value)
 
@@ -165,8 +165,9 @@ class DataCollector
   # Set with every public method under a lock
   SynchronizedSet = synchronized(Set)
 
-  # Hash with every public method under a lock. Assigned values are synchronized too, so
-  # `DT[key][partition] ||= []` gives a locked inner Array and a default proc runs atomically
+  # Hash with every public method under a lock. Assigned values are synchronized too. A default
+  # proc runs under the lock, so `Hash.new { |h, k| h[k] = [] }` creates each inner Array once,
+  # while two threads doing `DT[key][x] ||= []` on the same key may each store their own
   SynchronizedHash = Class.new(synchronized(Hash)) do
     %i[[]= store].each do |name|
       define_method(name) do |key, value|
