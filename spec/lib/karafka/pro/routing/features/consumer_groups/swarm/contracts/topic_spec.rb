@@ -130,6 +130,38 @@ RSpec.describe_current do
     it { expect(validation).to be_success }
   end
 
+  context "when nodes hash contains arrays of partitions ranges" do
+    let(:nodes) { { 0 => [0..2], 1 => [3..4] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("arrays of partition ids")
+    end
+  end
+
+  context "when nodes hash contains an array mixing partitions and ranges" do
+    let(:nodes) { { 0 => [0, 1..2] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash contains nested arrays of partitions" do
+    let(:nodes) { { 0 => [[0, 1]], 1 => [[2, 3]] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("arrays of partition ids")
+    end
+  end
+
+  context "when nodes hash contains an array with a nested array of partitions" do
+    let(:nodes) { { 0 => [0, [1, 2]] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
   context "when nodes hash contains a beginless partitions range" do
     let(:nodes) { { 0 => ..2 } }
 
