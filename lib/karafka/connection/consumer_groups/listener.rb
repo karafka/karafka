@@ -12,6 +12,7 @@ module Karafka
       # It provides async API for managing, so all status changes are expected to be async.
       class Listener
         include Helpers::Async
+        include Karafka::Core::Helpers::Time
 
         include Helpers::ConfigImporter.new(
           jobs_builder: %i[internal processing consumer_groups jobs_builder],
@@ -37,7 +38,11 @@ module Karafka
         # events immediately available
         INITIAL_EVENTS_POLL_TIMEOUT = 100
 
-        private_constant :INITIAL_EVENTS_POLL_TIMEOUT
+        # How often (in ms) the reset backoff checks if this listener still runs, so it can end
+        # early on a quiet or stop request
+        RESET_BACKOFF_CHECK_INTERVAL = 100
+
+        private_constant :INITIAL_EVENTS_POLL_TIMEOUT, :RESET_BACKOFF_CHECK_INTERVAL
 
         # @param subscription_group [Karafka::Routing::SubscriptionGroup]
         # @param jobs_queue [Karafka::Processing::ConsumerGroups::JobsQueue] queue where we should
@@ -272,10 +277,17 @@ module Karafka
 
           reset
 
-          # Ruby sleep is in seconds
-          sleep_time = reset_backoff / 1_000.0
+          wait_reset_backoff
 
-          sleep(sleep_time) && retry
+          retry if running?
+
+          # A quiet or stop request came during the backoff. The client was already reset, so we
+          # do not build a new one only to join the consumer group and leave it right away
+          quieted!
+
+          sleep(0.2) while quiet?
+
+          shutdown
         end
 
         # Resumes processing of partitions that were paused due to an error.
@@ -507,6 +519,20 @@ module Karafka
 
             after_ping.call
             sleep(0.2)
+          end
+        end
+
+        # Sleeps up to `reset_backoff` before the fetch loop retries after an error. Ends early
+        # when this listener stops running, so the backoff does not delay a quiet or stop
+        def wait_reset_backoff
+          deadline = monotonic_now + reset_backoff
+
+          while running?
+            remaining = deadline - monotonic_now
+
+            break if remaining <= 0
+
+            sleep([remaining, RESET_BACKOFF_CHECK_INTERVAL].min / 1_000.0)
           end
         end
 

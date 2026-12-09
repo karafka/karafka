@@ -8,7 +8,7 @@
 - **[Feature]** Add `Kubernetes::ReadinessListener`, serving a readiness probe that reports healthy once all subscription groups poll and not-ready on shutdown or quieting, so pods drain before exiting.
 - **[Feature]** Allow the `--include`/`--exclude` CLI server filters to accept wildcard patterns (e.g. `--exclude-consumer-groups app-a-*`), including topics discovered at runtime by Pro routing patterns.
 - **[Feature]** Add `Karafka::Admin.list_consumer_groups` to list every consumer group in the cluster with its state, with UTF-8 ids. Requires karafka-rdkafka `>= 0.31.0`.
-- **[Feature]** Add `Karafka::Admin.describe_consumer_groups` to read consumer groups' state, protocol type (`:classic`, KIP-848 `:consumer` or `:unknown`), coordinator, assignor and members, with UTF-8 ids. A non-UTF-8 id raises `Karafka::Errors::InvalidConfigurationError`. Requires karafka-rdkafka `>= 0.31.0`.
+- **[Feature]** Add `Karafka::Admin.describe_consumer_groups` to read consumer groups' state, protocol type (`:classic`, KIP-848 `:consumer` or `:unknown`), coordinator, assignor and members, with UTF-8 ids. A non-UTF-8 id or one with a null byte raises `Karafka::Errors::InvalidConfigurationError`. Requires karafka-rdkafka `>= 0.31.0`.
 - **[Feature]** Add `Karafka::Admin.describe_cluster` and `.describe_topics` to read the cluster id, controller, brokers with racks, topic ids, partition leaders and replicas, and optionally the authorized operations. Requires karafka-rdkafka `>= 0.31.0`.
 - **[Feature]** Add `Karafka::Admin.delete_records` to delete the messages of given partitions below a given offset (or all of them with `:end`) by moving their low watermark. It is destructive and irreversible.
 - **[Feature]** Add `Karafka::Admin.delete_consumer_group_offsets` to delete a consumer group's committed offsets for given topics or partitions, keeping the consumer group and its other offsets. Raises `Karafka::Errors::ConsumerGroupSubscribedToTopicError` for topics the consumer group is subscribed to.
@@ -58,6 +58,7 @@
 - [Fix] Stop `Admin` operations from retrying forever when their result never becomes visible. They now raise `ResultNotVisibleError` after `admin.max_retries_duration`.
 - [Fix] Keep the Datadog `LoggerListener` job types cache consistent on JRuby when many workers fill it at once.
 - [Fix] Reset ActiveJob current attributes also when restoring them from the job payload fails part way, so they no longer stay on the worker thread. Attributes the consumer does not declare are now skipped and a non-Hash attributes payload raises `Karafka::Errors::InvalidConfigurationError`.
+- [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a consumer group id passed to the `Karafka::Admin` consumer group methods has a null byte, instead of acting on the consumer group named by the part before it (e.g. deleting it).
 - [Fix] [Pro] Stop an LRJ retry pause from staying paused forever when the listener resumed the partition before the client pause landed.
 - [Fix] [Pro] Validate all four schedule headers of scheduled messages. Only the cancel headers were checked, so a schedule missing `schedule_target_topic` passed and one missing `schedule_target_epoch` raised `KeyError`.
 - [Fix] Stop forceful shutdown from using a listener's client from two threads at once on JRuby. A listener still running after termination now keeps its client open and is reported via `connection.listener.shutdown.skipped`.
@@ -99,6 +100,8 @@
 - [Fix] Raise fatal librdkafka poll errors (e.g. `fenced_instance_id`, or `unreleased_instance_id` with KIP-848) so the listener resets the client after `reset_backoff`, instead of retrying them and consuming nothing until restart. With two live processes sharing one `group.instance.id`, the reset repeats once per `reset_backoff`.
 - [Fix] Retry a retryable poll error (e.g. `max_poll_exceeded`) at least once, even with `max_wait_time` <= 100 ms or late in a batch, instead of resetting the client and waiting `reset_backoff`. The retry may run up to about 200 ms past `max_wait_time`.
 - [Fix] Instrument the registered `consumer.idle` event on idle runs (e.g. when Pro filtering removed all messages). Report errors raised in the idle flow on `error.occurred` as `consumer.idle.error` instead of `consumer.wrap.error`.
+- [Fix] End the listener reset backoff (`internal.connection.reset_backoff`, 60 seconds by default) after a fetch loop error as soon as Karafka quiets or stops, and stop the listener without joining the consumer group again, so a TERM in this time no longer ends in a forceful shutdown.
+- [Fix] [Pro] Report Arrays of partitions ranges or nested Arrays in swarm direct assignments (e.g. `swarm(nodes: { 0 => [0..2] })`) as a validation error instead of failing every node with `TypeError`.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

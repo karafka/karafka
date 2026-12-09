@@ -40,11 +40,13 @@ RSpec.describe_current do
     before do
       allow(client).to receive(:build_consumer).and_return(kafka)
       allow(kafka).to receive_messages(
-        start: nil, name: "test-consumer", unsubscribe: nil, close: nil
+        start: nil, name: "test-consumer", unsubscribe: nil, close: nil, events_poll: nil
       )
       allow(kafka).to receive(:assignment).and_return(full, none)
       allow(client).to receive(:ping)
       allow(client).to receive(:sleep)
+
+      client.events_poll
     end
 
     context "when the member id is cleared only after the assignment is empty" do
@@ -482,16 +484,46 @@ RSpec.describe_current do
 
     before do
       allow(client).to receive(:build_consumer).and_return(kafka)
-      allow(kafka).to receive_messages(start: nil, unsubscribe: nil, close: nil, member_id: "")
+      allow(kafka).to receive_messages(
+        start: nil, unsubscribe: nil, close: nil, member_id: "", events_poll: nil
+      )
       allow(kafka).to receive(:assignment).and_return(assigned, unassigned, assigned, unassigned)
-    end
 
-    it "expect to unsubscribe again on a stop after the reset" do
+      client.events_poll
       client.stop
       client.reset
-      client.stop
+    end
 
-      expect(kafka).to have_received(:unsubscribe).twice
+    context "when the client was used again after the reset" do
+      it "expect to unsubscribe again on a stop" do
+        client.events_poll
+        client.stop
+
+        expect(kafka).to have_received(:unsubscribe).twice
+        expect(kafka).to have_received(:close).twice
+      end
+    end
+
+    context "when the client was not used after the reset" do
+      it "expect not to build a new consumer only to stop it" do
+        client.stop
+
+        expect(client).to have_received(:build_consumer).once
+        expect(kafka).to have_received(:unsubscribe).once
+        expect(kafka).to have_received(:close).once
+      end
+    end
+  end
+
+  describe "#stop without a consumer" do
+    before do
+      allow(client).to receive(:build_consumer)
+
+      client.stop
+    end
+
+    it "expect not to build a consumer" do
+      expect(client).not_to have_received(:build_consumer)
     end
   end
 
