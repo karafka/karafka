@@ -101,6 +101,7 @@
 - [Fix] Retry a retryable poll error (e.g. `max_poll_exceeded`) at least once, even with `max_wait_time` <= 100 ms or late in a batch, instead of resetting the client and waiting `reset_backoff`. The retry may run up to about 200 ms past `max_wait_time`.
 - [Fix] Instrument the registered `consumer.idle` event on idle runs (e.g. when Pro filtering removed all messages). Report errors raised in the idle flow on `error.occurred` as `consumer.idle.error` instead of `consumer.wrap.error`.
 - [Fix] End the listener reset backoff (`internal.connection.reset_backoff`, 60 seconds by default) after a fetch loop error as soon as Karafka quiets or stops, and stop the listener without joining the consumer group again, so a TERM in this time no longer ends in a forceful shutdown.
+- [Fix] [Pro] Report Arrays of partitions ranges or nested Arrays in swarm direct assignments (e.g. `swarm(nodes: { 0 => [0..2] })`) as a validation error instead of failing every node with `TypeError`.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
