@@ -69,7 +69,7 @@ class DataCollector
     # @note A plain Array, Hash or Set is stored as its synchronized copy, so each call on
     #   `DT[key]` is safe from many threads. A compound step such as `+=` or `||=` is two calls
     def []=(key, value)
-      value = DataCollector.synchronize(value)
+      value = DataCollector.build_synchronized_copy(value)
 
       MUTEX.synchronize do
         data[key] = value
@@ -117,7 +117,7 @@ class DataCollector
     # @param value [Object] value we want to store
     # @return [Object] synchronized copy of a plain Array, Hash or Set, other values as they are
     # @note Hash values are converted as well, so `DT[key] = { 0 => [] }` is safe all the way down
-    def synchronize(value)
+    def build_synchronized_copy(value)
       if value.instance_of?(Array)
         SynchronizedArray.new(value)
       elsif value.instance_of?(Set)
@@ -140,7 +140,7 @@ class DataCollector
     #
     # @param base [Class] collection class to synchronize
     # @return [Class] synchronized subclass of the base
-    def synchronized(base)
+    def build_synchronized_class(base)
       Class.new(base) do
         # @param args [Array] arguments accepted by the base `.new`
         # @param kwargs [Hash] keyword arguments accepted by the base `.new`
@@ -160,18 +160,18 @@ class DataCollector
   end
 
   # Array with every public method under a lock
-  SynchronizedArray = synchronized(Array)
+  SynchronizedArray = build_synchronized_class(Array)
 
   # Set with every public method under a lock
-  SynchronizedSet = synchronized(Set)
+  SynchronizedSet = build_synchronized_class(Set)
 
   # Hash with every public method under a lock. Assigned values are synchronized too. A default
   # proc runs under the lock, so `Hash.new { |h, k| h[k] = [] }` creates each inner Array once,
   # while two threads doing `DT[key][x] ||= []` on the same key may each store their own
-  SynchronizedHash = Class.new(synchronized(Hash)) do
+  class SynchronizedHash < build_synchronized_class(Hash)
     %i[[]= store].each do |name|
       define_method(name) do |key, value|
-        super(key, DataCollector.synchronize(value))
+        super(key, DataCollector.build_synchronized_copy(value))
       end
     end
 
