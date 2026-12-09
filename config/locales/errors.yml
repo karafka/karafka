@@ -126,7 +126,8 @@ en:
 
       consumer_group_ids:
         missing: needs to be present
-        group_ids_format: needs to be an array of strings with valid UTF-8 bytes
+        group_ids_format: needs to be an array of ids without null bytes
+        group_ids_encoding: needs to be an array of strings with valid UTF-8 bytes
 
     routing:
       without_declarative_definition: lacks explicit declarative topics definition
