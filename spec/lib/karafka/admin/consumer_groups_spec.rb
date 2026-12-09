@@ -82,11 +82,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       let(:instance) { described_class.new }
       let(:admin) { instance_double(Rdkafka::Admin) }
       let(:handle) { instance_double(Rdkafka::Admin::AlterConsumerGroupOffsetsHandle) }
-      let(:error) do
-        Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE).tap do |rdkafka_error|
-          allow(rdkafka_error).to receive(:code).and_return(:unknown_member_id)
-        end
-      end
+      let(:error) { Rdkafka::RdkafkaError.new(25) }
 
       before do
         allow(described_class).to receive(:new).and_return(instance)
@@ -135,11 +131,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
 
       context "when the coordinator is not ready yet and then becomes ready" do
-        let(:error) do
-          Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE).tap do |rdkafka_error|
-            allow(rdkafka_error).to receive(:code).and_return(:not_coordinator)
-          end
-        end
+        let(:error) { Rdkafka::RdkafkaError.new(16) }
 
         before do
           allow(described_class).to receive(:retry_backoff).and_return(1)
@@ -817,7 +809,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
     let(:instance) { described_class.new }
     let(:admin) { instance_double(Rdkafka::Admin) }
     let(:coordinator) { { id: 1, host: "127.0.0.1", port: 9092, rack: nil } }
-    let(:not_ready_error) { Rdkafka::RdkafkaError.new(-1) }
+    let(:not_ready_error) { Rdkafka::RdkafkaError.new(16) }
 
     def group_report(*groups)
       report = instance_double(Rdkafka::Admin::DescribeConsumerGroupsReport, groups: groups)
@@ -843,7 +835,6 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
     before do
       allow(described_class).to receive(:new).and_return(instance)
       allow(instance).to receive(:with_admin).and_yield(admin)
-      allow(not_ready_error).to receive(:code).and_return(:not_coordinator)
     end
 
     context "when no consumer groups are requested" do
