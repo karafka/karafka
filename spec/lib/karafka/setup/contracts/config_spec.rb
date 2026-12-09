@@ -493,7 +493,7 @@ RSpec.describe_current do
     end
 
     context "when max_wait_time is not an int" do
-      before { config[:max_wait_time] = 2.1 }
+      before { config[:max_wait_time] = 10.5 }
 
       it { expect(contract.call(config)).not_to be_success }
     end
