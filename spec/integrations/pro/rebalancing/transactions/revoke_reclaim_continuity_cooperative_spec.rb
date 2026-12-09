@@ -39,6 +39,7 @@ end
 
 DT[:all] = {}
 DT[:data] = {}
+MUTEX = Mutex.new
 
 Karafka.monitor.subscribe("error.occurred") do |event|
   DT[:errors] << event[:error]
@@ -72,8 +73,10 @@ class Consumer < Karafka::BaseConsumer
 
     # Only batches of committed transactions are recorded, so a lost retry of an aborted batch
     # leaves a gap
-    (DT[:all][partition] ||= []).concat(offsets)
-    (DT[:data][partition] ||= []).concat(counters)
+    MUTEX.synchronize do
+      (DT[:all][partition] ||= []).concat(offsets)
+      (DT[:data][partition] ||= []).concat(counters)
+    end
   end
 end
 
@@ -117,7 +120,7 @@ consumer = setup_rdkafka_consumer("partition.assignment.strategy": "cooperative-
 
 other = Thread.new do
   # Rebalance only once Karafka committed a batch of each partition
-  sleep(0.1) until DT[:all].size >= 2
+  sleep(0.1) until MUTEX.synchronize { DT[:all].size } >= 2
 
   loop do
     consumer.subscribe(DT.topic)

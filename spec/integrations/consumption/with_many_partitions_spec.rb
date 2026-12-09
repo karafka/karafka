@@ -48,7 +48,9 @@ end
 Karafka.producer.produce_many_sync(messages.flatten)
 
 start_karafka_and_wait_until do
-  DT[:data].size >= PARTITIONS && DT[:data].values.flatten.size >= (PARTITIONS * 2)
+  MUTEX.synchronize do
+    DT[:data].size >= PARTITIONS && DT[:data].values.flatten.size >= (PARTITIONS * 2)
+  end
 end
 
 DT[:data].each do |partition, offsets|

@@ -55,6 +55,7 @@ DT[:errors] = []
 DT[:handler_statuses] = []
 DT[:unexpected_failures] = []
 DT[:received_by_topic] = Hash.new { |h, k| h[k] = [] }
+MUTEX = Mutex.new
 
 class Consumer < Karafka::BaseConsumer
   def consume
@@ -145,8 +146,10 @@ end
 class ValidationConsumer < Karafka::BaseConsumer
   def consume
     messages.each do |msg|
-      DT[:received_by_topic][topic.name] << msg.raw_payload
-      DT[:total_received] += 1
+      MUTEX.synchronize do
+        DT[:received_by_topic][topic.name] << msg.raw_payload
+        DT[:total_received] += 1
+      end
     end
   end
 end
