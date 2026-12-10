@@ -423,6 +423,114 @@ RSpec.describe_current do
         expect(kafka).to have_received(:poll).at_least(:twice)
       end
     end
+
+    context "when partitions get assigned" do
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic_name, [0, 1]) }
+      end
+
+      let(:messages) do
+        Array.new(3) do |index|
+          build(:kafka_fetched_message, topic: topic_name, partition: index % 2, offset: index + 5)
+        end
+      end
+
+      let(:assign_and_return) do
+        lambda do |result|
+          client.rebalance_manager.on_rebalance_partitions_assigned(
+            subscription_group_id: subscription_group.id,
+            tpl: tpl
+          )
+
+          result
+        end
+      end
+
+      let(:batch_sizes) { Array.new(3) { client.batch_poll.size } }
+
+      before { allow(subscription_group).to receive(:max_wait_time).and_return(1_000) }
+
+      context "when the batch with the assignment ended without messages" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(nil) },
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        it "expect to end only the next batch on its first message" do
+          expect(batch_sizes).to eq([0, 1, 2])
+        end
+      end
+
+      context "when the next batch gets no message within the first tick" do
+        let(:original_tick_interval) { Karafka::App.config.internal.tick_interval }
+
+        before do
+          original_tick_interval
+          Karafka::App.config.internal.tick_interval = 10
+
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(nil) },
+            lambda do |_|
+              sleep(0.02)
+
+              nil
+            end,
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        after { Karafka::App.config.internal.tick_interval = original_tick_interval }
+
+        it "expect to end it on its first message, not on the tick" do
+          expect(batch_sizes).to eq([0, 1, 2])
+        end
+      end
+
+      context "when the batch with the assignment got a message" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(messages[0]) },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        it "expect not to end the next batch on its first message" do
+          expect(batch_sizes).to eq([1, 2, 0])
+        end
+      end
+
+      context "when the batch ended without messages on a revocation only" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            lambda do |_|
+              client.rebalance_manager.on_rebalance_partitions_revoked(
+                subscription_group_id: subscription_group.id,
+                tpl: tpl
+              )
+
+              nil
+            end,
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) {}
+          )
+        end
+
+        it "expect not to end the next batch on its first message" do
+          expect(batch_sizes).to eq([0, 2, 0])
+        end
+      end
+    end
   end
 
   describe "#reset" do

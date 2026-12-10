@@ -103,6 +103,7 @@
 - [Fix] Instrument the registered `consumer.idle` event on idle runs (e.g. when Pro filtering removed all messages). Report errors raised in the idle flow on `error.occurred` as `consumer.idle.error` instead of `consumer.wrap.error`.
 - [Fix] End the listener reset backoff (`internal.connection.reset_backoff`, 60 seconds by default) after a fetch loop error as soon as Karafka quiets or stops, and stop the listener without joining the consumer group again, so a TERM in this time no longer ends in a forceful shutdown.
 - [Fix] [Pro] Report Arrays of partitions ranges or nested Arrays in swarm direct assignments (e.g. `swarm(nodes: { 0 => [0..2] })`) as a validation error instead of failing every node with `TypeError`.
+- [Fix] Stop waiting the full `max_wait_time` (1 second by default) for the first message of a new assignment when the batch that got the assignment ended before any message arrived.
 - [Fix] [Pro] Do not start a periodic job on a Long-Running Jobs topic partition while a `#tick` or `#consume` of it still runs, also with `during_pause: true`. A `#tick` slower than the interval no longer gets more `#tick` calls started on the same consumer in parallel.
 
 ## 2.6.1 (2026-08-24)
