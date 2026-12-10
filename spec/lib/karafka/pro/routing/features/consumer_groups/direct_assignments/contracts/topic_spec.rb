@@ -224,6 +224,72 @@ RSpec.describe_current do
     end
   end
 
+  context "when node partitions are an invalid shape the swarm rule rejects" do
+    let(:config) do
+      {
+        direct_assignments: {
+          active: true,
+          partitions: { 0 => true, 1 => true, 2 => true }
+        },
+        swarm: {
+          active: true,
+          nodes: { 0 => [0..2], 1 => [0..2] }
+        },
+        patterns: {
+          active: false
+        }
+      }
+    end
+
+    it "is accepted, leaving the shape error to the swarm rule" do
+      expect(validation_result).to be_success
+    end
+  end
+
+  context "when node partitions include an open range" do
+    let(:config) do
+      {
+        direct_assignments: {
+          active: true,
+          partitions: { 0 => true, 1 => true, 2 => true }
+        },
+        swarm: {
+          active: true,
+          nodes: { 0 => 0..2, 1 => 3.. }
+        },
+        patterns: {
+          active: false
+        }
+      }
+    end
+
+    it "is accepted, leaving the shape error to the swarm rule" do
+      expect(validation_result).to be_success
+    end
+  end
+
+  context "when swarm nodes are a range of nodes ids" do
+    let(:config) do
+      {
+        direct_assignments: {
+          active: true,
+          partitions: { 0 => true, 1 => true, 2 => true }
+        },
+        swarm: {
+          active: true,
+          nodes: 0..2
+        },
+        patterns: {
+          active: false
+        }
+      }
+    end
+
+    it "is accepted because every node gets all the partitions" do
+      expect(validation_result).to be_success
+    end
+  end
+
   context "when direct assignments are used with patterns" do
     let(:config) do
       {

@@ -29,13 +29,14 @@
 # Contact: contact@karafka.io
 
 # A partition assigned to more than one swarm node would be assigned twice and never consumed
-# as expected, so the routing must reject it. Both arrays and ranges of partitions apply.
+# as expected, so the routing must reject it with its own error. Both arrays and ranges of
+# partitions apply.
 
 setup_karafka do |config|
   config.swarm.nodes = 3
 end
 
-failed = false
+error = nil
 
 begin
   draw_routes(create_topics: false) do
@@ -50,15 +51,16 @@ begin
       )
     end
   end
-rescue Karafka::Errors::InvalidConfigurationError
-  failed = true
+rescue Karafka::Errors::InvalidConfigurationError => e
+  error = e
 end
 
-assert failed
+assert(!!error)
+assert(error.message.include?("more than once"))
 
 clear_app_draws
 
-failed = false
+error = nil
 
 begin
   draw_routes(create_topics: false) do
@@ -73,8 +75,9 @@ begin
       )
     end
   end
-rescue Karafka::Errors::InvalidConfigurationError
-  failed = true
+rescue Karafka::Errors::InvalidConfigurationError => e
+  error = e
 end
 
-assert failed
+assert(!!error)
+assert(error.message.include?("more than once"))

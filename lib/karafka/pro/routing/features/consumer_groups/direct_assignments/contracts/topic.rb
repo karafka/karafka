@@ -71,8 +71,9 @@ module Karafka
                 end
 
                 # A partition listed on more than one node would be assigned to two nodes and
-                # never consumed as expected. Node partitions are arrays of ids or closed ranges
-                # of ids; expand them and reject any id that repeats.
+                # never consumed as expected. Only run on the shapes the swarm nodes rule accepts
+                # (all Integer arrays, or all closed ranges or empty), so an invalid shape keeps
+                # its own shape error instead of this one.
                 virtual do |data, errors|
                   next unless errors.empty?
 
@@ -86,14 +87,23 @@ module Karafka
 
                   next unless nodes.is_a?(Hash)
 
-                  partitions = nodes.values.flat_map do |node_partitions|
-                    if node_partitions.is_a?(Range)
-                      next [] unless node_partitions.begin.is_a?(Integer) && node_partitions.end.is_a?(Integer)
+                  values = nodes.values
 
-                      node_partitions.to_a
-                    else
-                      node_partitions
-                    end
+                  arrays = values.all? do |ps|
+                    ps.is_a?(Array) && ps.all?(Integer)
+                  end
+
+                  # Partitions ranges are expanded per partition, so they need to be closed
+                  ranges = values.all? do |ps|
+                    next true if ps == []
+
+                    ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
+                  end
+
+                  next unless arrays || ranges
+
+                  partitions = values.flat_map do |ps|
+                    ps.is_a?(Range) ? ps.to_a : ps
                   end
 
                   next if partitions.size == partitions.uniq.size

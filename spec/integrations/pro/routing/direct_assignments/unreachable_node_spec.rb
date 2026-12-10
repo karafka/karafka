@@ -28,15 +28,15 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# A node id at or above config.swarm.nodes is never reached, so its partitions would never be
-# consumed. The routing must reject it even when another node is valid. Both arrays and ranges
-# of partitions apply.
+# A node id at or above config.swarm.nodes that holds partitions is never reached, so those
+# partitions would never be consumed. The routing must reject it even when another node is
+# valid. Both arrays and ranges of partitions apply.
 
 setup_karafka do |config|
   config.swarm.nodes = 3
 end
 
-failed = false
+error = nil
 
 begin
   draw_routes(create_topics: false) do
@@ -51,15 +51,16 @@ begin
       )
     end
   end
-rescue Karafka::Errors::InvalidConfigurationError
-  failed = true
+rescue Karafka::Errors::InvalidConfigurationError => e
+  error = e
 end
 
-assert failed
+assert(!!error)
+assert(error.message.include?("unreachable"))
 
 clear_app_draws
 
-failed = false
+error = nil
 
 begin
   draw_routes(create_topics: false) do
@@ -74,8 +75,9 @@ begin
       )
     end
   end
-rescue Karafka::Errors::InvalidConfigurationError
-  failed = true
+rescue Karafka::Errors::InvalidConfigurationError => e
+  error = e
 end
 
-assert failed
+assert(!!error)
+assert(error.message.include?("unreachable"))

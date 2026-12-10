@@ -67,24 +67,31 @@ module Karafka
                   end
                 end
 
-                # Make sure every referenced node exists. In the direct-assignments hash form a
-                # node id at or above the node count is never reached, so its partitions would
-                # never be consumed: all ids must match a real node. For a range or array of
-                # node ids it is enough that at least one of them exists.
+                # A node id outside 0...nodes_count is never reached. Reject when it holds
+                # partitions (they would never be consumed) or when no node id is reachable at
+                # all. For a range or array of node ids, one reachable node is enough.
                 virtual do |data, errors|
                   next unless errors.empty?
 
                   nodes = data[:swarm][:nodes]
                   nodes_count = Karafka::App.config.swarm.nodes
 
+                  lost =
+                    nodes.is_a?(Hash) &&
+                    nodes.any? do |node_id, ps|
+                      next false if node_id >= 0 && node_id < nodes_count
+
+                      ps.is_a?(Range) ? ps.begin <= ps.end : ps.any?
+                    end
+
                   reachable =
                     if nodes.is_a?(Hash)
-                      nodes.keys.all? { |node_id| node_id >= 0 && node_id < nodes_count }
+                      nodes.keys.any? { |node_id| node_id >= 0 && node_id < nodes_count }
                     else
                       nodes_count.times.any? { |node_id| nodes.include?(node_id) }
                     end
 
-                  next if reachable
+                  next if reachable && !lost
 
                   [[%i[swarm_nodes], :with_non_existent_nodes]]
                 end
