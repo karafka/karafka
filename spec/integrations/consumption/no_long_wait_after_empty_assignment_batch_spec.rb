@@ -33,7 +33,7 @@ Karafka.monitor.subscribe("rebalance.partitions_assigned") { DT[:assigned] = tru
 Karafka.monitor.subscribe("connection.listener.fetch_loop.received") do |event|
   next unless DT.key?(:assigned)
   next if DT.key?(:trickle_started_at)
-  next unless event[:messages_buffer].size.zero?
+  next unless event[:messages_buffer].empty?
 
   DT[:trickle_started_at] = Time.now.to_f
 
