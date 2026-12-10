@@ -81,7 +81,9 @@ module Karafka
                     nodes.any? do |node_id, ps|
                       next false if node_id >= 0 && node_id < nodes_count
 
-                      ps.is_a?(Range) ? ps.begin <= ps.end : ps.any?
+                      # `any?` is O(1) for arrays and for non-empty numeric ranges and is
+                      # false for empty ones, inclusive (`3..2`) or exclusive (`3...3`)
+                      ps.any?
                     end
 
                   reachable =

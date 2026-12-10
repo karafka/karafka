@@ -246,6 +246,16 @@ RSpec.describe_current do
     end
   end
 
+  context "when nodes hash contains a negative node id beside a reachable one" do
+    let(:nodes) { { -1 => [1], 0 => [0] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
   context "when nodes hash contains only a negative node id with no partitions" do
     let(:nodes) { { -1 => [] } }
 
@@ -266,6 +276,12 @@ RSpec.describe_current do
 
   context "when nodes hash has an unreachable node with an empty range" do
     let(:nodes) { { 0 => 0..3, 1_000 => 3..2 } }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with an empty exclusive range" do
+    let(:nodes) { { 0 => 0..3, 1_000 => 3...3 } }
 
     it { expect(validation).to be_success }
   end
