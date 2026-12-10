@@ -123,13 +123,12 @@ Thread.new do
 end
 
 start_karafka_and_wait_until do
-  # Require data for all 5 partitions: `all?` alone is true on an empty collector
+  # `all?` alone is vacuously true on an empty collector
   DT[:accu].size >= 5 && DT[:accu].values.all? { |acc| acc.size >= 100 }
 end
 
-# The wait counts committed transactions, but prove it against Kafka: read each partition
-# up to its high watermark and count the committed transactional produces (empty payload).
-# An aborted or empty transaction commits none, so a spec that only counts attempts fails.
+# Empty payloads are the consumer's transactional produces (DP produces uuid payloads),
+# so read_committed counts the committed transactions.
 committed = (0...5).sum do |partition|
   high = Karafka::Admin.read_watermark_offsets(DT.topic, partition).last
   messages = Karafka::Admin.read_topic(
