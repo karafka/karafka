@@ -81,11 +81,15 @@ class Consumer < Karafka::BaseConsumer
   def consume
     messages.each do |message|
       PRODUCERS.with do |producer|
+        committed = false
+
         transaction(producer) do
-          DT[:accu][message.partition] << 1
           produce_async(topic: DT.topic, payload: "")
           mark_as_consumed(message)
+          committed = true
         end
+
+        DT[:accu][message.partition] << 1 if committed
       end
 
       mark_as_consumed!(message)
@@ -122,3 +126,16 @@ start_karafka_and_wait_until do
   # Require data for all 5 partitions: `all?` alone is true on an empty collector
   DT[:accu].size >= 5 && DT[:accu].values.all? { |acc| acc.size >= 100 }
 end
+
+# The wait counts committed transactions, but prove it against Kafka: read only committed
+# records and count the transactional produces (empty payload). An aborted or empty
+# transaction commits none, so a spec that only counts attempts fails here.
+committed = (0...5).sum do |partition|
+  messages = Karafka::Admin.read_topic(
+    DT.topic, partition, 1_000, 0, "isolation.level": "read_committed"
+  )
+
+  messages.count { |message| message.raw_payload == "" }
+end
+
+assert committed >= 500
