@@ -57,7 +57,7 @@ setup_karafka do |config|
 end
 
 DP = -> { produce_many(DT.topic, DT.uuids(50)) }
-DT[:accu] = {}
+DT[:accu] = Hash.new { |h, k| h[k] = [] }
 
 PRODUCERS = ConnectionPool.new(size: 5, timeout: 5) do
   me = WaterDrop::Producer.new do |producer_config|
@@ -119,5 +119,6 @@ Thread.new do
 end
 
 start_karafka_and_wait_until do
-  DT[:accu].values.all? { |acc| acc.size >= 100 }
+  # Require data for all 5 partitions: `all?` alone is true on an empty collector
+  DT[:accu].size >= 5 && DT[:accu].values.all? { |acc| acc.size >= 100 }
 end
