@@ -530,6 +530,26 @@ RSpec.describe_current do
           expect(batch_sizes).to eq([0, 2, 0])
         end
       end
+
+      context "when the client is reset after the batch with the assignment ended without messages" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(nil) },
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        it "expect not to end the first batch after the reset on its first message" do
+          expect(client.batch_poll.size).to eq(0)
+
+          client.reset
+
+          expect(client.batch_poll.size).to eq(3)
+        end
+      end
     end
   end
 
