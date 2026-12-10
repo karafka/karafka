@@ -96,6 +96,9 @@ module Karafka
           # no longer may be able to fetch them from Kafka. We could build them but it is easier
           # to just keep them here and use if needed when cannot be obtained
           @paused_tpls = Hash.new { |h, k| h[k] = {} }
+          # Set when a batch ended on an assignment before any message arrived. The next batch then
+          # ends on its first message, as it does when the message arrives in the assignment poll
+          @end_on_first_message = false
         end
 
         # Fetches messages within boundaries defined by the settings (time, size, topics, etc).
@@ -114,6 +117,9 @@ module Karafka
           events_poll
 
           max_messages = @subscription_group.max_messages
+
+          end_on_first_message = @end_on_first_message
+          @end_on_first_message = false
 
           loop do
             time_poll.start
@@ -153,8 +159,13 @@ module Karafka
               # any throttling
               events_poll
 
+              @end_on_first_message = @buffer.size.zero? && !@rebalance_manager.assigned_partitions.empty?
+
               break
             end
+
+            # Do not wait for a full batch when the assignment came without messages
+            break if end_on_first_message && @buffer.size.positive?
 
             # If we were signaled from the outside to break the loop, we should
             break if @interval_runner.call == :stop
