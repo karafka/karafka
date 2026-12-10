@@ -248,22 +248,22 @@ assert expensive_scheduled_first, "Expensive job should be among the first sched
 vp_start_order = DT[:vp_start_times].sort_by { |_, time| time }.map(&:first)
 expensive_vp_positions = DT[:expensive_vps].uniq.filter_map { |vp| vp_start_order.index(vp) }
 
-# Due to timing variations, we check if it's in the first 10 (out of 15 VPs)
+# Only 10 distinct VPs are created (the default reducer maps the 0..14 partitioner keys onto 10
+# VP indices), so a bound of 10 could never fail. The batch-1 VP starts first and the expensive
+# job is queued first in batch 2, so it must be among the first 5 jobs taken after it: index < 6
 assert(
-  expensive_vp_positions.any? { |pos| pos && pos < 10 },
+  expensive_vp_positions.any? { |pos| pos && pos < 6 },
   "Expensive VP should be prioritized, but started at positions: #{expensive_vp_positions}"
 )
 
 # 4. Verify messages were processed concurrently with the expensive message
 # Since expensive message takes 3 seconds and we have 5 workers, other messages should process in
 # parallel
-# Note: Due to timing, this may not always capture all concurrent messages
-unless DT[:concurrent_with_expensive].empty?
-  assert(
-    DT[:concurrent_with_expensive].size >= 5,
-    "Expected at least 5 messages to process concurrently with expensive message"
-  )
-end
+assert(
+  DT[:concurrent_with_expensive].size >= 5,
+  "Expected at least 5 messages to process concurrently with expensive message, " \
+  "but got #{DT[:concurrent_with_expensive].size}"
+)
 
 # 5. Verify VP distribution
 vp_distribution = DT[:processed].group_by { |p| p[:vp_id] }
