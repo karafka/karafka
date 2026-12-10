@@ -248,9 +248,9 @@ assert expensive_scheduled_first, "Expensive job should be among the first sched
 vp_start_order = DT[:vp_start_times].sort_by { |_, time| time }.map(&:first)
 expensive_vp_positions = DT[:expensive_vps].uniq.filter_map { |vp| vp_start_order.index(vp) }
 
-# Only 10 distinct VPs are created (the default reducer maps the 0..14 partitioner keys onto 10
-# VP indices), so a bound of 10 could never fail. The batch-1 VP starts first and the expensive
-# job is queued first in batch 2, so it must be among the first 5 jobs taken after it: index < 6
+# The default reducer maps the 0..14 partitioner keys onto 10 VP indices. The batch-1 VP
+# starts first and the expensive job is queued first in batch 2, so the expensive VP must
+# start among the first 6 VPs
 assert(
   expensive_vp_positions.any? { |pos| pos && pos < 6 },
   "Expensive VP should be prioritized, but started at positions: #{expensive_vp_positions}"
