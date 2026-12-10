@@ -125,6 +125,9 @@ class ExpensiveMessageConsumer < Karafka::BaseConsumer
   def consume
     vp_id = object_id
 
+    # Track VP start order (first process time for each VP)
+    DT[:vp_start_times][vp_id] ||= Time.now.to_f
+
     messages.each do |message|
       start_time = Time.now.to_f
 
@@ -165,7 +168,6 @@ class ExpensiveMessageConsumer < Karafka::BaseConsumer
 
       # Track messages processed concurrently with expensive message
       next unless DT[:expensive_started_at] &&
-        !DT[:expensive_started_at].is_a?(Array) &&
         start_time > DT[:expensive_started_at] &&
         start_time < (DT[:expensive_started_at] + 3) &&
         message.headers["expensive"] != "true"
@@ -176,9 +178,6 @@ class ExpensiveMessageConsumer < Karafka::BaseConsumer
 
     DT[:vps_completed] ||= []
     DT[:vps_completed] << vp_id
-
-    # Track VP start order (first process time for each VP)
-    DT[:vp_start_times][vp_id] ||= Time.now.to_f
   end
 end
 
@@ -202,7 +201,6 @@ messages = []
 
 # Create 1 expensive message (will go to VP 12 based on ID % 15)
 expensive_msg_id = "42"
-messages << [expensive_msg_id, { "expensive" => "true" }]
 
 # Create 119 normal messages distributed across VPs
 (1..120).each do |i|
@@ -210,6 +208,11 @@ messages << [expensive_msg_id, { "expensive" => "true" }]
 
   messages << [i.to_s, { "expensive" => "false" }]
 end
+
+# Insert the expensive message in the middle of the normal ones. The poll batch that catches
+# the assignment ends with the first message fetched, so at offset 0 the expensive message
+# would be consumed alone and nothing would process concurrently with it.
+messages.insert(messages.size / 2, [expensive_msg_id, { "expensive" => "true" }])
 
 # Produce messages with headers
 messages.each do |payload, headers|
@@ -220,6 +223,8 @@ end
 DT[:processed] = []
 DT[:vps_completed] = []
 DT[:expensive_vps] = []
+# An unset DT key returns [], so this needs an explicit nil for the consumer's ||= to assign
+DT[:expensive_started_at] = nil
 DT[:concurrent_with_expensive] = []
 DT[:scheduling_order] = []
 DT[:vp_start_times] = {}
