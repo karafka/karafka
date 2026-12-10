@@ -285,6 +285,22 @@ RSpec.describe_current do
       end
     end
 
+    context "when a job runs longer than the specified interval beside a finished later job" do
+      let(:now) { [1_000.0] }
+
+      before do
+        allow(coordinator).to receive(:monotonic_now) { now.first }
+        coordinator.increment(:consume)
+        coordinator.increment(:periodic)
+        coordinator.decrement(:periodic)
+        now[0] = 10_000.0
+      end
+
+      it "returns true" do
+        expect(coordinator.active_within?(200)).to be(true)
+      end
+    end
+
     context "when all jobs finished before the specified interval" do
       let(:now) { [1_000.0] }
 
