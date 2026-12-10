@@ -70,10 +70,10 @@ module Karafka
                   [[%i[direct_assignments], :active_but_empty]]
                 end
 
-                # A partition listed on more than one node would be assigned to two nodes and
-                # never consumed as expected. Only run on the shapes the swarm nodes rule accepts
-                # (all Integer arrays, or all closed ranges or empty), so an invalid shape keeps
-                # its own shape error instead of this one.
+                # A partition listed on more than one node is assigned to both of them, so two
+                # swarm nodes consume it in parallel. Only run on the shapes the swarm nodes
+                # rule accepts, so an invalid shape keeps its own shape error instead of this
+                # one.
                 virtual do |data, errors|
                   next unless errors.empty?
 
@@ -89,18 +89,7 @@ module Karafka
 
                   values = nodes.values
 
-                  arrays = values.all? do |ps|
-                    ps.is_a?(Array) && ps.all?(Integer)
-                  end
-
-                  # Partitions ranges are expanded per partition, so they need to be closed
-                  ranges = values.all? do |ps|
-                    next true if ps == []
-
-                    ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
-                  end
-
-                  next unless arrays || ranges
+                  next unless Swarm::PartitionsShape.call(values)
 
                   partitions = values.flat_map do |ps|
                     ps.is_a?(Range) ? ps.to_a : ps

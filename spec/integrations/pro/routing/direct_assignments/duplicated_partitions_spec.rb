@@ -23,61 +23,36 @@
 #   for the purpose of providing contextual help to Karafka users
 #
 # Receipt, viewing, or possession of this software does not convey or
-# imply any license or right beyond what is expressly stated above.
+# imply any license or right beyond those expressly stated above.
 #
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# A partition assigned to more than one swarm node would be assigned twice and never consumed
-# as expected, so the routing must reject it with its own error. Both arrays and ranges of
-# partitions apply.
-
+# A partition given to more than one swarm node is assigned to both of them, so two nodes end up
+# consuming it in parallel instead of each consuming its own partitions.
 setup_karafka do |config|
   config.swarm.nodes = 3
 end
 
-error = nil
+errors = []
 
-begin
-  draw_routes(create_topics: false) do
-    topic :a do
-      consumer Class.new(Karafka::BaseConsumer)
-      assign(0..4)
-      swarm(
-        nodes: {
-          0 => [0, 1, 2],
-          1 => [2, 3, 4]
-        }
-      )
+[{ 0 => [0, 1, 2], 1 => [2, 3, 4] }, { 0 => 0..2, 1 => 2..4 }].each_with_index do |nodes, index|
+  begin
+    draw_routes(create_topics: false) do
+      consumer_group "regular#{index}" do
+        topic "t1" do
+          assign(0..4)
+          swarm(nodes: nodes)
+          consumer Class.new(Karafka::BaseConsumer)
+        end
+      end
     end
+  rescue Karafka::Errors::InvalidConfigurationError => e
+    errors << e.message
   end
-rescue Karafka::Errors::InvalidConfigurationError => e
-  error = e
+
+  clear_app_draws
 end
 
-assert(!!error)
-assert(error.message.include?("more than once"))
-
-clear_app_draws
-
-error = nil
-
-begin
-  draw_routes(create_topics: false) do
-    topic :a do
-      consumer Class.new(Karafka::BaseConsumer)
-      assign(0..4)
-      swarm(
-        nodes: {
-          0 => 0..2,
-          1 => 2..4
-        }
-      )
-    end
-  end
-rescue Karafka::Errors::InvalidConfigurationError => e
-  error = e
-end
-
-assert(!!error)
-assert(error.message.include?("more than once"))
+assert_equal 2, errors.size
+assert(errors.all? { |message| message.include?("more than once") })

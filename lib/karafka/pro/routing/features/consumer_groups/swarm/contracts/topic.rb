@@ -54,16 +54,7 @@ module Karafka
                     next false if val.empty?
                     next false unless val.keys.all?(Integer)
 
-                    values = val.values
-
-                    next true if values.all? { |ps| ps.is_a?(Array) && ps.all?(Integer) }
-
-                    # Partitions ranges are expanded per partition, so they need to be closed
-                    values.all? do |ps|
-                      next true if ps == []
-
-                      ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
-                    end
+                    PartitionsShape.call(val.values)
                   end
                 end
 
@@ -81,8 +72,6 @@ module Karafka
                     nodes.any? do |node_id, ps|
                       next false if node_id >= 0 && node_id < nodes_count
 
-                      # `any?` is O(1) for arrays and for non-empty numeric ranges and is
-                      # false for empty ones, inclusive (`3..2`) or exclusive (`3...3`)
                       ps.any?
                     end
 

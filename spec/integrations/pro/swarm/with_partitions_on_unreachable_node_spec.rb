@@ -23,61 +23,36 @@
 #   for the purpose of providing contextual help to Karafka users
 #
 # Receipt, viewing, or possession of this software does not convey or
-# imply any license or right beyond what is expressly stated above.
+# imply any license or right beyond those expressly stated above.
 #
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# A node id at or above config.swarm.nodes that holds partitions is never reached, so those
-# partitions would never be consumed. The routing must reject it even when another node is
-# valid. Both arrays and ranges of partitions apply.
-
+# Karafka should fail when a node id that no process can reach gets partitions, because nothing
+# would ever consume them. It applies to arrays and to ranges of partitions ids alike.
 setup_karafka do |config|
   config.swarm.nodes = 3
 end
 
-error = nil
+errors = []
 
-begin
-  draw_routes(create_topics: false) do
-    topic :a do
-      consumer Class.new(Karafka::BaseConsumer)
-      assign(0..3)
-      swarm(
-        nodes: {
-          0 => [0, 1],
-          5 => [2, 3]
-        }
-      )
+[{ 0 => [0, 1], 5 => [2, 3] }, { 0 => 0..1, 5 => 2..3 }].each_with_index do |nodes, index|
+  begin
+    draw_routes(create_topics: false) do
+      consumer_group "regular#{index}" do
+        topic "t1" do
+          assign(0..3)
+          swarm(nodes: nodes)
+          consumer Class.new(Karafka::BaseConsumer)
+        end
+      end
     end
+  rescue Karafka::Errors::InvalidConfigurationError => e
+    errors << e.message
   end
-rescue Karafka::Errors::InvalidConfigurationError => e
-  error = e
+
+  clear_app_draws
 end
 
-assert(!!error)
-assert(error.message.include?("unreachable"))
-
-clear_app_draws
-
-error = nil
-
-begin
-  draw_routes(create_topics: false) do
-    topic :a do
-      consumer Class.new(Karafka::BaseConsumer)
-      assign(0..3)
-      swarm(
-        nodes: {
-          0 => 0..1,
-          5 => 2..3
-        }
-      )
-    end
-  end
-rescue Karafka::Errors::InvalidConfigurationError => e
-  error = e
-end
-
-assert(!!error)
-assert(error.message.include?("unreachable"))
+assert_equal 2, errors.size
+assert(errors.all? { |message| message.include?("unreachable") })
