@@ -398,6 +398,7 @@ module Karafka
             @closed = false
             @unsubscribing = false
             @paused_tpls.clear
+            @end_on_first_message = false
           end
         end
 
