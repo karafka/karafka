@@ -70,6 +70,37 @@ module Karafka
                   [[%i[direct_assignments], :active_but_empty]]
                 end
 
+                # A partition listed on more than one node would be assigned to two nodes and
+                # never consumed as expected. Node partitions are arrays of ids or closed ranges
+                # of ids; expand them and reject any id that repeats.
+                virtual do |data, errors|
+                  next unless errors.empty?
+
+                  direct_assignments = data[:direct_assignments]
+                  swarm = data[:swarm]
+
+                  next unless direct_assignments[:active]
+                  next unless swarm[:active]
+
+                  nodes = swarm[:nodes]
+
+                  next unless nodes.is_a?(Hash)
+
+                  partitions = nodes.values.flat_map do |node_partitions|
+                    if node_partitions.is_a?(Range)
+                      next [] unless node_partitions.begin.is_a?(Integer) && node_partitions.end.is_a?(Integer)
+
+                      node_partitions.to_a
+                    else
+                      node_partitions
+                    end
+                  end
+
+                  next if partitions.size == partitions.uniq.size
+
+                  [[%i[direct_assignments], :swarm_duplicated_partitions]]
+                end
+
                 # Make sure that when we use swarm, all requested partitions have allocation
                 # We cannot assign partitions and then not allocate them in swarm mode
                 # If this is the case, they should not be assigned in the first place
