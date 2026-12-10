@@ -29,53 +29,53 @@
 # Contact: contact@karafka.io
 
 RSpec.describe_current do
-  subject(:shape) { described_class.call(values) }
+  subject(:valid) { described_class.valid?(values) }
 
   context "when all nodes use arrays of partitions ids" do
     let(:values) { [[0, 1], [2, 3]] }
 
-    it { expect(shape).to be(true) }
+    it { expect(valid).to be(true) }
   end
 
   context "when all nodes use closed ranges of partitions ids" do
     let(:values) { [0..1, 2..3] }
 
-    it { expect(shape).to be(true) }
+    it { expect(valid).to be(true) }
   end
 
   context "when nodes mix empty arrays with ranges" do
     let(:values) { [[], 0..1] }
 
-    it { expect(shape).to be(true) }
+    it { expect(valid).to be(true) }
   end
 
   context "when a node uses an array of ranges" do
     let(:values) { [[0..1], [2..3]] }
 
-    it { expect(shape).to be(false) }
+    it { expect(valid).to be(false) }
   end
 
   context "when a node uses an open range" do
     let(:values) { [0..1, 2..] }
 
-    it { expect(shape).to be(false) }
+    it { expect(valid).to be(false) }
   end
 
   context "when a node uses a float range" do
     let(:values) { [0..1, 2..Float::INFINITY] }
 
-    it { expect(shape).to be(false) }
+    it { expect(valid).to be(false) }
   end
 
   context "when a node array holds a partitions id that is not an integer" do
     let(:values) { [[0, "1"]] }
 
-    it { expect(shape).to be(false) }
+    it { expect(valid).to be(false) }
   end
 
   context "when nodes mix an array with a range" do
     let(:values) { [0..1, [2]] }
 
-    it { expect(shape).to be(false) }
+    it { expect(valid).to be(false) }
   end
 end

@@ -89,7 +89,7 @@ module Karafka
 
                   values = nodes.values
 
-                  next unless Swarm::PartitionsShape.call(values)
+                  next unless Swarm::PartitionsShape.valid?(values)
 
                   partitions = values.flat_map do |ps|
                     ps.is_a?(Range) ? ps.to_a : ps

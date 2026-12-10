@@ -54,7 +54,7 @@ module Karafka
                     next false if val.empty?
                     next false unless val.keys.all?(Integer)
 
-                    PartitionsShape.call(val.values)
+                    PartitionsShape.valid?(val.values)
                   end
                 end
 

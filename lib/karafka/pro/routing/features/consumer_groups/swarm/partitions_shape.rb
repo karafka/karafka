@@ -34,15 +34,13 @@ module Karafka
       module Features
         module ConsumerGroups
           class Swarm < Base
-            # Shape check for the values of a swarm nodes hash. The swarm feature owns it and
-            # the direct-assignments contract reuses it, so a duplicated partition is never
-            # reported in place of the error of a broken shape.
+            # Shape check for the values of a swarm nodes hash.
             module PartitionsShape
               class << self
                 # @param values [Array] partitions of each of the nodes in the swarm nodes hash
                 # @return [Boolean] true when they are all arrays of partitions ids or all
                 #   closed ranges of partitions ids and empty arrays
-                def call(values)
+                def valid?(values)
                   return true if values.all? { |ps| ps.is_a?(Array) && ps.all?(Integer) }
 
                   # Partitions ranges are expanded per partition, so they need to be closed
