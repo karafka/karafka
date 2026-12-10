@@ -246,6 +246,28 @@ RSpec.describe_current do
     end
   end
 
+  context "when node partitions include ids that are not integers" do
+    let(:config) do
+      {
+        direct_assignments: {
+          active: true,
+          partitions: { 0 => true, 1 => true, 2 => true }
+        },
+        swarm: {
+          active: true,
+          nodes: { 0 => [0, "1"], 1 => ["1"] }
+        },
+        patterns: {
+          active: false
+        }
+      }
+    end
+
+    it "is accepted, leaving the shape error to the swarm rule" do
+      expect(validation_result).to be_success
+    end
+  end
+
   context "when node partitions include an open range" do
     let(:config) do
       {
