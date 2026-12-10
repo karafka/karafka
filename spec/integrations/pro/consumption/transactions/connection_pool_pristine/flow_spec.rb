@@ -127,15 +127,16 @@ start_karafka_and_wait_until do
   DT[:accu].size >= 5 && DT[:accu].values.all? { |acc| acc.size >= 100 }
 end
 
-# The wait counts committed transactions, but prove it against Kafka: read only committed
-# records and count the transactional produces (empty payload). An aborted or empty
-# transaction commits none, so a spec that only counts attempts fails here.
+# The wait counts committed transactions, but prove it against Kafka: read each partition
+# up to its high watermark and count the committed transactional produces (empty payload).
+# An aborted or empty transaction commits none, so a spec that only counts attempts fails.
 committed = (0...5).sum do |partition|
+  high = Karafka::Admin.read_watermark_offsets(DT.topic, partition).last
   messages = Karafka::Admin.read_topic(
-    DT.topic, partition, 1_000, 0, "isolation.level": "read_committed"
+    DT.topic, partition, high, 0, "isolation.level": "read_committed"
   )
 
   messages.count { |message| message.raw_payload == "" }
 end
 
-assert committed >= 500
+assert committed == DT[:accu].values.sum(&:size)
