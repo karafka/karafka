@@ -83,6 +83,18 @@ RSpec.describe_current do
       it { expect(coordinator.success?).to be(false) }
       it { expect(coordinator.revoked?).to be(false) }
     end
+
+    context "when returning the number of jobs left" do
+      before do
+        coordinator.increment(:consume)
+        coordinator.increment(:consume)
+      end
+
+      it "expect to return the number of jobs left after each decrementation" do
+        expect(coordinator.decrement(:consume)).to eq(1)
+        expect(coordinator.decrement(:consume)).to eq(0)
+      end
+    end
   end
 
   describe "#synchronize" do
