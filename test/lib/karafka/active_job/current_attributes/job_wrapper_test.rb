@@ -2,8 +2,8 @@
 
 require "karafka/active_job/current_attributes"
 
-RSpec.describe Karafka::ActiveJob::CurrentAttributes::JobWrapper do
-  subject(:wrapper) { described_class.new(job_hash) }
+describe_current do
+  let(:wrapper) { described_class.new(job_hash) }
 
   let(:job_hash) do
     {
@@ -18,23 +18,23 @@ RSpec.describe Karafka::ActiveJob::CurrentAttributes::JobWrapper do
 
   describe "#initialize" do
     it "stores the job hash" do
-      expect(wrapper.instance_variable_get(:@job_hash)).to eq(job_hash)
+      assert_equal job_hash, wrapper.instance_variable_get(:@job_hash)
     end
   end
 
   describe "#serialize" do
     it "returns the job hash unchanged" do
-      expect(wrapper.serialize).to eq(job_hash)
+      assert_equal job_hash, wrapper.serialize
     end
 
     it "returns the same object instance" do
-      expect(wrapper.serialize).to be(job_hash)
+      assert_same job_hash, wrapper.serialize
     end
 
     it "includes current attributes in the hash" do
       result = wrapper.serialize
-      expect(result["cattr_0"]).to eq("user_id" => 123)
-      expect(result["cattr_1"]).to eq("request_id" => "abc-def")
+      assert_equal({ "user_id" => 123 }, result["cattr_0"])
+      assert_equal({ "request_id" => "abc-def" }, result["cattr_1"])
     end
 
     context "when called multiple times" do
@@ -42,8 +42,8 @@ RSpec.describe Karafka::ActiveJob::CurrentAttributes::JobWrapper do
         first_result = wrapper.serialize
         second_result = wrapper.serialize
 
-        expect(first_result).to eq(second_result)
-        expect(first_result).to be(second_result)
+        assert_equal first_result, second_result
+        assert_same first_result, second_result
       end
     end
   end
@@ -52,10 +52,12 @@ RSpec.describe Karafka::ActiveJob::CurrentAttributes::JobWrapper do
     it "can be used from multiple threads without issues" do
       results = []
       mutex = Mutex.new
+      # Built before the threads start, as `let` is not thread-safe
+      base_hash = job_hash
 
       threads = Array.new(10) do |i|
         Thread.new do
-          local_hash = job_hash.merge("thread_id" => i)
+          local_hash = base_hash.merge("thread_id" => i)
           local_wrapper = described_class.new(local_hash)
           result = local_wrapper.serialize
 
@@ -65,15 +67,15 @@ RSpec.describe Karafka::ActiveJob::CurrentAttributes::JobWrapper do
 
       threads.each(&:join)
 
-      expect(results.size).to eq(10)
-      expect(results.map { |r| r["thread_id"] }.sort).to eq((0..9).to_a)
+      assert_equal 10, results.size
+      assert_equal (0..9).to_a, results.map { |r| r["thread_id"] }.sort
     end
   end
 
   describe "minimal interface" do
     it "only implements the serialize method" do
       public_methods = wrapper.public_methods(false)
-      expect(public_methods).to contain_exactly(:serialize)
+      assert_equal [:serialize], public_methods.sort
     end
   end
 end
