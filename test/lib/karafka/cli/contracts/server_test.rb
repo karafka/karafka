@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:contract) { described_class.new }
+describe_current do
+  let(:contract) { described_class.new }
 
   let(:subscription_groups) { { 1 => 1 } }
   let(:config) do
@@ -17,145 +17,143 @@ RSpec.describe_current do
     }
   end
 
-  before { allow(Karafka::App).to receive(:subscription_groups).and_return(subscription_groups) }
+  before { Karafka::App.stubs(:subscription_groups).returns(subscription_groups) }
 
   context "when config is valid" do
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when we want to use share groups that are not defined" do
     before { config[:include_share_groups] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to exclude share groups that are not defined" do
     before { config[:exclude_share_groups] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to use a share groups wildcard pattern that matches nothing yet" do
     before { config[:include_share_groups] = ["#{rand}-*"] }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when we reference a defined share group in the exclusions" do
     before do
       config[:exclude_share_groups] = ["present-sg"]
 
-      share_group = instance_double(
-        Karafka::Routing::ShareGroups::Group,
+      share_group = stub(
         name: "present-sg",
         share_group?: true,
         consumer_group?: false
-      )
+      ).responds_like_instance_of(Karafka::Routing::ShareGroups::Group)
 
       routes = [share_group]
-      allow(routes).to receive_messages(consumer_groups: [], share_groups: [share_group])
-      allow(Karafka::App).to receive(:routes).and_return(routes)
+      routes.stubs(consumer_groups: [], share_groups: [share_group])
+      Karafka::App.stubs(:routes).returns(routes)
     end
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when a share group name is used in the consumer groups filter" do
     before do
       config[:include_consumer_groups] = ["present-sg"]
 
-      share_group = instance_double(
-        Karafka::Routing::ShareGroups::Group,
+      share_group = stub(
         name: "present-sg",
         share_group?: true,
         consumer_group?: false
-      )
+      ).responds_like_instance_of(Karafka::Routing::ShareGroups::Group)
 
       routes = [share_group]
-      allow(routes).to receive_messages(consumer_groups: [], share_groups: [share_group])
-      allow(Karafka::App).to receive(:routes).and_return(routes)
+      routes.stubs(consumer_groups: [], share_groups: [share_group])
+      Karafka::App.stubs(:routes).returns(routes)
     end
 
     it "expect not to accept a share group name as a consumer group" do
-      expect(contract.call(config)).not_to be_success
+      refute_predicate contract.call(config), :success?
     end
   end
 
   context "when we want to use consumer groups that are not defined" do
     before { config[:include_consumer_groups] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to use a consumer groups wildcard pattern that matches nothing yet" do
     before { config[:include_consumer_groups] = ["#{rand}-*"] }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when we want to exclude consumer groups that are not defined" do
     before { config[:exclude_consumer_groups] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to exclude a consumer groups wildcard pattern that matches nothing yet" do
     before { config[:exclude_consumer_groups] = ["#{rand}-*"] }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when we want to use topics that are not defined" do
     before { config[:include_topics] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to use a topics wildcard pattern that matches nothing yet" do
     before { config[:include_topics] = ["#{rand}-*"] }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when we want to exclude topics that are not defined" do
     before { config[:exclude_topics] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to exclude a topics wildcard pattern that matches nothing yet" do
     before { config[:exclude_topics] = ["#{rand}-*"] }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when we want to use subscription groups that are not defined" do
     before { config[:include_subscription_groups] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to use a subscription groups wildcard pattern that matches nothing yet" do
     before { config[:include_subscription_groups] = ["#{rand}-*"] }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when we want to exclude subscription groups that are not defined" do
     before { config[:exclude_subscription_groups] = [rand.to_s] }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when we want to exclude a subscription groups wildcard pattern matching nothing yet" do
     before { config[:exclude_subscription_groups] = ["#{rand}-*"] }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when nothing to listen on" do
     let(:subscription_groups) { {} }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 end

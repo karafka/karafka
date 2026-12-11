@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:help_cli) { described_class.new }
+describe_current do
+  let(:help_cli) { described_class.new }
 
-  specify { expect(described_class).to be < Karafka::Cli::Base }
+  it { assert_operator described_class, :<, Karafka::Cli::Base }
 
   describe "#call" do
     let(:helps) do
@@ -26,11 +26,11 @@ RSpec.describe_current do
       help_cli.call
       $stdout = original_stdout
 
-      helps.each { |help| expect(tmp_stdout.string).to include(help) }
+      helps.each { |help| assert_includes tmp_stdout.string, help }
     end
   end
 
   describe "#names" do
-    it { expect(help_cli.class.names).to eq %w[help] }
+    it { assert_equal %w[help], help_cli.class.names }
   end
 end

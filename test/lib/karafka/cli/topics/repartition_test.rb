@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe Karafka::Cli::Topics::Repartition do
-  subject(:repartition_topics) { described_class.new }
+describe_current do
+  let(:repartition_topics) { described_class.new }
 
   describe "#call" do
     let(:existing_topics) do
@@ -25,26 +25,26 @@ RSpec.describe Karafka::Cli::Topics::Repartition do
     end
 
     before do
-      allow(repartition_topics).to receive_messages(
+      repartition_topics.stubs(
         existing_topics: existing_topics,
         declaratives_routing_topics: declaratives_routing_topics,
         # Suppress console output
         puts: nil
       )
 
-      allow(Karafka::Admin).to receive(:create_partitions)
+      Karafka::Admin.stubs(:create_partitions)
     end
 
     it "repartitions topics that have less partitions than defined and skips the rest" do
-      expect { repartition_topics.call }.not_to raise_error
+      Karafka::Admin.expects(:create_partitions).with("topic_1", 3).once
+      Karafka::Admin.expects(:create_partitions).with("topic_2", anything).never
+      Karafka::Admin.expects(:create_partitions).with("topic_3", anything).never
 
-      expect(Karafka::Admin).to have_received(:create_partitions).with("topic_1", 3).once
-      expect(Karafka::Admin).not_to have_received(:create_partitions).with("topic_2", anything)
-      expect(Karafka::Admin).not_to have_received(:create_partitions).with("topic_3", anything)
+      repartition_topics.call
     end
 
     it "returns true if any topic was repartitioned" do
-      expect(repartition_topics.call).to be_truthy
+      assert repartition_topics.call
     end
 
     context "when no topics need repartitioning" do
@@ -56,21 +56,23 @@ RSpec.describe Karafka::Cli::Topics::Repartition do
       end
 
       it "does not repartition any topic and returns false" do
-        expect(repartition_topics.call).to be_falsey
-        expect(Karafka::Admin).not_to have_received(:create_partitions)
+        Karafka::Admin.expects(:create_partitions).never
+
+        refute repartition_topics.call
       end
     end
 
     context "when a topic has configuration unknown to the cluster" do
       before do
-        allow(repartition_topics)
-          .to receive(:unknown_configs)
-          .and_return(declaratives_routing_topics[2] => { "retention.msx" => "1" })
+        repartition_topics
+          .stubs(:unknown_configs)
+          .returns(declaratives_routing_topics[2] => { "retention.msx" => "1" })
       end
 
       it "raises and does not repartition any topic" do
-        expect { repartition_topics.call }.to raise_error(Karafka::Errors::CommandValidationError)
-        expect(Karafka::Admin).not_to have_received(:create_partitions)
+        Karafka::Admin.expects(:create_partitions).never
+
+        assert_raises(Karafka::Errors::CommandValidationError) { repartition_topics.call }
       end
     end
   end

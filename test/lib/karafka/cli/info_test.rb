@@ -1,13 +1,16 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:info_cli) { described_class.new }
+describe_current do
+  let(:info_cli) { described_class.new }
 
-  specify { expect(described_class).to be < Karafka::Cli::Base }
+  it { assert_operator described_class, :<, Karafka::Cli::Base }
 
   describe "#call" do
+    let(:logged) { [] }
+
     before do
-      allow(Karafka.logger).to receive(:info)
+      lines = logged
+      Karafka.logger.stubs(:info).with { |line| lines << line }
     end
 
     context "when running info on lgpl" do
@@ -33,8 +36,8 @@ RSpec.describe_current do
 
       it "expect to print details of this Karafka app instance" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(described_class::BANNER)
-        expect(Karafka.logger).to have_received(:info).with(info)
+        assert_includes logged, described_class::BANNER
+        assert_includes logged, info
       end
     end
 
@@ -68,8 +71,8 @@ RSpec.describe_current do
 
       it "expect to print details of this Karafka app instance" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(described_class::BANNER)
-        expect(Karafka.logger).to have_received(:info).with(info)
+        assert_includes logged, described_class::BANNER
+        assert_includes logged, info
       end
     end
 
@@ -80,24 +83,24 @@ RSpec.describe_current do
 
       it "expect not to print routing info" do
         info_cli.call
-        expect(Karafka.logger).not_to have_received(:info).with(/Routing/)
+        assert_empty logged.grep(/Routing/)
       end
 
       it "expect not to print config section" do
         info_cli.call
-        expect(Karafka.logger).not_to have_received(:info).with(/========== Config/)
+        assert_empty logged.grep(/========== Config/)
       end
 
       it "expect not to print kafka config section" do
         info_cli.call
-        expect(Karafka.logger).not_to have_received(:info).with(/Kafka Config/)
+        assert_empty logged.grep(/Kafka Config/)
       end
     end
 
     context "when running with --extended and a single consumer group" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           consumer_group :test_group do
@@ -110,44 +113,44 @@ RSpec.describe_current do
 
       it "expect to print routing section with consumer group" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Routing/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(/Consumer group: test_group/)
+        refute_empty logged.grep(/Routing/)
+        refute_empty logged.grep(/Consumer group: test_group/)
       end
 
       it "expect to print topic details" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Topic: test_topic/)
+        refute_empty logged.grep(/Topic: test_topic/)
       end
 
       it "expect to print topic attributes" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/max_messages:/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(/max_wait_time:/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(/initial_offset:/).at_least(:once)
+        refute_empty logged.grep(/max_messages:/)
+        refute_empty logged.grep(/max_wait_time:/)
+        refute_empty logged.grep(/initial_offset:/)
       end
 
       it "expect to print subscription group info" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Subscription group:/)
-        expect(Karafka.logger).to have_received(:info).with(/kafka\[group\.id\]:/)
+        refute_empty logged.grep(/Subscription group:/)
+        refute_empty logged.grep(/kafka\[group\.id\]:/)
       end
 
       it "expect to print config section" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/========== Config =/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(/client_id:/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(/concurrency:/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(/shutdown_timeout:/)
+        refute_empty logged.grep(/========== Config =/)
+        refute_empty logged.grep(/client_id:/)
+        refute_empty logged.grep(/concurrency:/)
+        refute_empty logged.grep(/shutdown_timeout:/)
       end
 
       it "expect to print kafka config section" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Kafka Config =/)
+        refute_empty logged.grep(/Kafka Config =/)
       end
 
       context "when kafka config contains sensitive keys" do
         before do
-          allow(Karafka::App.config).to receive(:kafka).and_return(
+          Karafka::App.config.stubs(:kafka).returns(
             "bootstrap.servers": "localhost:9092",
             "sasl.password": "s3cr3t",
             "ssl.key.password": "keypass",
@@ -163,25 +166,25 @@ RSpec.describe_current do
 
         it "expect to redact sensitive values" do
           info_cli.call
-          expect(Karafka.logger).to have_received(:info).with(/sasl\.password: \[REDACTED\]/)
-          expect(Karafka.logger).to have_received(:info).with(/ssl\.key\.password: \[REDACTED\]/)
-          expect(Karafka.logger).to have_received(:info).with(/sasl\.oauthbearer\.client\.secret: \[REDACTED\]/)
-          expect(Karafka.logger).to have_received(:info).with(/ssl\.key\.pem: \[REDACTED\]/)
-          expect(Karafka.logger).to have_received(:info).with(/sasl\.oauthbearer\.assertion\.private\.key\.pem: \[REDACTED\]/)
-          expect(Karafka.logger).to have_received(:info).with(/sasl\.oauthbearer\.assertion\.private\.key\.passphrase: \[REDACTED\]/)
-          expect(Karafka.logger).to have_received(:info).with(/ssl_key: \[REDACTED\]/)
+          refute_empty logged.grep(/sasl\.password: \[REDACTED\]/)
+          refute_empty logged.grep(/ssl\.key\.password: \[REDACTED\]/)
+          refute_empty logged.grep(/sasl\.oauthbearer\.client\.secret: \[REDACTED\]/)
+          refute_empty logged.grep(/ssl\.key\.pem: \[REDACTED\]/)
+          refute_empty logged.grep(/sasl\.oauthbearer\.assertion\.private\.key\.pem: \[REDACTED\]/)
+          refute_empty logged.grep(/sasl\.oauthbearer\.assertion\.private\.key\.passphrase: \[REDACTED\]/)
+          refute_empty logged.grep(/ssl_key: \[REDACTED\]/)
         end
 
         it "expect not to leak the redacted values" do
           info_cli.call
-          expect(Karafka.logger).not_to have_received(:info).with(/assertion_key_pem|assertion_key_pass|ssl_key_value/)
+          assert_empty logged.grep(/assertion_key_pem|assertion_key_pass|ssl_key_value/)
         end
 
         it "expect not to redact non-sensitive values" do
           info_cli.call
-          expect(Karafka.logger).to have_received(:info).with(/bootstrap\.servers: localhost:9092/)
-          expect(Karafka.logger).to have_received(:info).with(/security\.protocol: sasl_ssl/)
-          expect(Karafka.logger).to have_received(:info).with(/ssl\.certificate\.pem: certificate_pem/)
+          refute_empty logged.grep(/bootstrap\.servers: localhost:9092/)
+          refute_empty logged.grep(/security\.protocol: sasl_ssl/)
+          refute_empty logged.grep(/ssl\.certificate\.pem: certificate_pem/)
         end
       end
     end
@@ -189,7 +192,7 @@ RSpec.describe_current do
     context "when running with --extended and multiple consumer groups" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           consumer_group :group_one do
@@ -208,21 +211,21 @@ RSpec.describe_current do
 
       it "expect to print both consumer groups" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Consumer group: group_one/)
-        expect(Karafka.logger).to have_received(:info).with(/Consumer group: group_two/)
+        refute_empty logged.grep(/Consumer group: group_one/)
+        refute_empty logged.grep(/Consumer group: group_two/)
       end
 
       it "expect to print both topics" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Topic: topic_a/)
-        expect(Karafka.logger).to have_received(:info).with(/Topic: topic_b/)
+        refute_empty logged.grep(/Topic: topic_a/)
+        refute_empty logged.grep(/Topic: topic_b/)
       end
     end
 
     context "when running with --extended and topic has explicit kafka overrides" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           topic :overridden_topic do
@@ -234,14 +237,14 @@ RSpec.describe_current do
 
       it "expect to print kafka overrides" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/kafka overrides:/)
+        refute_empty logged.grep(/kafka overrides:/)
       end
     end
 
     context "when running with --extended and topic kafka overrides contain sensitive keys" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           topic :secret_topic do
@@ -253,19 +256,19 @@ RSpec.describe_current do
 
       it "expect to redact sensitive values in the overrides" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/kafka overrides:.*\[REDACTED\]/)
+        refute_empty logged.grep(/kafka overrides:.*\[REDACTED\]/)
       end
 
       it "expect not to leak the sensitive value" do
         info_cli.call
-        expect(Karafka.logger).not_to have_received(:info).with(/topsecret/)
+        assert_empty logged.grep(/topsecret/)
       end
     end
 
     context "when running with --extended and topic has no explicit kafka overrides" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           topic :plain_topic do
@@ -276,14 +279,14 @@ RSpec.describe_current do
 
       it "expect not to print kafka overrides" do
         info_cli.call
-        expect(Karafka.logger).not_to have_received(:info).with(/kafka overrides:/)
+        assert_empty logged.grep(/kafka overrides:/)
       end
     end
 
     context "when running with --extended and topic has dead_letter_queue" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           topic :dlq_topic do
@@ -295,15 +298,15 @@ RSpec.describe_current do
 
       it "expect to print dead_letter_queue feature" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Features:/)
-        expect(Karafka.logger).to have_received(:info).with(/dead_letter_queue:/)
+        refute_empty logged.grep(/Features:/)
+        refute_empty logged.grep(/dead_letter_queue:/)
       end
     end
 
     context "when running with --extended and consumer group active status" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           consumer_group :active_group do
@@ -316,16 +319,14 @@ RSpec.describe_current do
 
       it "expect to print consumer group with active status" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(
-          /Consumer group: active_group \(active\)/
-        )
+        refute_empty logged.grep(/Consumer group: active_group \(active\)/)
       end
     end
 
     context "when running with --extended and subscription group position" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           consumer_group :pos_group do
@@ -338,14 +339,14 @@ RSpec.describe_current do
 
       it "expect to print subscription group with position" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/\[position: \d+\]/)
+        refute_empty logged.grep(/\[position: \d+\]/)
       end
     end
 
     context "when running with --extended and topic with consumer_persistence" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           topic :persistence_topic do
@@ -356,25 +357,21 @@ RSpec.describe_current do
 
       it "expect to print consumer_persistence in topic details" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(
-          /consumer_persistence:/
-        ).at_least(:once)
+        refute_empty logged.grep(/consumer_persistence:/)
       end
 
       it "expect to print pause settings in topic details" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/pause_timeout:/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(/pause_max_timeout:/).at_least(:once)
-        expect(Karafka.logger).to have_received(:info).with(
-          /pause_with_exponential_backoff:/
-        ).at_least(:once)
+        refute_empty logged.grep(/pause_timeout:/)
+        refute_empty logged.grep(/pause_max_timeout:/)
+        refute_empty logged.grep(/pause_with_exponential_backoff:/)
       end
     end
 
     context "when running with --extended and config settings" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
 
         Karafka::App.consumer_groups.draw do
           topic :any_topic do
@@ -385,40 +382,40 @@ RSpec.describe_current do
 
       it "expect to print strict config values" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/strict_topics_namespacing:/)
-        expect(Karafka.logger).to have_received(:info).with(/strict_declarative_topics:/)
+        refute_empty logged.grep(/strict_topics_namespacing:/)
+        refute_empty logged.grep(/strict_declarative_topics:/)
       end
 
       it "expect to print group_id" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/group_id:/)
+        refute_empty logged.grep(/group_id:/)
       end
     end
 
     context "when running with --extended and empty routing" do
       before do
         Karafka::App.config.license.token = false
-        allow(info_cli).to receive(:options).and_return(extended: true)
+        info_cli.stubs(:options).returns(extended: true)
       end
 
       it "expect to print routing section header even with no groups" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Routing/)
+        refute_empty logged.grep(/Routing/)
       end
 
       it "expect to still print config section" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/========== Config =/).at_least(:once)
+        refute_empty logged.grep(/========== Config =/)
       end
 
       it "expect to still print kafka config section" do
         info_cli.call
-        expect(Karafka.logger).to have_received(:info).with(/Kafka Config =/)
+        refute_empty logged.grep(/Kafka Config =/)
       end
     end
   end
 
   describe "#names" do
-    it { expect(info_cli.class.names).to eq %w[info] }
+    it { assert_equal %w[info], info_cli.class.names }
   end
 end
