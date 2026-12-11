@@ -40,7 +40,6 @@ RSpec.describe_current do
             "topic" => {
               "partitions" => {
                 "-1" => { "age" => 200 },
-                # A paused partition reports `fetch_state` `active`, so it must stay decorated
                 "0" => { "fetch_state" => "active", "consumer_lag" => 40 },
                 "1" => { "fetch_state" => "none", "consumer_lag" => 25 },
                 "2" => { "fetch_state" => "stopped", "consumer_lag" => 5 }
@@ -55,7 +54,7 @@ RSpec.describe_current do
         decorator.call(stats2)
       end
 
-      context "when skip_unfetched_partitions is off" do
+      context "when fetched_partitions_only is off" do
         it "expect to decorate every partition" do
           expect(partitions["-1"]["age_d"]).to eq(100)
           expect(partitions["0"]["consumer_lag_d"]).to eq(-10)
@@ -64,18 +63,18 @@ RSpec.describe_current do
         end
       end
 
-      context "when skip_unfetched_partitions is on" do
+      context "when fetched_partitions_only is on" do
         let(:original_skip) do
-          Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions
+          Karafka::App.config.internal.statistics.consumer_groups.fetched_partitions_only
         end
 
         before do
           original_skip
-          Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions = true
+          Karafka::App.config.internal.statistics.consumer_groups.fetched_partitions_only = true
         end
 
         after do
-          Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions =
+          Karafka::App.config.internal.statistics.consumer_groups.fetched_partitions_only =
             original_skip
         end
 
@@ -96,7 +95,7 @@ RSpec.describe_current do
           expect(partitions["1"]["consumer_lag"]).to eq(25)
         end
 
-        it "expect to decorate the fetched partitions, including paused ones reporting active" do
+        it "expect to decorate the partition with fetch_state active" do
           expect(partitions["0"]["consumer_lag_d"]).to eq(-10)
           expect(partitions["0"]["consumer_lag_fd"]).to eq(0)
         end
@@ -125,7 +124,6 @@ RSpec.describe_current do
           it "expect not to raise and to skip it (real librdkafka partitions are always Hashes)" do
             expect { decorated }.not_to raise_error
             expect(partitions["0"]).to eq(7)
-            # unlike the base, skip mode does not decorate a numeric partitions entry
             expect(partitions).not_to have_key("0_d")
             expect(partitions["1"]["a_d"]).to eq(1)
           end

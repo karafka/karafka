@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# With `skip_unfetched_partitions` on, the emitted statistics must not decorate the partitions
+# With `fetched_partitions_only` on, the emitted statistics must not decorate the partitions
 # owned by another member of the consumer group. A second raw client joins the same group and
 # takes one of the two partitions, so the Karafka consumer sees one partition fetched and one
 # not.
 
 setup_karafka do |config|
-  config.internal.statistics.consumer_groups.skip_unfetched_partitions = true
+  config.internal.statistics.consumer_groups.fetched_partitions_only = true
 end
 
 draw_routes do

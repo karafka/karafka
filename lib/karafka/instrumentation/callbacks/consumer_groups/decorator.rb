@@ -13,19 +13,14 @@ module Karafka
         # alter the callback that uses it.
         class Decorator < Karafka::Core::Monitoring::StatisticsDecorator
           include Helpers::ConfigImporter.new(
-            skip_unfetched_partitions: %i[internal statistics consumer_groups skip_unfetched_partitions]
+            fetched_partitions_only: %i[internal statistics consumer_groups fetched_partitions_only]
           )
 
           # librdkafka `fetch_state` values of partitions this consumer does not fetch: `none`
           # (not assigned to this client, so owned by another group member) and `stopped`
-          # (fetching stopped, e.g. during a revocation). A paused partition keeps `active`
-          # because pausing only sets a flag on the toppar, so pausing never removes its
-          # decoration.
-          #
-          # @see https://github.com/confluentinc/librdkafka/blob/master/src/rdkafka_partition.h#L303
-          #   the fetch state enum. `rd_kafka_toppar_fetch_stopped` (rdkafka_partition.c:1855)
-          #   sets `stopped`; `rd_kafka_toppar_pause_resume` (rdkafka_partition.c:2008) does
-          #   not change the fetch state
+          # (fetching stopped, e.g. during a revocation). Pausing never removes the decoration:
+          # `rd_kafka_toppar_pause_resume` in `rdkafka_partition.c` only sets a flag on the
+          # toppar and never changes the fetch state, so a paused partition keeps `active`.
           SKIP_FETCH_STATES = { "none" => true, "stopped" => true }.freeze
 
           private_constant :SKIP_FETCH_STATES
@@ -34,14 +29,14 @@ module Karafka
 
           # Skips the decoration of the partitions this consumer does not fetch (and of the
           # topic-level `-1` partition) when
-          # `config.internal.statistics.consumer_groups.skip_unfetched_partitions` is on.
+          # `config.internal.statistics.consumer_groups.fetched_partitions_only` is on.
           # When it is off, decorates all partitions exactly as the base does.
           #
           # @param previous [Object] previous partitions hash of the given topic (can be nil)
           # @param partitions [Hash] partition id => partition stats hash
           # @param change_d [Integer] time delta in ms
           def diff_partitions(previous, partitions, change_d)
-            return super unless skip_unfetched_partitions
+            return super unless fetched_partitions_only
 
             filled_previous = previous || EMPTY_HASH
 

@@ -79,9 +79,9 @@ RSpec.describe_current do
     end
   end
 
-  context "when skip_unfetched_partitions is on" do
+  context "when fetched_partitions_only is on" do
     let(:original_skip) do
-      Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions
+      Karafka::App.config.internal.statistics.consumer_groups.fetched_partitions_only
     end
 
     let(:statistics) do
@@ -102,11 +102,11 @@ RSpec.describe_current do
 
     before do
       original_skip
-      Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions = true
+      Karafka::App.config.internal.statistics.consumer_groups.fetched_partitions_only = true
     end
 
     after do
-      Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions =
+      Karafka::App.config.internal.statistics.consumer_groups.fetched_partitions_only =
         original_skip
     end
 

@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
-# With `skip_unfetched_partitions` on, the emitted statistics must not carry the `_d` / `_fd`
+# With `fetched_partitions_only` on, the emitted statistics must not carry the `_d` / `_fd`
 # keys of the topic-level `-1` partition while the fetched partitions keep their decoration.
 
 setup_karafka do |config|
-  config.internal.statistics.consumer_groups.skip_unfetched_partitions = true
+  config.internal.statistics.consumer_groups.fetched_partitions_only = true
 end
 
 draw_routes do
