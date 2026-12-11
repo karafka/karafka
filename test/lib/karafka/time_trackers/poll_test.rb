@@ -15,8 +15,8 @@ describe_current do
       tracker.checkpoint
     end
 
-    it { refute_predicate tracker, :exceeded? }
-    it { assert_predicate tracker, :retryable? }
+    it { assert_same false, tracker.exceeded? }
+    it { assert_same true, tracker.retryable? }
     # Compensate for slow CI
     it { assert_in_delta 997, tracker.remaining, 50 }
     it { assert_equal 1, tracker.attempts }
@@ -37,8 +37,8 @@ describe_current do
       tracker.checkpoint
     end
 
-    it { assert_predicate tracker, :exceeded? }
-    it { assert_predicate tracker, :retryable? }
+    it { assert_same true, tracker.exceeded? }
+    it { assert_same true, tracker.retryable? }
     it { assert_in_delta(-1, tracker.remaining, 1) }
     it { assert_equal 1, tracker.attempts }
 
@@ -60,8 +60,8 @@ describe_current do
       end
     end
 
-    it { refute_predicate tracker, :exceeded? }
-    it { refute_predicate tracker, :retryable? }
+    it { assert_same false, tracker.exceeded? }
+    it { assert_same false, tracker.retryable? }
     it { assert_in_delta 250, tracker.remaining, 50 }
     it { assert_equal 3, tracker.attempts }
 
@@ -81,8 +81,8 @@ describe_current do
       tracker.checkpoint
     end
 
-    it { refute_predicate tracker, :exceeded? }
-    it { assert_predicate tracker, :retryable? }
+    it { assert_same false, tracker.exceeded? }
+    it { assert_same true, tracker.retryable? }
     it { assert_in_delta 5, tracker.remaining, 4 }
     it { assert_equal 1, tracker.attempts }
 
@@ -104,8 +104,8 @@ describe_current do
       end
     end
 
-    it { refute_predicate tracker, :exceeded? }
-    it { refute_predicate tracker, :retryable? }
+    it { assert_same false, tracker.exceeded? }
+    it { assert_same false, tracker.retryable? }
     it { assert_in_delta 105, tracker.remaining, 4 }
     it { assert_equal 2, tracker.attempts }
   end

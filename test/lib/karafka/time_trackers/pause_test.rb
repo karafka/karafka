@@ -21,8 +21,8 @@ describe_current do
     let(:exponential_backoff) { false }
 
     context "when pause tracker is created" do
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
 
@@ -32,8 +32,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -45,8 +45,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -58,8 +58,8 @@ describe_current do
         tracker.increment
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -72,8 +72,8 @@ describe_current do
         end
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 5, tracker.attempt }
     end
 
@@ -86,8 +86,8 @@ describe_current do
         tracker.resume
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -101,8 +101,8 @@ describe_current do
         tracker.reset
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
 
@@ -111,8 +111,8 @@ describe_current do
 
       before { tracker.hold }
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
     end
 
     context "when expired and held" do
@@ -122,8 +122,8 @@ describe_current do
         tracker.hold
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
     end
 
     context "when held and paused over timeout" do
@@ -134,8 +134,8 @@ describe_current do
         tracker.pause
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 10, tracker.current_timeout }
     end
   end
@@ -146,8 +146,8 @@ describe_current do
     let(:exponential_backoff) { false }
 
     context "when pause tracker is created" do
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
 
@@ -157,8 +157,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -171,8 +171,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -184,8 +184,8 @@ describe_current do
         tracker.increment
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -198,8 +198,8 @@ describe_current do
         tracker.resume
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -213,8 +213,8 @@ describe_current do
         tracker.reset
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
   end
@@ -225,8 +225,8 @@ describe_current do
     let(:exponential_backoff) { true }
 
     context "when pause tracker is created" do
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
 
@@ -236,8 +236,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -249,8 +249,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -262,8 +262,8 @@ describe_current do
         tracker.increment
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -276,8 +276,8 @@ describe_current do
         tracker.resume
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -291,8 +291,8 @@ describe_current do
         tracker.reset
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
   end
@@ -303,8 +303,8 @@ describe_current do
     let(:exponential_backoff) { false }
 
     context "when pause tracker is created" do
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
 
@@ -314,8 +314,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -326,8 +326,8 @@ describe_current do
         tracker.expire
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -339,8 +339,8 @@ describe_current do
         tracker.increment
       end
 
-      it { refute_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -352,8 +352,8 @@ describe_current do
         tracker.increment
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { assert_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -366,8 +366,8 @@ describe_current do
         tracker.resume
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 1, tracker.attempt }
     end
 
@@ -381,8 +381,8 @@ describe_current do
         tracker.reset
       end
 
-      it { assert_predicate tracker, :expired? }
-      it { refute_predicate tracker, :paused? }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
       it { assert_equal 0, tracker.attempt }
     end
   end
