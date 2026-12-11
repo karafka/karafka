@@ -366,6 +366,13 @@ module Karafka
             #   it.
             setting :decorator_class, default: Instrumentation::Callbacks::ConsumerGroups::Decorator
 
+            # option skip_unfetched_partitions [Boolean] when true, the default decorator skips
+            #   the delta and freeze-duration decoration of the partitions this consumer does
+            #   not fetch (`fetch_state` `none` or `stopped`) and of the topic-level `-1`
+            #   partition, saving decoration CPU and memory on groups with many partitions.
+            #   A paused partition reports `fetch_state` `active`, so it keeps being decorated.
+            setting :skip_unfetched_partitions, default: false
+
             # Active refreshing of watermarks and lags for long-paused partitions (Pro).
             # librdkafka only updates watermark offsets and lags from fetch responses, so
             # partitions paused for a long time report frozen values in statistics. When

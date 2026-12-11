@@ -143,6 +143,7 @@ module Karafka
           nested(:statistics) do
             nested(:consumer_groups) do
               required(:decorator_class) { |val| !val.nil? }
+              required(:skip_unfetched_partitions) { |val| [true, false].include?(val) }
 
               nested(:lag_compensation) do
                 required(:interval) { |val| val.is_a?(Integer) && val >= 0 }

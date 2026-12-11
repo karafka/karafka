@@ -108,6 +108,7 @@ RSpec.describe_current do
         statistics: {
           consumer_groups: {
             decorator_class: Karafka::Instrumentation::Callbacks::ConsumerGroups::Decorator,
+            skip_unfetched_partitions: false,
             lag_compensation: {
               interval: 0,
               pause_age: 30_000
@@ -864,6 +865,14 @@ RSpec.describe_current do
 
     context "when statistics decorator_class is missing" do
       before { config[:internal][:statistics][:consumer_groups].delete(:decorator_class) }
+
+      it { expect(contract.call(config)).not_to be_success }
+    end
+
+    context "when statistics skip_unfetched_partitions is not a boolean" do
+      before do
+        config[:internal][:statistics][:consumer_groups][:skip_unfetched_partitions] = "yes"
+      end
 
       it { expect(contract.call(config)).not_to be_success }
     end
