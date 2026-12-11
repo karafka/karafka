@@ -4,7 +4,7 @@ module Karafka
   module Routing
     module Features
       module ShareGroups
-        class Deserializing < Base
+        class Deserializers < Base
           # Config of this feature
           Config = Struct.new(
             :active,

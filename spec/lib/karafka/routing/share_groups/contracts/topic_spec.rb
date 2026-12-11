@@ -9,7 +9,7 @@ RSpec.describe_current do
       name: "name",
       active: true,
       consumer: Class.new(Karafka::ShareConsumer),
-      deserializing: {},
+      deserializers: {},
       kafka: { "bootstrap.servers": "localhost:9092" },
       max_messages: 10,
       max_wait_time: 10_000,

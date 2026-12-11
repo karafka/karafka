@@ -4,7 +4,7 @@ module Karafka
   module Routing
     module Features
       module ConsumerGroups
-        class Deserializing < Base
+        class Deserializers < Base
           # Routing topic deserializers API. It allows to configure deserializers for various
           # components of each message.
           module Topic
@@ -31,11 +31,12 @@ module Karafka
             def deserializing(payload: UNSET, key: UNSET, headers: UNSET, parallel: false)
               defaults = Karafka::Deserializing::Deserializers
 
+              # Defaults are frozen so Ractor workers can share them in parallel deserialization
               @deserializing ||= Config.new(
                 active: true,
-                payload: UNSET.equal?(payload) ? defaults::Payload.new : payload,
-                key: UNSET.equal?(key) ? defaults::Key.new : key,
-                headers: UNSET.equal?(headers) ? defaults::Headers.new : headers,
+                payload: UNSET.equal?(payload) ? defaults::Payload.new.freeze : payload,
+                key: UNSET.equal?(key) ? defaults::Key.new.freeze : key,
+                headers: UNSET.equal?(headers) ? defaults::Headers.new.freeze : headers,
                 parallel: parallel
               )
             end
@@ -62,7 +63,7 @@ module Karafka
             # @return [Hash] topic setup hash
             def to_h
               super.merge(
-                deserializing: deserializing.to_h
+                deserializers: deserializing.to_h
               ).freeze
             end
           end

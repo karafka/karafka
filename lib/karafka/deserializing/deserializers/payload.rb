@@ -5,7 +5,7 @@ module Karafka
     # Module for all supported by default deserializers.
     module Deserializers
       # Default Karafka Json deserializer for loading JSON data in payload.
-      class Payload < Base
+      class Payload
         # @param message [Karafka::Messages::Message] Message object that we want to deserialize
         # @return [Hash, nil] hash with deserialized JSON data or nil for tombstone messages
         def call(message)

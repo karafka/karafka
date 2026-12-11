@@ -4,7 +4,7 @@ module Karafka
   module Deserializing
     module Deserializers
       # Default message key deserializer
-      class Key < Base
+      class Key
         # @param metadata [Karafka::Messages::Metadata] metadata object from which we obtain the
         #   `#raw_key`
         # @return [String, nil] expected message key in a string format or nil if no key

@@ -3,8 +3,8 @@
 module Karafka
   module Routing
     module Features
-      module ConsumerGroups
-        class Deserializing < Base
+      module ShareGroups
+        class Deserializers < Base
           # This feature validation contracts
           module Contracts
             # Basic validation of the Kafka expected config details
@@ -15,13 +15,12 @@ module Karafka
                 ).fetch("en").fetch("validations").fetch("routing").fetch("topic")
               end
 
-              nested :deserializing do
+              nested :deserializers do
                 # Always enabled
                 required(:active) { |val| val == true }
                 required(:payload) { |val| val.respond_to?(:call) }
                 required(:headers) { |val| val.respond_to?(:call) }
                 required(:key) { |val| val.respond_to?(:call) }
-                required(:parallel) { |val| [true, false].include?(val) }
               end
             end
           end

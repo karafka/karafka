@@ -5,7 +5,7 @@ describe_current do
 
   let(:params) do
     metadata = Karafka::Messages::Metadata.new
-    metadata["deserializers"] = Karafka::Routing::Features::ConsumerGroups::Deserializing::Config.new(
+    metadata["deserializers"] = Karafka::Routing::Features::ConsumerGroups::Deserializers::Config.new(
       payload: deserializer
     )
 
@@ -13,16 +13,6 @@ describe_current do
       raw_payload,
       metadata
     )
-  end
-
-  describe "#initialize" do
-    it "inherits from Base" do
-      assert_equal Karafka::Deserializing::Deserializers::Base, described_class.superclass
-    end
-
-    it "is frozen for Ractor shareability" do
-      assert_predicate deserializer, :frozen?
-    end
   end
 
   describe "#call" do

@@ -6,7 +6,7 @@ module Karafka
   module Deserializing
     module Deserializers
       # Default message headers deserializer
-      class Headers < Base
+      class Headers
         # @param metadata [Karafka::Messages::Metadata] metadata object from which we obtain the
         #   `#raw_headers`
         # @return [Hash] expected message headers hash

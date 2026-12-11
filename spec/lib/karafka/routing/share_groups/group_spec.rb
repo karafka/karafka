@@ -70,7 +70,7 @@ RSpec.describe Karafka::Routing::ShareGroups::Group do
     end
 
     # Consumer-group-only routing features are prepended onto the consumer topic only and do not
-    # leak onto the share topic. Features share groups also need (pausing, deserializing) are
+    # leak onto the share topic. Features share groups also need (pausing, deserializers) are
     # duplicated under `Features::ShareGroups::*` and are covered separately below.
     %i[dead_letter_queue declaratives config].each do |feature|
       it "expect a consumer topic to respond to :#{feature} and a share topic not to" do
@@ -100,15 +100,15 @@ RSpec.describe Karafka::Routing::ShareGroups::Group do
 
     # Deserializers are provided for both modes in the same format (a per-mode feature prepended
     # onto each topic class), since share groups also process message payloads, keys and headers.
-    it "expect both consumer and share topics to expose active deserializing" do
-      expect(consumer_topic).to respond_to(:deserializing)
-      expect(share_topic).to respond_to(:deserializing)
-      expect(share_topic.deserializing).to be_active
+    it "expect both consumer and share topics to expose active deserializers" do
+      expect(consumer_topic).to respond_to(:deserializers)
+      expect(share_topic).to respond_to(:deserializers)
+      expect(share_topic.deserializers).to be_active
     end
 
-    it "expect the share topic to_h to include pause and deserializing" do
-      expect(consumer_topic.to_h).to include(:deserializing, :pause)
-      expect(share_topic.to_h).to include(:deserializing, :pause)
+    it "expect the share topic to_h to include pause and deserializers" do
+      expect(consumer_topic.to_h).to include(:deserializers, :pause)
+      expect(share_topic.to_h).to include(:deserializers, :pause)
     end
   end
 
@@ -129,7 +129,7 @@ RSpec.describe Karafka::Routing::ShareGroups::Group do
         defaults do
           config(partitions: 2)
           dead_letter_queue(topic: "dlq", independent: true)
-          deserializing(payload: deserializer)
+          deserializers(payload: deserializer)
         end
 
         consumer_group "cg" do
@@ -146,12 +146,12 @@ RSpec.describe Karafka::Routing::ShareGroups::Group do
       expect(consumer_topic.declaratives.partitions).to eq(2)
       expect(consumer_topic.dead_letter_queue.topic).to eq("dlq")
       expect(consumer_topic.dead_letter_queue.independent).to be(true)
-      expect(consumer_topic.deserializing.payload).to eq(payload_deserializer)
+      expect(consumer_topic.deserializers.payload).to eq(payload_deserializer)
     end
 
     it "expect share topics not to get any of the defaults" do
       expect(share_topic.to_h).not_to include(:declaratives, :dead_letter_queue)
-      expect(share_topic.deserializing.payload).to be_a(Karafka::Deserializing::Deserializers::Payload)
+      expect(share_topic.deserializers.payload).to be_a(Karafka::Deserializers::Payload)
     end
   end
 

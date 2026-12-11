@@ -4,7 +4,7 @@ module Karafka
   module Routing
     module Features
       module ShareGroups
-        class Deserializing < Base
+        class Deserializers < Base
           # Routing topic deserializers API. It allows to configure deserializers for various
           # components of each message.
           module Topic
@@ -56,7 +56,7 @@ module Karafka
             # @return [Hash] topic setup hash
             def to_h
               super.merge(
-                deserializing: deserializing.to_h
+                deserializers: deserializing.to_h
               ).freeze
             end
           end

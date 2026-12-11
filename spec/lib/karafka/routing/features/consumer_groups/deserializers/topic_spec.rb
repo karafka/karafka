@@ -20,6 +20,12 @@ RSpec.describe_current do
       it "sets default headers deserializer" do
         expect(topic.deserializing.headers).to be_a(default_headers_deserializer)
       end
+
+      it "freezes the default deserializers so Ractor workers can share them" do
+        deserializing = topic.deserializing
+
+        expect([deserializing.payload, deserializing.key, deserializing.headers]).to all(be_frozen)
+      end
     end
 
     context "when custom deserializers are specified" do
@@ -116,8 +122,8 @@ RSpec.describe_current do
   end
 
   describe "#to_h" do
-    it "includes deserializing in the topic hash" do
-      expect(topic.to_h[:deserializing]).to eq(topic.deserializing.to_h)
+    it "includes deserializers in the topic hash" do
+      expect(topic.to_h[:deserializers]).to eq(topic.deserializing.to_h)
     end
   end
 end

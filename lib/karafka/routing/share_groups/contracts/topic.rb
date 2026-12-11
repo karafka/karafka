@@ -7,7 +7,7 @@ module Karafka
         # Share group topic (KIP-932 / Queues for Kafka) validation rules.
         #
         # Mirrors the consumer-group {Topic} contract for the attributes share topics share with
-        # consumer topics (including `deserializing`, since share groups also process message
+        # consumer topics (including `deserializers`, since share groups also process message
         # payloads, keys and headers), but omits consumer-group-only routing features that are not
         # prepended onto share topics. Reuses the `routing.topic` locale messages.
         class Topic < Karafka::Contracts::Base
@@ -31,7 +31,7 @@ module Karafka
             [[%w[name], :regexp_subscription_not_supported]]
           end
 
-          required(:deserializing) { |val| !val.nil? }
+          required(:deserializers) { |val| !val.nil? }
           required(:id) { |val| val.is_a?(String) && Karafka::Contracts::KAFKA_IDS_REGEXP.match?(val) }
           required(:kafka) { |val| val.is_a?(Hash) && !val.empty? }
           required(:max_messages) { |val| val.is_a?(Integer) && val >= 1 }

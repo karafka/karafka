@@ -71,7 +71,7 @@ RSpec.describe_current do
 
   describe "#to_h" do
     it "includes deserializers in the topic hash" do
-      expect(topic.to_h[:deserializing]).to eq(topic.deserializing.to_h)
+      expect(topic.to_h[:deserializers]).to eq(topic.deserializing.to_h)
     end
   end
 end

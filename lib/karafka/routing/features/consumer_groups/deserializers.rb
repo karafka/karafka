@@ -6,7 +6,7 @@ module Karafka
       module ConsumerGroups
         # Namespace for feature allowing to configure deserializers for payload, key and headers
         # Also handles parallel deserialization via Ractors when enabled
-        class Deserializing < Base
+        class Deserializers < Base
           class << self
             # Initializes the Ractor pool if parallel deserializing is enabled
             # No explicit shutdown needed - Ruby terminates Ractors automatically on process exit
