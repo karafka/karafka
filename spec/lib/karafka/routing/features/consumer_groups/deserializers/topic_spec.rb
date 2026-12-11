@@ -21,10 +21,16 @@ RSpec.describe_current do
         expect(topic.deserializing.headers).to be_a(default_headers_deserializer)
       end
 
-      it "freezes the default deserializers so Ractor workers can share them" do
-        deserializing = topic.deserializing
+      it "freezes the default payload deserializer so Ractor workers can share it" do
+        expect(topic.deserializing.payload).to be_frozen
+      end
 
-        expect([deserializing.payload, deserializing.key, deserializing.headers]).to all(be_frozen)
+      it "does not freeze the default key deserializer" do
+        expect(topic.deserializing.key).not_to be_frozen
+      end
+
+      it "does not freeze the default headers deserializer" do
+        expect(topic.deserializing.headers).not_to be_frozen
       end
     end
 

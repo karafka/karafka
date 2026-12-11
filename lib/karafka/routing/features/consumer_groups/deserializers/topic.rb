@@ -31,12 +31,13 @@ module Karafka
             def deserializing(payload: UNSET, key: UNSET, headers: UNSET, parallel: false)
               defaults = Karafka::Deserializing::Deserializers
 
-              # Defaults are frozen so Ractor workers can share them in parallel deserialization
+              # The default payload deserializer is frozen so Ractor workers can share it in parallel
+              # deserialization
               @deserializing ||= Config.new(
                 active: true,
                 payload: UNSET.equal?(payload) ? defaults::Payload.new.freeze : payload,
-                key: UNSET.equal?(key) ? defaults::Key.new.freeze : key,
-                headers: UNSET.equal?(headers) ? defaults::Headers.new.freeze : headers,
+                key: UNSET.equal?(key) ? defaults::Key.new : key,
+                headers: UNSET.equal?(headers) ? defaults::Headers.new : headers,
                 parallel: parallel
               )
             end
