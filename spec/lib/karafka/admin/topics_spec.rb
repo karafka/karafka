@@ -965,4 +965,85 @@ RSpec.describe_current do
       end
     end
   end
+
+  describe "when a topic name has a null byte" do
+    let(:null_name) { "#{SecureRandom.uuid}\0x" }
+    let(:instance) { described_class.new }
+
+    before do
+      allow(described_class).to receive(:new).and_return(instance)
+      allow(instance).to receive(:with_admin)
+      allow(instance).to receive(:with_consumer)
+    end
+
+    it "expect create to raise without calling Kafka" do
+      expect { described_class.create(null_name, 1, 1) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect delete to raise without calling Kafka" do
+      expect { described_class.delete(null_name) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect create_partitions to raise without calling Kafka" do
+      expect { described_class.create_partitions(null_name, 2) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect read to raise without calling Kafka" do
+      expect { described_class.read(null_name, 0, 1) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_consumer)
+    end
+
+    it "expect read_watermark_offsets to raise for a name without calling Kafka" do
+      expect { described_class.read_watermark_offsets(null_name, 0) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect read_watermark_offsets to raise for a hash key without calling Kafka" do
+      expect { described_class.read_watermark_offsets({ null_name => [0] }) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect read_partition_offsets to raise without calling Kafka" do
+      expect { described_class.read_partition_offsets({ null_name => [{ partition: 0, offset: :latest }] }) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect delete_records to raise without calling Kafka" do
+      expect { described_class.delete_records(null_name => [{ partition: 0, offset: 1 }]) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect info to raise without calling Kafka" do
+      expect { described_class.info(null_name) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+
+    it "expect describe to raise without calling Kafka" do
+      expect { described_class.describe(name, null_name) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin)
+    end
+  end
 end

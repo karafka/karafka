@@ -381,4 +381,41 @@ RSpec.describe_current do
       it { expect(all.map(&:resource_type)).to include(:transactional_id) }
     end
   end
+
+  describe "when the resource name has a null byte" do
+    let(:instance) { described_class.new }
+    let(:null_acl) do
+      described_class.new(
+        resource_type: :group,
+        resource_name: "#{SecureRandom.uuid}\0x",
+        resource_pattern_type: :literal,
+        principal: "User:*",
+        operation: :read,
+        permission_type: :allow
+      )
+    end
+
+    before { allow(instance).to receive(:with_admin_wait) }
+
+    it "expect create to raise without calling Kafka" do
+      expect { instance.create(null_acl) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin_wait)
+    end
+
+    it "expect delete to raise without calling Kafka" do
+      expect { instance.delete(null_acl) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin_wait)
+    end
+
+    it "expect describe to raise without calling Kafka" do
+      expect { instance.describe(null_acl) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin_wait)
+    end
+  end
 end
