@@ -24,7 +24,7 @@ describe_current do
   let(:time_now) { Time.now }
 
   before do
-    # Read before the stub, as the lazy `let` would otherwise call the stubbed `Time.now`
+    # `Time.now` is stubbed here, so the lazy `let` has to be read first
     current_time = time_now
     Time.stubs(:now).returns(current_time)
   end
