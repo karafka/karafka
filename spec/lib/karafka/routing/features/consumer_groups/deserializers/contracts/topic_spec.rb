@@ -46,4 +46,14 @@ RSpec.describe_current do
 
     it { expect(validation).not_to be_success }
   end
+
+  context "when parallel is not a boolean" do
+    before { config[:deserializers][:parallel] = "yes" }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports the parallel format error" do
+      expect(validation.errors).to eq("deserializers.parallel": "needs to be either true or false")
+    end
+  end
 end
