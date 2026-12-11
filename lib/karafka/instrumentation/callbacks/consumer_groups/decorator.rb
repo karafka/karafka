@@ -47,8 +47,10 @@ module Karafka
 
             partitions.each_pair do |pid, partition|
               next if pid == "-1"
-              # The base only recurses into Hash values, so non-Hash entries are skipped
-              # here the same way instead of reaching `diff_all` and raising.
+              # The base decorates numeric partitions-hash entries and ignores other non-Hash
+              # values. Real librdkafka partition entries are always Hashes, so skipping
+              # non-Hash ones here keeps the real output unchanged and avoids `diff_all`
+              # raising on them.
               next unless partition.is_a?(Hash)
               next if SKIP_FETCH_STATES.key?(partition["fetch_state"])
 

@@ -122,9 +122,11 @@ RSpec.describe_current do
             }
           end
 
-          it "expect not to raise and to skip it, same as the base does" do
+          it "expect not to raise and to skip it (real librdkafka partitions are always Hashes)" do
             expect { decorated }.not_to raise_error
             expect(partitions["0"]).to eq(7)
+            # unlike the base, skip mode does not decorate a numeric partitions entry
+            expect(partitions).not_to have_key("0_d")
             expect(partitions["1"]["a_d"]).to eq(1)
           end
         end
