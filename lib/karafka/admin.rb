@@ -523,12 +523,6 @@ module Karafka
       Contracts::TopicNames.new.validate!({ topic_names: topic_names })
     end
 
-    # @param resource_names [Array<String, nil>] resource names to validate
-    # @raise [Karafka::Errors::InvalidConfigurationError] when any of the names has a null byte
-    def validate_resource_names!(resource_names)
-      Contracts::ResourceNames.new.validate!({ resource_names: resource_names })
-    end
-
     # Adds a new callback for given rdkafka instance for oauth token refresh (if needed)
     #
     # @param id [String, Symbol] unique (for the lifetime of instance) id that we use for

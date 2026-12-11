@@ -401,17 +401,13 @@ module Karafka
       def delete_offsets(group_id, topics_with_partitions)
         validate_group_ids!([group_id])
 
-        if topics_with_partitions.is_a?(Hash)
-          validate_topic_names!(topics_with_partitions.keys)
-        else
-          validate_topic_names!(topics_with_partitions)
-        end
-
         tpl = Rdkafka::Consumer::TopicPartitionList.new
 
         if topics_with_partitions.is_a?(Hash)
+          validate_topic_names!(topics_with_partitions.keys)
           topics_with_partitions.each { |topic, partitions| tpl.add_topic(topic, partitions) }
         else
+          validate_topic_names!(topics_with_partitions)
           topics_with_partitions.each do |topic|
             tpl.add_topic(topic, topics_admin.info(topic)[:partition_count])
           end

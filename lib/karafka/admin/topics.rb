@@ -267,6 +267,8 @@ module Karafka
         end
       end
 
+      # Deletes a given topic
+      #
       # @param topic_name [String] topic name
       #
       # @return [void]

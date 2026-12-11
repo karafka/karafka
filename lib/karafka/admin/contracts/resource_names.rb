@@ -3,7 +3,7 @@
 module Karafka
   class Admin
     module Contracts
-      # Contract for resource names passed to the configs and ACLs admin APIs
+      # Contract for resource names passed to the configs admin API
       class ResourceNames < Karafka::Contracts::Base
         configure do |config|
           config.error_messages = YAML.safe_load_file(

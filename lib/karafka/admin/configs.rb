@@ -119,6 +119,12 @@ module Karafka
           yield(admin).wait(max_wait_timeout_ms: self.class.max_wait_time)
         end
       end
+
+      # @param resource_names [Array<String>] resource names to validate
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the names has a null byte
+      def validate_resource_names!(resource_names)
+        Contracts::ResourceNames.new.validate!({ resource_names: resource_names })
+      end
     end
   end
 end

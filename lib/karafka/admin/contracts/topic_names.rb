@@ -3,7 +3,7 @@
 module Karafka
   class Admin
     module Contracts
-      # Contract for topic names passed to the topics admin API
+      # Contract for topic names passed to the topics and consumer groups admin APIs
       class TopicNames < Karafka::Contracts::Base
         configure do |config|
           config.error_messages = YAML.safe_load_file(

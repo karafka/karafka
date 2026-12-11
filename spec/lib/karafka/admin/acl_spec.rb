@@ -159,6 +159,45 @@ RSpec.describe_current do
       it { expect(creation.last.resource_name).to eq(resource_name) }
       it { expect(creation.last.resource_type).to eq(resource_type) }
     end
+
+    context "when the resource name, principal or host has a null byte" do
+      let(:instance) { described_class.new }
+
+      before { allow(instance).to receive(:with_admin_wait) }
+
+      context "when it is the resource name" do
+        let(:resource_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.create(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the principal" do
+        let(:principal) { "User:alice\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.create(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the host" do
+        let(:host) { "*\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.create(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+    end
   end
 
   describe "#delete" do
@@ -267,6 +306,45 @@ RSpec.describe_current do
       it { expect(deletion.last.resource_type).to eq(resource_type) }
       it { expect(deletion.size).to eq(2) }
     end
+
+    context "when the resource name, principal or host has a null byte" do
+      let(:instance) { described_class.new }
+
+      before { allow(instance).to receive(:with_admin_wait) }
+
+      context "when it is the resource name" do
+        let(:resource_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.delete(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the principal" do
+        let(:principal) { "User:alice\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.delete(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the host" do
+        let(:host) { "*\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.delete(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+    end
   end
 
   describe "#describe" do
@@ -351,6 +429,45 @@ RSpec.describe_current do
       it { expect(describing(2).map(&:resource_type).uniq).to eq([:transactional_id]) }
       it { expect(describing(2).map(&:resource_name).uniq).to eq([resource_name]) }
     end
+
+    context "when the resource name, principal or host has a null byte" do
+      let(:instance) { described_class.new }
+
+      before { allow(instance).to receive(:with_admin_wait) }
+
+      context "when it is the resource name" do
+        let(:resource_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.describe(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the principal" do
+        let(:principal) { "User:alice\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.describe(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the host" do
+        let(:host) { "*\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.describe(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+    end
   end
 
   describe "#all" do
@@ -379,98 +496,6 @@ RSpec.describe_current do
       it { expect(all).not_to be_empty }
       it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
       it { expect(all.map(&:resource_type)).to include(:transactional_id) }
-    end
-  end
-
-  describe "when the resource name has a null byte" do
-    let(:instance) { described_class.new }
-    let(:null_acl) do
-      described_class.new(
-        resource_type: :group,
-        resource_name: "#{SecureRandom.uuid}\0x",
-        resource_pattern_type: :literal,
-        principal: "User:*",
-        operation: :read,
-        permission_type: :allow
-      )
-    end
-
-    before { allow(instance).to receive(:with_admin_wait) }
-
-    it "expect create to raise without calling Kafka" do
-      expect { instance.create(null_acl) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
-
-      expect(instance).not_to have_received(:with_admin_wait)
-    end
-
-    it "expect delete to raise without calling Kafka" do
-      expect { instance.delete(null_acl) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
-
-      expect(instance).not_to have_received(:with_admin_wait)
-    end
-
-    it "expect describe to raise without calling Kafka" do
-      expect { instance.describe(null_acl) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
-
-      expect(instance).not_to have_received(:with_admin_wait)
-    end
-  end
-
-  describe "when the principal or host has a null byte" do
-    let(:instance) { described_class.new }
-
-    before { allow(instance).to receive(:with_admin_wait) }
-
-    it "expect create to raise for a principal without calling Kafka" do
-      acl = described_class.new(
-        resource_type: :topic,
-        resource_name: SecureRandom.uuid,
-        resource_pattern_type: :literal,
-        principal: "User:alice\0x",
-        operation: :read,
-        permission_type: :allow
-      )
-
-      expect { instance.create(acl) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
-
-      expect(instance).not_to have_received(:with_admin_wait)
-    end
-
-    it "expect delete to raise for a principal without calling Kafka" do
-      acl = described_class.new(
-        resource_type: :topic,
-        resource_name: SecureRandom.uuid,
-        resource_pattern_type: :literal,
-        principal: "User:alice\0x",
-        operation: :any,
-        permission_type: :any
-      )
-
-      expect { instance.delete(acl) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
-
-      expect(instance).not_to have_received(:with_admin_wait)
-    end
-
-    it "expect describe to raise for a host without calling Kafka" do
-      acl = described_class.new(
-        resource_type: :topic,
-        resource_name: SecureRandom.uuid,
-        resource_pattern_type: :literal,
-        principal: "User:*",
-        host: "*\0x",
-        operation: :read,
-        permission_type: :allow
-      )
-
-      expect { instance.describe(acl) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
-
-      expect(instance).not_to have_received(:with_admin_wait)
     end
   end
 end

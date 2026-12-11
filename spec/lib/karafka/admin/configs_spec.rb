@@ -99,6 +99,25 @@ RSpec.describe_current do
         expect { result }.to raise_error(Rdkafka::RdkafkaError, /conflict/)
       end
     end
+
+    context "when a resource name has a null byte" do
+      let(:instance) { described_class.new }
+      let(:null_resource) do
+        described_class::Resource.new(type: :group, name: "#{SecureRandom.uuid}\0x")
+      end
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin_wait)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.describe(null_resource) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin_wait)
+      end
+    end
   end
 
   describe "#alter" do
@@ -291,31 +310,26 @@ RSpec.describe_current do
           .to((threads_before.to_i + 1).to_s)
       end
     end
-  end
 
-  describe "when a resource name has a null byte" do
-    let(:instance) { described_class.new }
-    let(:resource) { described_class::Resource.new(type: :group, name: "#{SecureRandom.uuid}\0x") }
+    context "when a resource name has a null byte" do
+      let(:instance) { described_class.new }
+      let(:null_resource) do
+        described_class::Resource.new(type: :group, name: "#{SecureRandom.uuid}\0x")
+      end
 
-    before do
-      allow(described_class).to receive(:new).and_return(instance)
-      allow(instance).to receive(:with_admin_wait)
-    end
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin_wait)
+      end
 
-    it "expect describe to raise without calling Kafka" do
-      expect { described_class.describe(resource) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+      it "expect to raise without calling Kafka" do
+        null_resource.set("retention.ms", "1000")
 
-      expect(instance).not_to have_received(:with_admin_wait)
-    end
+        expect { described_class.alter(null_resource) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
 
-    it "expect alter to raise without calling Kafka" do
-      resource.set("retention.ms", "1000")
-
-      expect { described_class.alter(resource) }
-        .to raise_error(Karafka::Errors::InvalidConfigurationError)
-
-      expect(instance).not_to have_received(:with_admin_wait)
+        expect(instance).not_to have_received(:with_admin_wait)
+      end
     end
   end
 end
