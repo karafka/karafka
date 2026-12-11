@@ -137,6 +137,11 @@ en:
         missing: needs to be present
         resource_names_format: needs to be an array of names without null bytes
 
+      acl_fields:
+        resource_name_format: needs to be a name without a null byte
+        principal_format: needs to be a name without a null byte
+        host_format: needs to be a name without a null byte
+
     routing:
       without_declarative_definition: lacks explicit declarative topics definition
       groups_names_not_unique: group names must be unique across all group types (consumer and share groups)

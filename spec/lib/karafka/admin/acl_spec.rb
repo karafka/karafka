@@ -418,4 +418,59 @@ RSpec.describe_current do
       expect(instance).not_to have_received(:with_admin_wait)
     end
   end
+
+  describe "when the principal or host has a null byte" do
+    let(:instance) { described_class.new }
+
+    before { allow(instance).to receive(:with_admin_wait) }
+
+    it "expect create to raise for a principal without calling Kafka" do
+      acl = described_class.new(
+        resource_type: :topic,
+        resource_name: SecureRandom.uuid,
+        resource_pattern_type: :literal,
+        principal: "User:alice\0x",
+        operation: :read,
+        permission_type: :allow
+      )
+
+      expect { instance.create(acl) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin_wait)
+    end
+
+    it "expect delete to raise for a principal without calling Kafka" do
+      acl = described_class.new(
+        resource_type: :topic,
+        resource_name: SecureRandom.uuid,
+        resource_pattern_type: :literal,
+        principal: "User:alice\0x",
+        operation: :any,
+        permission_type: :any
+      )
+
+      expect { instance.delete(acl) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin_wait)
+    end
+
+    it "expect describe to raise for a host without calling Kafka" do
+      acl = described_class.new(
+        resource_type: :topic,
+        resource_name: SecureRandom.uuid,
+        resource_pattern_type: :literal,
+        principal: "User:*",
+        host: "*\0x",
+        operation: :read,
+        permission_type: :allow
+      )
+
+      expect { instance.describe(acl) }
+        .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+      expect(instance).not_to have_received(:with_admin_wait)
+    end
+  end
 end

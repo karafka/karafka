@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Karafka::Admin.seek_consumer_group should raise for a topic name with a null byte instead of
-# moving the offsets of the topic named by the part before it.
+# Karafka::Admin.seek_consumer_group should raise `Karafka::Errors::InvalidConfigurationError`
+# for a topic name with a null byte, before the FFI layer rejects it with `ArgumentError`.
 
 setup_karafka
 
