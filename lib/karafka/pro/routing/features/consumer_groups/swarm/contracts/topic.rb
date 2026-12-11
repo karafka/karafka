@@ -48,13 +48,7 @@ module Karafka
                   required(:active) { |val| val == true }
 
                   required(:nodes) do |val|
-                    next true if val.is_a?(Range)
-                    next true if val.is_a?(Array) && !val.empty? && val.all?(Integer)
-                    next false unless val.is_a?(Hash)
-                    next false if val.empty?
-                    next false unless val.keys.all?(Integer)
-
-                    PartitionsShape.valid?(val.values)
+                    Contracts::Nodes.new.call({ swarm: { nodes: val } }).success?
                   end
                 end
 

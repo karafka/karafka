@@ -86,12 +86,9 @@ module Karafka
                   nodes = swarm[:nodes]
 
                   next unless nodes.is_a?(Hash)
+                  next unless Swarm::Contracts::Nodes.new.call({ swarm: swarm }).success?
 
-                  values = nodes.values
-
-                  next unless Swarm::PartitionsShape.valid?(values)
-
-                  partitions = values.flat_map do |ps|
+                  partitions = nodes.values.flat_map do |ps|
                     ps.is_a?(Range) ? ps.to_a : ps
                   end
 

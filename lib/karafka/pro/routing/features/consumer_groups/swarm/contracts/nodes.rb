@@ -34,20 +34,33 @@ module Karafka
       module Features
         module ConsumerGroups
           class Swarm < Base
-            # Shape check for the values of a swarm nodes hash.
-            module PartitionsShape
-              class << self
-                # @param values [Array] partitions of each of the nodes in the swarm nodes hash
-                # @return [Boolean] true when they are all arrays of partitions ids or all
-                #   closed ranges of partitions ids and empty arrays
-                def valid?(values)
-                  return true if values.all? { |ps| ps.is_a?(Array) && ps.all?(Integer) }
+            module Contracts
+              # Contract to validate the shape of the swarm nodes value
+              class Nodes < Karafka::Contracts::Base
+                configure do |config|
+                  config.error_messages = YAML.safe_load_file(
+                    File.join(Karafka.gem_root, "config", "locales", "pro_errors.yml")
+                  ).fetch("en").fetch("validations").fetch("routing").fetch("topic")
+                end
 
-                  # Partitions ranges are expanded per partition, so they need to be closed
-                  values.all? do |ps|
-                    next true if ps == []
+                nested(:swarm) do
+                  required(:nodes) do |val|
+                    next true if val.is_a?(Range)
+                    next true if val.is_a?(Array) && !val.empty? && val.all?(Integer)
+                    next false unless val.is_a?(Hash)
+                    next false if val.empty?
+                    next false unless val.keys.all?(Integer)
 
-                    ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
+                    values = val.values
+
+                    next true if values.all? { |ps| ps.is_a?(Array) && ps.all?(Integer) }
+
+                    # Partitions ranges are expanded per partition, so they need to be closed
+                    values.all? do |ps|
+                      next true if ps == []
+
+                      ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
+                    end
                   end
                 end
               end
