@@ -1,25 +1,21 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:adapter) { ActiveJob::QueueAdapters::KarafkaAdapter.new }
+describe_current do
+  let(:adapter) { ActiveJob::QueueAdapters::KarafkaAdapter.new }
 
   let(:job) { ActiveJob::Base.new }
   let(:dispatcher) { Karafka::App.config.internal.active_job.dispatcher }
 
   describe "#enqueue_at" do
     it "expect to indicate, that it is not supported" do
-      expect { adapter.enqueue_at(job, 5.minutes.from_now) }.to raise_error(NotImplementedError)
+      assert_raises(NotImplementedError) { adapter.enqueue_at(job, 5.minutes.from_now) }
     end
   end
 
   describe "#enqueue" do
-    before do
-      allow(dispatcher).to receive(:dispatch).with(job)
-    end
-
     it "expect to delegate to a proper dispatcher based on the configuration" do
+      dispatcher.expects(:dispatch).with(job)
       adapter.enqueue(job)
-      expect(dispatcher).to have_received(:dispatch).with(job)
     end
   end
 
@@ -27,20 +23,20 @@ RSpec.describe_current do
     let(:jobs) { [ActiveJob::Base.new, ActiveJob::Base.new] }
 
     before do
-      allow(dispatcher).to receive(:dispatch_many).with(jobs)
+      dispatcher.stubs(:dispatch_many).with(jobs)
     end
 
     it "expect to delegate to a proper dispatcher based on the configuration" do
+      dispatcher.expects(:dispatch_many).with(jobs)
       adapter.enqueue_all(jobs)
-      expect(dispatcher).to have_received(:dispatch_many).with(jobs)
     end
 
     it "expect to return total count of enqueued jobs" do
-      expect(adapter.enqueue_all(jobs)).to eql jobs.size
+      assert_equal jobs.size, adapter.enqueue_all(jobs)
     end
   end
 
   describe ".enqueue_after_transaction_commit?" do
-    it { expect(adapter.enqueue_after_transaction_commit?).to be(true) }
+    it { assert_same true, adapter.enqueue_after_transaction_commit? }
   end
 end

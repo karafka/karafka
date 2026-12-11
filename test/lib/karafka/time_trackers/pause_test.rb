@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:tracker) do
+describe_current do
+  let(:tracker) do
     described_class.new(
       timeout: timeout,
       max_timeout: max_timeout,
@@ -10,7 +10,7 @@ RSpec.describe_current do
   end
 
   before do
-    allow(tracker).to receive(:monotonic_now).and_return(*times.map { |time| time * 1_000 })
+    tracker.stubs(:monotonic_now).returns(*times.map { |time| time * 1_000 })
   end
 
   let(:times) { [0, 0] }
@@ -21,9 +21,9 @@ RSpec.describe_current do
     let(:exponential_backoff) { false }
 
     context "when pause tracker is created" do
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
 
     context "when immediately after paused and incremented" do
@@ -32,9 +32,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when not paused over timeout" do
@@ -45,9 +45,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout" do
@@ -58,9 +58,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout several times" do
@@ -72,9 +72,9 @@ RSpec.describe_current do
         end
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(5) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 5, tracker.attempt }
     end
 
     context "when paused over timeout and resumed" do
@@ -86,9 +86,9 @@ RSpec.describe_current do
         tracker.resume
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout, resumed and reset" do
@@ -101,9 +101,9 @@ RSpec.describe_current do
         tracker.reset
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
 
     context "when held over timeout" do
@@ -111,8 +111,8 @@ RSpec.describe_current do
 
       before { tracker.hold }
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
     end
 
     context "when expired and held" do
@@ -122,8 +122,8 @@ RSpec.describe_current do
         tracker.hold
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
     end
 
     context "when held and paused over timeout" do
@@ -134,9 +134,9 @@ RSpec.describe_current do
         tracker.pause
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.current_timeout).to eq(10) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 10, tracker.current_timeout }
     end
   end
 
@@ -146,9 +146,9 @@ RSpec.describe_current do
     let(:exponential_backoff) { false }
 
     context "when pause tracker is created" do
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
 
     context "when immediately after paused" do
@@ -157,9 +157,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when not paused over timeout nor max timeout" do
@@ -171,9 +171,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over max timeout" do
@@ -184,9 +184,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout and resumed" do
@@ -198,9 +198,9 @@ RSpec.describe_current do
         tracker.resume
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout, resumed and reset" do
@@ -213,9 +213,9 @@ RSpec.describe_current do
         tracker.reset
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
   end
 
@@ -225,9 +225,9 @@ RSpec.describe_current do
     let(:exponential_backoff) { true }
 
     context "when pause tracker is created" do
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
 
     context "when immediately after paused" do
@@ -236,9 +236,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when not paused over timeout nor max timeout" do
@@ -249,9 +249,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over max timeout" do
@@ -262,9 +262,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout and resumed" do
@@ -276,9 +276,9 @@ RSpec.describe_current do
         tracker.resume
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout, resumed and reset" do
@@ -291,9 +291,9 @@ RSpec.describe_current do
         tracker.reset
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
   end
 
@@ -303,9 +303,9 @@ RSpec.describe_current do
     let(:exponential_backoff) { false }
 
     context "when pause tracker is created" do
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
 
     context "when immediately after paused" do
@@ -314,9 +314,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused and manually expired" do
@@ -326,9 +326,9 @@ RSpec.describe_current do
         tracker.expire
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when not paused over timeout nor max timeout" do
@@ -339,9 +339,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(false) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same false, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over max timeout" do
@@ -352,9 +352,9 @@ RSpec.describe_current do
         tracker.increment
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(true) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same true, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout and resumed" do
@@ -366,9 +366,9 @@ RSpec.describe_current do
         tracker.resume
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(1) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 1, tracker.attempt }
     end
 
     context "when paused over timeout, resumed and reset" do
@@ -381,9 +381,9 @@ RSpec.describe_current do
         tracker.reset
       end
 
-      it { expect(tracker.expired?).to be(true) }
-      it { expect(tracker.paused?).to be(false) }
-      it { expect(tracker.attempt).to eq(0) }
+      it { assert_same true, tracker.expired? }
+      it { assert_same false, tracker.paused? }
+      it { assert_equal 0, tracker.attempt }
     end
   end
 end

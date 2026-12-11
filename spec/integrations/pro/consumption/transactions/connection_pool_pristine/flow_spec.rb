@@ -57,7 +57,7 @@ setup_karafka do |config|
 end
 
 DP = -> { produce_many(DT.topic, DT.uuids(50)) }
-DT[:accu] = {}
+DT[:accu] = Hash.new { |h, k| h[k] = [] }
 
 PRODUCERS = ConnectionPool.new(size: 5, timeout: 5) do
   me = WaterDrop::Producer.new do |producer_config|
@@ -81,11 +81,15 @@ class Consumer < Karafka::BaseConsumer
   def consume
     messages.each do |message|
       PRODUCERS.with do |producer|
+        committed = false
+
         transaction(producer) do
-          DT[:accu][message.partition] << 1
           produce_async(topic: DT.topic, payload: "")
           mark_as_consumed(message)
+          committed = true
         end
+
+        DT[:accu][message.partition] << 1 if committed
       end
 
       mark_as_consumed!(message)
@@ -119,5 +123,19 @@ Thread.new do
 end
 
 start_karafka_and_wait_until do
-  DT[:accu].values.all? { |acc| acc.size >= 100 }
+  # `all?` alone is vacuously true on an empty collector
+  DT[:accu].size >= 5 && DT[:accu].values.all? { |acc| acc.size >= 100 }
 end
+
+# Empty payloads are the consumer's transactional produces (DP produces uuid payloads),
+# so read_committed counts the committed transactions.
+committed = (0...5).sum do |partition|
+  high = Karafka::Admin.read_watermark_offsets(DT.topic, partition).last
+  messages = Karafka::Admin.read_topic(
+    DT.topic, partition, high, 0, "isolation.level": "read_committed"
+  )
+
+  messages.count { |message| message.raw_payload == "" }
+end
+
+assert committed == DT[:accu].values.sum(&:size)
