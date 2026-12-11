@@ -26,7 +26,6 @@ describe_current do
       create_topics.stubs(
         declaratives_routing_topics: declaratives_routing_topics,
         existing_topics_names: existing_topics_names,
-        # Suppress console output
         puts: nil
       )
 
@@ -79,14 +78,13 @@ describe_current do
 
     context "when describing a declared topic configuration is not allowed" do
       let(:existing_topics_names) { %w[topic_0] }
-      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL) }
+      let(:error) { Rdkafka::RdkafkaError.new(29) }
 
       before do
         declaratives_routing_topics[0]
           .declaratives
           .stubs(:details)
           .returns("retention.ms": 1)
-        error.stubs(:code).returns(:topic_authorization_failed)
         Karafka::Admin::Configs.stubs(:describe).raises(error)
       end
 

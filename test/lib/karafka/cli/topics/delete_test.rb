@@ -10,7 +10,6 @@ describe_current do
 
         stub(
           name: "topic_#{index}",
-          # Assuming the class and namespace for declaratives setup as before
           declaratives: declaratives
         )
       end
@@ -23,7 +22,6 @@ describe_current do
       delete_topics.stubs(
         declaratives_routing_topics: declaratives_routing_topics,
         existing_topics_names: existing_topics_names,
-        # Suppress console output
         puts: nil
       )
 

@@ -14,7 +14,6 @@ describe_current do
       topics_delete.stubs(:call).with { calls << :delete_call }.returns(true)
       topics_create.stubs(:call).with { calls << :create_call }.returns(true)
 
-      # Stubbing the wait method to prevent delays in tests
       reset_topics.stubs(:wait).with { calls << :wait }
     end
 

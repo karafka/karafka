@@ -30,7 +30,6 @@ describe_current do
       repartition_topics.stubs(
         existing_topics: existing_topics,
         declaratives_routing_topics: declaratives_routing_topics,
-        # Suppress console output
         puts: nil
       )
 

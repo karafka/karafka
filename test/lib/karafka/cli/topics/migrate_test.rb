@@ -23,7 +23,6 @@ describe_current do
       Karafka::Cli::Topics::Repartition.stubs(:new).returns(topics_repartition)
       Karafka::Cli::Topics::Align.stubs(:new).returns(topics_align)
 
-      # Stubbing the wait method to prevent delays in tests
       migrate_topics.stubs(:wait).with { waits << true }
     end
 

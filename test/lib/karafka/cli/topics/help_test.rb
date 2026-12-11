@@ -8,7 +8,6 @@ describe_current do
 
     before do
       lines = printed
-      # Suppress console output during tests
       help_topics.stubs(:puts).with { |text| lines << text }
     end
 
