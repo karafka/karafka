@@ -105,6 +105,7 @@
 - [Fix] [Pro] Report Arrays of partitions ranges or nested Arrays in swarm direct assignments (e.g. `swarm(nodes: { 0 => [0..2] })`) as a validation error instead of failing every node with `TypeError`.
 - [Fix] Stop waiting the full `max_wait_time` (1 second by default) for the first message of a new assignment when the batch that got the assignment ended before any message arrived.
 - [Fix] [Pro] Do not start a periodic job on a Long-Running Jobs topic partition while a `#tick` or `#consume` of it still runs, also with `during_pause: true`. A `#tick` slower than the interval no longer gets more `#tick` calls started on the same consumer in parallel.
+- [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a topic name or a `Karafka::Admin::Configs` or `Karafka::Admin::Acl` resource name, principal or host has a null byte, instead of acting on the topic, group or principal named by the part before it or raising `ArgumentError`.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

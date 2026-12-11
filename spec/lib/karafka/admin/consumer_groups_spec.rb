@@ -38,6 +38,16 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
     end
 
+    context "when a topic name has a null byte" do
+      let(:offset) { 5 }
+      let(:map) { { "#{topic}\0x" => { partition => offset } } }
+
+      it "raises and keeps the committed offsets" do
+        expect { seeking }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(described_class.read_committed_offsets(cg_id)).to eq(cg_id => {})
+      end
+    end
+
     context "when seeking to an unknown target" do
       let(:offset) { "earliestt" }
 
@@ -213,6 +223,14 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
         end
       end
     end
+
+    context "when a topic name has a null byte" do
+      let(:topics) { ["#{rand}\0x"] }
+
+      it "raises" do
+        expect { copy }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+      end
+    end
   end
 
   describe "#rename" do
@@ -269,6 +287,14 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
           expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
           expect(offsets).to eq(group_id => { name => { 0 => 10 } })
         end
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:topics) { ["#{rand}\0x"] }
+
+      it "raises" do
+        expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
       end
     end
 
@@ -413,6 +439,24 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
     end
 
+    context "when a topic name has a null byte" do
+      subject(:deletion) { described_class.delete_offsets(cg_id, ["#{name}\0x"]) }
+
+      it "raises and keeps the offsets of the requested topics" do
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
+      end
+    end
+
+    context "when a topic name has a null byte in the hash form" do
+      subject(:deletion) { described_class.delete_offsets(cg_id, { "#{name}\0x" => [0] }) }
+
+      it "raises and keeps the offsets of the requested topics" do
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
+      end
+    end
+
     context "when requested consumer group does not exist" do
       subject(:deletion) { described_class.delete_offsets(SecureRandom.uuid, [name]) }
 
@@ -507,6 +551,12 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
     context "when a consumer group id has a null byte" do
       let(:cgs_t) { { "doesnotexist" => [name], "doesnotexist\0x" => [name] } }
+
+      it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+    end
+
+    context "when a topic name has a null byte" do
+      let(:cgs_t) { { "doesnotexist" => ["doesnotexisttopic\0x"] } }
 
       it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
     end
