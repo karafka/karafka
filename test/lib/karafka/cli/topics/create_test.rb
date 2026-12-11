@@ -20,6 +20,7 @@ describe_current do
     end
 
     let(:existing_topics_names) { ["existing_topic"] }
+    let(:created_topics) { [] }
 
     before do
       create_topics.stubs(
@@ -29,7 +30,7 @@ describe_current do
         puts: nil
       )
 
-      Karafka::Admin.stubs(:create_topic)
+      Karafka::Admin.stubs(:create_topic).with { |*args| created_topics << args }
     end
 
     context "when all topics already exist" do
@@ -48,14 +49,8 @@ describe_current do
 
     context "when some topics do not exist" do
       it "creates only the non-existing topics and returns true" do
-        Karafka::Admin.expects(:create_topic).with(
-          "topic_1",
-          anything,
-          anything,
-          anything
-        ).once
-
         assert create_topics.call
+        assert_equal 1, created_topics.count { |args| args.first == "topic_1" && args.size == 4 }
       end
     end
 
@@ -63,9 +58,8 @@ describe_current do
       let(:existing_topics_names) { [] }
 
       it "creates all topics and returns true" do
-        Karafka::Admin.expects(:create_topic).twice
-
         assert create_topics.call
+        assert_equal 2, created_topics.size
       end
     end
 

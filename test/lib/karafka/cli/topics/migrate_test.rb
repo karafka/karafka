@@ -16,12 +16,15 @@ describe_current do
       stub(call: false).responds_like_instance_of(Karafka::Cli::Topics::Align)
     end
 
+    let(:waits) { [] }
+
     before do
       Karafka::Cli::Topics::Create.stubs(:new).returns(topics_create)
       Karafka::Cli::Topics::Repartition.stubs(:new).returns(topics_repartition)
       Karafka::Cli::Topics::Align.stubs(:new).returns(topics_align)
 
-      migrate_topics.stubs(:wait) # Stubbing the wait method to prevent delays in tests
+      # Stubbing the wait method to prevent delays in tests
+      migrate_topics.stubs(:wait).with { waits << true }
     end
 
     context "when no operations make changes" do
@@ -36,9 +39,8 @@ describe_current do
       end
 
       it "returns true and waits once" do
-        migrate_topics.expects(:wait).once
-
         assert migrate_topics.call
+        assert_equal 1, waits.size
       end
     end
 
@@ -49,9 +51,8 @@ describe_current do
       end
 
       it "returns true and waits twice" do
-        migrate_topics.expects(:wait).twice
-
         assert migrate_topics.call
+        assert_equal 2, waits.size
       end
     end
 
@@ -63,9 +64,8 @@ describe_current do
       end
 
       it "returns true and waits twice (no wait after the last operation)" do
-        migrate_topics.expects(:wait).twice
-
         assert migrate_topics.call
+        assert_equal 2, waits.size
       end
     end
   end

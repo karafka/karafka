@@ -24,6 +24,8 @@ describe_current do
       [topic1, topic2, topic3]
     end
 
+    let(:repartitioned) { [] }
+
     before do
       repartition_topics.stubs(
         existing_topics: existing_topics,
@@ -32,15 +34,13 @@ describe_current do
         puts: nil
       )
 
-      Karafka::Admin.stubs(:create_partitions)
+      Karafka::Admin.stubs(:create_partitions).with { |*args| repartitioned << args }
     end
 
     it "repartitions topics that have less partitions than defined and skips the rest" do
-      Karafka::Admin.expects(:create_partitions).with("topic_1", 3).once
-      Karafka::Admin.expects(:create_partitions).with("topic_2", anything).never
-      Karafka::Admin.expects(:create_partitions).with("topic_3", anything).never
-
       repartition_topics.call
+
+      assert_equal [["topic_1", 3]], repartitioned
     end
 
     it "returns true if any topic was repartitioned" do

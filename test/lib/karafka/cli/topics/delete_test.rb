@@ -17,6 +17,7 @@ describe_current do
     end
 
     let(:existing_topics_names) { %w[existing_topic] }
+    let(:deleted_topics) { [] }
 
     before do
       delete_topics.stubs(
@@ -26,16 +27,15 @@ describe_current do
         puts: nil
       )
 
-      Karafka::Admin.stubs(:delete_topic)
+      Karafka::Admin.stubs(:delete_topic).with { |name| deleted_topics << name }
     end
 
     context "when all topics exist" do
       let(:existing_topics_names) { %w[topic_0 topic_1] }
 
       it "deletes all topics and returns true" do
-        Karafka::Admin.expects(:delete_topic).twice
-
         assert delete_topics.call
+        assert_equal 2, deleted_topics.size
       end
     end
 
@@ -43,9 +43,8 @@ describe_current do
       let(:existing_topics_names) { %w[topic_0] }
 
       it "deletes existing topics, skips non-existing ones, and returns true" do
-        Karafka::Admin.expects(:delete_topic).with("topic_0").once
-
         assert delete_topics.call
+        assert_equal 1, deleted_topics.count("topic_0")
       end
     end
 

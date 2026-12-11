@@ -4,29 +4,26 @@ describe_current do
   let(:reset_topics) { described_class.new }
 
   describe "#call" do
-    let(:topics_delete) do
-      stub(call: true).responds_like_instance_of(Karafka::Cli::Topics::Delete)
-    end
-
-    let(:topics_create) do
-      stub(call: true).responds_like_instance_of(Karafka::Cli::Topics::Create)
-    end
+    let(:topics_delete) { stub.responds_like_instance_of(Karafka::Cli::Topics::Delete) }
+    let(:topics_create) { stub.responds_like_instance_of(Karafka::Cli::Topics::Create) }
+    let(:calls) { [] }
 
     before do
-      Karafka::Cli::Topics::Delete.stubs(:new).returns(topics_delete)
-      Karafka::Cli::Topics::Create.stubs(:new).returns(topics_create)
+      Karafka::Cli::Topics::Delete.stubs(:new).with { calls << :delete_new }.returns(topics_delete)
+      Karafka::Cli::Topics::Create.stubs(:new).with { calls << :create_new }.returns(topics_create)
+      topics_delete.stubs(:call).with { calls << :delete_call }.returns(true)
+      topics_create.stubs(:call).with { calls << :create_call }.returns(true)
 
-      reset_topics.stubs(:wait) # Stubbing the wait method to prevent delays in tests
+      # Stubbing the wait method to prevent delays in tests
+      reset_topics.stubs(:wait).with { calls << :wait }
     end
 
     it "calls the delete and create operations in sequence with a wait in between" do
-      Karafka::Cli::Topics::Delete.expects(:new).once.returns(topics_delete)
-      topics_delete.expects(:call).once.returns(true)
-      reset_topics.expects(:wait).once
-      Karafka::Cli::Topics::Create.expects(:new).once.returns(topics_create)
-      topics_create.expects(:call).once.returns(true)
-
       assert_same true, reset_topics.call
+
+      %i[delete_new delete_call wait create_new create_call].each do |call|
+        assert_equal 1, calls.count(call)
+      end
     end
 
     context "when a topic has configuration unknown to the cluster" do
