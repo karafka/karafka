@@ -17,8 +17,15 @@ module Karafka
           )
 
           # librdkafka `fetch_state` values of partitions this consumer does not fetch: `none`
-          # (owned by another group member) and `stopped` (revoked). A paused partition keeps
-          # `active`, so pausing never removes its decoration.
+          # (not assigned to this client, so owned by another group member) and `stopped`
+          # (fetching stopped, e.g. during a revocation). A paused partition keeps `active`
+          # because pausing only sets a flag on the toppar, so pausing never removes its
+          # decoration.
+          #
+          # @see https://github.com/confluentinc/librdkafka/blob/master/src/rdkafka_partition.h#L303
+          #   the fetch state enum. `rd_kafka_toppar_fetch_stopped` (rdkafka_partition.c:1855)
+          #   sets `stopped`; `rd_kafka_toppar_pause_resume` (rdkafka_partition.c:2008) does
+          #   not change the fetch state
           SKIP_FETCH_STATES = { "none" => true, "stopped" => true }.freeze
 
           private_constant :SKIP_FETCH_STATES
@@ -40,7 +47,10 @@ module Karafka
 
             partitions.each_pair do |pid, partition|
               next if pid == "-1"
-              next if partition.is_a?(Hash) && SKIP_FETCH_STATES.key?(partition["fetch_state"])
+              # The base only recurses into Hash values, so non-Hash entries are skipped
+              # here the same way instead of reaching `diff_all` and raising.
+              next unless partition.is_a?(Hash)
+              next if SKIP_FETCH_STATES.key?(partition["fetch_state"])
 
               diff_all(filled_previous[pid], partition, change_d)
             end

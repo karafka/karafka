@@ -78,4 +78,51 @@ RSpec.describe_current do
       expect(partition["consumer_lag"]).to eq(90)
     end
   end
+
+  context "when skip_unfetched_partitions is on" do
+    let(:original_skip) do
+      Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions
+    end
+
+    let(:statistics) do
+      {
+        "name" => client_name,
+        "topics" => {
+          "topic" => {
+            "partitions" => {
+              "-1" => { "age" => 100 },
+              "0" => { "fetch_state" => "active", "consumer_lag" => 5 },
+              "1" => { "fetch_state" => "none", "consumer_lag" => 3 },
+              "2" => { "fetch_state" => "stopped", "consumer_lag" => 1 }
+            }
+          }
+        }
+      }
+    end
+
+    before do
+      original_skip
+      Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions = true
+    end
+
+    after do
+      Karafka::App.config.internal.statistics.consumer_groups.skip_unfetched_partitions =
+        original_skip
+    end
+
+    it "expect to decorate the active partition" do
+      partition = decorated["topics"]["topic"]["partitions"]["0"]
+
+      expect(partition["consumer_lag_d"]).to eq(0)
+      expect(partition["consumer_lag_fd"]).to eq(0)
+    end
+
+    it "expect not to decorate the -1 partition nor the unfetched ones" do
+      partitions = decorated["topics"]["topic"]["partitions"]
+
+      expect(partitions["-1"]).not_to have_key("age_d")
+      expect(partitions["1"]).not_to have_key("consumer_lag_d")
+      expect(partitions["2"]).not_to have_key("consumer_lag_d")
+    end
+  end
 end

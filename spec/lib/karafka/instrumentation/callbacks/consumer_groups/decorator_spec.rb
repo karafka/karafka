@@ -101,6 +101,34 @@ RSpec.describe_current do
           expect(partitions["0"]["consumer_lag_fd"]).to eq(0)
         end
 
+        context "when the partitions hash contains a non-Hash value" do
+          let(:stats1) do
+            {
+              "topics" => {
+                "topic" => {
+                  "partitions" => { "0" => 5, "1" => { "fetch_state" => "active", "a" => 1 } }
+                }
+              }
+            }
+          end
+
+          let(:stats2) do
+            {
+              "topics" => {
+                "topic" => {
+                  "partitions" => { "0" => 7, "1" => { "fetch_state" => "active", "a" => 2 } }
+                }
+              }
+            }
+          end
+
+          it "expect not to raise and to skip it, same as the base does" do
+            expect { decorated }.not_to raise_error
+            expect(partitions["0"]).to eq(7)
+            expect(partitions["1"]["a_d"]).to eq(1)
+          end
+        end
+
         context "when a skipped partition becomes fetched again" do
           let(:stats3) do
             {
