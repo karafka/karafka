@@ -159,8 +159,8 @@ module Karafka
       #
       # @return [true]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id has a null
-      #   byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      #   the topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the consumer group has active
       #   members. Kafka accepts offset changes only for consumer groups without members, so this
@@ -188,6 +188,7 @@ module Karafka
       #   Karafka::Admin::ConsumerGroups.seek('group-id', { 'topic' => { 1 => 'latest' } })
       def seek(group_id, topics_with_partitions_and_offsets)
         validate_group_ids!([group_id])
+        validate_topic_names!(topics_with_partitions_and_offsets.keys)
 
         tpl_base = {}
 
@@ -264,8 +265,8 @@ module Karafka
       #
       # @return [Boolean] true if anything was migrated, otherwise false
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
-      #   a null byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
       #   active members. Kafka accepts offset changes only for consumer groups without members,
@@ -311,8 +312,8 @@ module Karafka
       # @return [Boolean] true if rename (and optionally removal) was ok or false if there was
       #   nothing really to rename
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
-      #   a null byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
       #   active members. Kafka accepts offset changes only for consumer groups without members,
@@ -377,8 +378,8 @@ module Karafka
       #
       # @return [true]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id has a null
-      #   byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      #   the topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupSubscribedToTopicError] when the consumer group has
       #   active members subscribed to any of the topics. Kafka keeps the offsets of those topics,
@@ -399,6 +400,12 @@ module Karafka
       #   Karafka::Admin::ConsumerGroups.delete_offsets('group-id', { 'topic' => [0, 1] })
       def delete_offsets(group_id, topics_with_partitions)
         validate_group_ids!([group_id])
+
+        if topics_with_partitions.is_a?(Hash)
+          validate_topic_names!(topics_with_partitions.keys)
+        else
+          validate_topic_names!(topics_with_partitions)
+        end
 
         tpl = Rdkafka::Consumer::TopicPartitionList.new
 
@@ -523,8 +530,8 @@ module Karafka
       #   level keys are the groups and values are hashes with topics and inside
       #   partitions with lags and offsets
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
-      #   a null byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
       #
       # @note For topics that do not exist, topic details will be set to an empty hash
       #
@@ -535,6 +542,7 @@ module Karafka
       #   represents lags from Kafka perspective and not the consumer. They may differ.
       def read_lags_with_offsets(groups_with_topics = {}, active_topics_only: true)
         validate_group_ids!(groups_with_topics.keys)
+        validate_topic_names!(groups_with_topics.values.flatten)
 
         # We first fetch all the topics with partitions count that exist in the cluster so we
         # do not query for topics that do not exist and so we can get partitions count for all

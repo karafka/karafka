@@ -129,6 +129,14 @@ en:
         group_ids_format: needs to be an array of ids without null bytes
         group_ids_encoding: needs to be an array of strings with valid UTF-8 bytes
 
+      topic_names:
+        missing: needs to be present
+        topic_names_format: needs to be an array of names without null bytes
+
+      resource_names:
+        missing: needs to be present
+        resource_names_format: needs to be an array of names without null bytes
+
     routing:
       without_declarative_definition: lacks explicit declarative topics definition
       groups_names_not_unique: group names must be unique across all group types (consumer and share groups)

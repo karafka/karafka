@@ -146,7 +146,10 @@ module Karafka
       # Creates (unless already present) a given ACL rule in Kafka
       # @param acl [Acl]
       # @return [Array<Acl>] created acls
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name has a null byte
       def create(acl)
+        validate_resource_names!([acl.resource_name])
+
         with_admin_wait do |admin|
           admin.create_acl(**acl.to_native_hash)
         end
@@ -157,8 +160,11 @@ module Karafka
       # Removes acls matching provide acl pattern.
       # @param acl [Acl]
       # @return [Array<Acl>] deleted acls
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name has a null byte
       # @note More than one Acl may be removed if rules match that way
       def delete(acl)
+        validate_resource_names!([acl.resource_name])
+
         result = with_admin_wait do |admin|
           admin.delete_acl(**acl.to_native_hash)
         end
@@ -171,7 +177,10 @@ module Karafka
       # Takes an Acl definition and describes all existing Acls matching its criteria
       # @param acl [Acl]
       # @return [Array<Acl>] described acls
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name has a null byte
       def describe(acl)
+        validate_resource_names!([acl.resource_name])
+
         result = with_admin_wait do |admin|
           admin.describe_acl(**acl.to_native_hash)
         end
