@@ -29,6 +29,10 @@ module Karafka
           # topic-level `-1` partition) when
           # `config.internal.statistics.consumer_groups.skip_unfetched_partitions` is on.
           # When it is off, decorates all partitions exactly as the base does.
+          #
+          # @param previous [Object] previous partitions hash of the given topic (can be nil)
+          # @param partitions [Hash] partition id => partition stats hash
+          # @param change_d [Integer] time delta in ms
           def diff_partitions(previous, partitions, change_d)
             return super unless skip_unfetched_partitions
 
