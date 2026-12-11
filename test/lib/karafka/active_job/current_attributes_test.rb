@@ -18,7 +18,7 @@ module Karafka
   end
 end
 
-RSpec.describe_current do
+describe_current do
   before { described_class.persist("Karafka::CurrentAttrTest") }
 
   after do
@@ -27,7 +27,7 @@ RSpec.describe_current do
   end
 
   context "when dispatching jobs" do
-    subject(:dispatcher) { Karafka::ActiveJob::Dispatcher.new }
+    let(:dispatcher) { Karafka::ActiveJob::Dispatcher.new }
 
     let(:job_class) do
       Class.new(ActiveJob::Base) do
@@ -36,45 +36,38 @@ RSpec.describe_current do
     end
 
     describe "#dispatch" do
-      before { allow(Karafka.producer).to receive(:produce_async) }
-
       let(:job) { job_class.new }
 
       it "expect to serialize current attributes as part of the job" do
+        Karafka.producer.expects(:produce_async).with(has_entries(topic: job.queue_name))
+
         with_context(:user_id, 1) do
           dispatcher.dispatch(job)
         end
-
-        expect(Karafka.producer).to have_received(:produce_async).with(
-          hash_including(topic: job.queue_name)
-        )
       end
     end
 
     describe "#dispatch_many" do
-      before { allow(Karafka.producer).to receive(:produce_many_async) }
-
       let(:jobs) { [job_class.new, job_class.new] }
-      let(:jobs_messages) do
-        [
-          hash_including(topic: jobs[0].queue_name),
-          hash_including(topic: jobs[1].queue_name)
-        ]
-      end
+      let(:jobs_topics) { [jobs[0].queue_name, jobs[1].queue_name] }
 
       it "expect to serialize current attributes as part of the jobs" do
-        with_context(:user_id, 1) do
-          jobs_messages
-          dispatcher.dispatch_many(jobs)
+        topics = jobs_topics
+
+        # Mocha matchers do not reach into arrays, so the topic of each message is checked here
+        Karafka.producer.expects(:produce_many_async).with do |messages|
+          messages.map { |dispatched| dispatched[:topic] } == topics
         end
 
-        expect(Karafka.producer).to have_received(:produce_many_async).with(jobs_messages)
+        with_context(:user_id, 1) do
+          dispatcher.dispatch_many(jobs)
+        end
       end
     end
   end
 
   context "when consuming jobs" do
-    subject(:consumer) do
+    let(:consumer) do
       consumer = Karafka::ActiveJob::Consumer.new
       consumer.client = client
       consumer.coordinator = coordinator
@@ -82,42 +75,46 @@ RSpec.describe_current do
       consumer
     end
 
-    let(:client) { instance_double(Karafka::Connection::ConsumerGroups::Client, pause: true) }
+    let(:client) do
+      stub(pause: true).responds_like_instance_of(Karafka::Connection::ConsumerGroups::Client)
+    end
+
     let(:coordinator) { build(:processing_coordinator, seek_offset: 0) }
-    let(:message) { build(:messages_message, raw_payload: payload.merge(cattrs).to_json) }
+    # Minitest reserves `message`
+    let(:job_message) { build(:messages_message, raw_payload: payload.merge(cattrs).to_json) }
     let(:payload) { { "foo" => "bar" } }
     let(:cattrs) { { "cattr_0" => { "user_id" => 1 } } }
 
     before do
-      allow(Karafka::App).to receive(:stopping?).and_return(false)
+      Karafka::App.stubs(:stopping?).returns(false)
 
-      allow(client).to receive(:mark_as_consumed).with(message)
-      allow(client).to receive(:assignment_lost?).and_return(false)
+      client.stubs(:mark_as_consumed).with(job_message)
+      client.stubs(:assignment_lost?).returns(false)
 
-      consumer.messages = [message]
+      consumer.messages = [job_message]
     end
 
     context "when attribute writers are stubbed" do
       before do
-        allow(ActiveJob::Base).to receive(:execute).with(payload)
-        allow(Karafka::CurrentAttrTest).to receive(:user_id=).with(1)
+        ActiveJob::Base.stubs(:execute).with(payload)
+        Karafka::CurrentAttrTest.stubs(:user_id=).with(1)
       end
 
       it "expect to set current attributes before running the job" do
-        consumer.consume
+        Karafka::CurrentAttrTest.expects(:user_id=).with(1)
 
-        expect(Karafka::CurrentAttrTest).to have_received(:user_id=).with(1)
+        consumer.consume
       end
 
       context "when the job raises" do
         before do
-          allow(Karafka::CurrentAttrTest).to receive(:reset)
-          allow(ActiveJob::Base).to receive(:execute).and_raise(StandardError)
+          ActiveJob::Base.stubs(:execute).raises(StandardError)
         end
 
         it "expect to reset current attributes despite the error so they do not leak" do
-          expect { consumer.consume }.to raise_error(StandardError)
-          expect(Karafka::CurrentAttrTest).to have_received(:reset)
+          Karafka::CurrentAttrTest.expects(:reset).at_least_once
+
+          assert_raises(StandardError) { consumer.consume }
         end
       end
     end
@@ -128,13 +125,18 @@ RSpec.describe_current do
       before do
         described_class.persist("Karafka::CurrentAttrSecondTest")
 
-        allow(ActiveJob::Base).to receive(:execute) do
-          executed << [
+        executed_jobs = executed
+
+        # Mocha stubs take no implementation block, so the matcher block records what the job sees
+        ActiveJob::Base.stubs(:execute).with do |*|
+          executed_jobs << [
             Karafka::CurrentAttrTest.user_id,
             Karafka::CurrentAttrSecondTest.tenant,
             Karafka::CurrentAttrSecondTest.account,
             Karafka::CurrentAttrSecondTest.region
           ]
+
+          true
         end
       end
 
@@ -149,10 +151,10 @@ RSpec.describe_current do
         it "expect to set them for the job and reset them afterwards" do
           consumer.consume
 
-          expect(executed).to eq([[1, "t1", "a1", "eu"]])
-          expect(Karafka::CurrentAttrTest.user_id).to be_nil
-          expect(Karafka::CurrentAttrSecondTest.tenant).to be_nil
-          expect(Karafka::CurrentAttrSecondTest.region).to be_nil
+          assert_equal [[1, "t1", "a1", "eu"]], executed
+          assert_nil Karafka::CurrentAttrTest.user_id
+          assert_nil Karafka::CurrentAttrSecondTest.tenant
+          assert_nil Karafka::CurrentAttrSecondTest.region
         end
       end
 
@@ -162,8 +164,8 @@ RSpec.describe_current do
         it "expect to skip it, run the job and leave no values behind" do
           consumer.consume
 
-          expect(executed).to eq([[1, nil, nil, nil]])
-          expect(Karafka::CurrentAttrTest.user_id).to be_nil
+          assert_equal [[1, nil, nil, nil]], executed
+          assert_nil Karafka::CurrentAttrTest.user_id
         end
       end
 
@@ -175,8 +177,8 @@ RSpec.describe_current do
 
           consumer.consume
 
-          expect(executed).to eq([[nil, nil, nil, nil]])
-          expect(Karafka::CurrentAttrTest.defaults).to be(defaults)
+          assert_equal [[nil, nil, nil, nil]], executed
+          assert_same defaults, Karafka::CurrentAttrTest.defaults
         end
       end
 
@@ -184,9 +186,9 @@ RSpec.describe_current do
         let(:cattrs) { { "cattr_0" => [["user_id", 1], ["nope", 2]] } }
 
         it "expect to raise and leave no values behind" do
-          expect { consumer.consume }.to raise_error(Karafka::Errors::InvalidConfigurationError)
-          expect(executed).to be_empty
-          expect(Karafka::CurrentAttrTest.user_id).to be_nil
+          assert_raises(Karafka::Errors::InvalidConfigurationError) { consumer.consume }
+          assert_empty executed
+          assert_nil Karafka::CurrentAttrTest.user_id
         end
       end
 
@@ -195,8 +197,8 @@ RSpec.describe_current do
           let(:cattrs) { { "cattr_0" => attributes } }
 
           it "expect to raise" do
-            expect { consumer.consume }.to raise_error(Karafka::Errors::InvalidConfigurationError)
-            expect(executed).to be_empty
+            assert_raises(Karafka::Errors::InvalidConfigurationError) { consumer.consume }
+            assert_empty executed
           end
         end
       end
@@ -210,11 +212,11 @@ RSpec.describe_current do
         end
 
         it "expect to reset all classes" do
-          expect { consumer.consume }.to raise_error(StandardError)
-          expect(executed).to be_empty
-          expect(Karafka::CurrentAttrTest.user_id).to be_nil
-          expect(Karafka::CurrentAttrSecondTest.tenant).to be_nil
-          expect(Karafka::CurrentAttrSecondTest.account).to be_nil
+          assert_raises(StandardError) { consumer.consume }
+          assert_empty executed
+          assert_nil Karafka::CurrentAttrTest.user_id
+          assert_nil Karafka::CurrentAttrSecondTest.tenant
+          assert_nil Karafka::CurrentAttrSecondTest.account
         end
       end
 
@@ -229,9 +231,9 @@ RSpec.describe_current do
         it "expect to skip it, run the job and reset all classes" do
           consumer.consume
 
-          expect(executed).to eq([[1, "t1", nil, nil]])
-          expect(Karafka::CurrentAttrTest.user_id).to be_nil
-          expect(Karafka::CurrentAttrSecondTest.tenant).to be_nil
+          assert_equal [[1, "t1", nil, nil]], executed
+          assert_nil Karafka::CurrentAttrTest.user_id
+          assert_nil Karafka::CurrentAttrSecondTest.tenant
         end
       end
     end

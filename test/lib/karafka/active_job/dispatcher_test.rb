@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:dispatcher) { described_class.new }
+describe_current do
+  let(:dispatcher) { described_class.new }
 
   let(:job_class) do
     Class.new(ActiveJob::Base) do
@@ -23,35 +23,34 @@ RSpec.describe_current do
   let(:serialized_payload) { ActiveSupport::JSON.encode(job.serialize) }
   let(:time_now) { Time.now }
 
-  before { allow(Time).to receive(:now).and_return(time_now) }
+  before do
+    # Read before the stub, as the lazy `let` would otherwise call the stubbed `Time.now`
+    current_time = time_now
+    Time.stubs(:now).returns(current_time)
+  end
 
   describe "#dispatch" do
     context "when we dispatch without any changes to the defaults" do
-      before { allow(Karafka.producer).to receive(:produce_async) }
-
       it "expect to use proper encoder and async producer to dispatch the job" do
-        dispatcher.dispatch(job)
-
-        expect(Karafka.producer).to have_received(:produce_async).with(
+        Karafka.producer.expects(:produce_async).with(
           topic: job.queue_name,
           payload: serialized_payload
         )
+
+        dispatcher.dispatch(job)
       end
     end
 
     context "when we want to dispatch sync" do
-      before do
-        job_class.karafka_options(dispatch_method: :produce_sync)
-        allow(Karafka.producer).to receive(:produce_sync)
-      end
+      before { job_class.karafka_options(dispatch_method: :produce_sync) }
 
       it "expect to use proper encoder and sync producer to dispatch the job" do
-        dispatcher.dispatch(job)
-
-        expect(Karafka.producer).to have_received(:produce_sync).with(
+        Karafka.producer.expects(:produce_sync).with(
           topic: job.queue_name,
           payload: serialized_payload
         )
+
+        dispatcher.dispatch(job)
       end
     end
   end
@@ -72,25 +71,20 @@ RSpec.describe_current do
     end
 
     context "when we dispatch without any changes to the defaults" do
-      before { allow(Karafka.producer).to receive(:produce_many_async) }
-
       it "expect to use proper encoder and async producer to dispatch the jobs" do
-        dispatcher.dispatch_many(jobs)
+        Karafka.producer.expects(:produce_many_async).with(jobs_messages)
 
-        expect(Karafka.producer).to have_received(:produce_many_async).with(jobs_messages)
+        dispatcher.dispatch_many(jobs)
       end
     end
 
     context "when we want to dispatch sync" do
-      before do
-        job_class.karafka_options(dispatch_many_method: :produce_many_sync)
-        allow(Karafka.producer).to receive(:produce_many_sync)
-      end
+      before { job_class.karafka_options(dispatch_many_method: :produce_many_sync) }
 
       it "expect to use proper encoder and sync producer to dispatch the jobs" do
-        dispatcher.dispatch_many(jobs)
+        Karafka.producer.expects(:produce_many_sync).with(jobs_messages)
 
-        expect(Karafka.producer).to have_received(:produce_many_sync).with(jobs_messages)
+        dispatcher.dispatch_many(jobs)
       end
     end
 
@@ -109,39 +103,34 @@ RSpec.describe_current do
         ]
       end
 
-      before do
-        allow(Karafka.producer).to receive(:produce_many_async)
-        allow(Karafka.producer).to receive(:produce_many_sync)
-      end
-
       it "expect to dispatch them with correct dispatching methods" do
-        dispatcher.dispatch_many(jobs)
+        Karafka.producer.expects(:produce_many_async).with([jobs_messages[0]])
+        Karafka.producer.expects(:produce_many_sync).with([jobs_messages[1]])
 
-        expect(Karafka.producer).to have_received(:produce_many_async).with([jobs_messages[0]])
-        expect(Karafka.producer).to have_received(:produce_many_sync).with([jobs_messages[1]])
+        dispatcher.dispatch_many(jobs)
       end
     end
   end
 
   describe "#dispatch_at" do
     it "expect to raise an error as future is not supported in the OSS version" do
-      expect { dispatcher.dispatch_at(job, time_now + 10) }.to raise_error(NotImplementedError)
+      assert_raises(NotImplementedError) { dispatcher.dispatch_at(job, time_now + 10) }
     end
 
     it "expect the future dispatch error to name Karafka Pro" do
-      expect { dispatcher.dispatch_at(job, time_now + 10) }
-        .to raise_error(NotImplementedError, /requires Karafka Pro/)
+      error = assert_raises(NotImplementedError) { dispatcher.dispatch_at(job, time_now + 10) }
+      assert_match(/requires Karafka Pro/, error.message)
     end
 
     it "expect not to name any error when none is being handled" do
-      expect { dispatcher.dispatch_at(job, time_now + 10) }
-        .to raise_error(NotImplementedError) { |error| expect(error.message).not_to include("after:") }
+      error = assert_raises(NotImplementedError) { dispatcher.dispatch_at(job, time_now + 10) }
+      refute_includes error.message, "after:"
     end
 
     it "expect not to raise an error on current time dispatches" do
-      allow(Karafka.producer).to receive(:produce_async)
+      Karafka.producer.expects(:produce_async)
 
-      expect { dispatcher.dispatch_at(job, time_now) }.not_to raise_error
+      dispatcher.dispatch_at(job, time_now)
     end
 
     context "when scheduled in the future while an error is being handled" do
@@ -156,13 +145,13 @@ RSpec.describe_current do
       end
 
       it "expect to raise NotImplementedError naming the handled error" do
-        expect { schedule_in_rescue.call }
-          .to raise_error(NotImplementedError, /after: StandardError: job failed/)
+        error = assert_raises(NotImplementedError) { schedule_in_rescue.call }
+        assert_match(/after: StandardError: job failed/, error.message)
       end
 
       it "expect to keep the handled error as the cause" do
-        expect { schedule_in_rescue.call }
-          .to raise_error(NotImplementedError) { |error| expect(error.cause).to eq(job_error) }
+        error = assert_raises(NotImplementedError) { schedule_in_rescue.call }
+        assert_equal job_error, error.cause
       end
     end
   end
