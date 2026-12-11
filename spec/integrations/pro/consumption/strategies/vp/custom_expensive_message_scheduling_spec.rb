@@ -178,7 +178,6 @@ class ExpensiveMessageConsumer < Karafka::BaseConsumer
     DT[:vps_completed] << vp_id
 
     # Track VP start order (first process time for each VP)
-    DT[:vp_start_times] ||= {}
     DT[:vp_start_times][vp_id] ||= Time.now.to_f
   end
 end

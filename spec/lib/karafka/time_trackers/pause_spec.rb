@@ -10,7 +10,7 @@ RSpec.describe_current do
   end
 
   before do
-    allow(Process).to receive(:clock_gettime).and_return(*times.map { |time| time * 1_000 })
+    allow(tracker).to receive(:monotonic_now).and_return(*times.map { |time| time * 1_000 })
   end
 
   let(:times) { [0, 0] }

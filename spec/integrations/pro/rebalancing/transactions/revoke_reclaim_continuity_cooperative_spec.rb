@@ -72,8 +72,10 @@ class Consumer < Karafka::BaseConsumer
 
     # Only batches of committed transactions are recorded, so a lost retry of an aborted batch
     # leaves a gap
-    (DT[:all][partition] ||= []).concat(offsets)
-    (DT[:data][partition] ||= []).concat(counters)
+    DT[:all][partition] ||= []
+    DT[:all][partition].concat(offsets)
+    DT[:data][partition] ||= []
+    DT[:data][partition].concat(counters)
   end
 end
 
