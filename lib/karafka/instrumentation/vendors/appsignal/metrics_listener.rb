@@ -52,6 +52,7 @@ module Karafka
             consumer.tick.error
             consumer.eofed.error
             consumer.after_consume.error
+            consumer.expired.dispatch.error
           ].freeze
 
           private_constant :USER_CONSUMER_ERROR_TYPES

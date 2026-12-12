@@ -106,4 +106,27 @@ RSpec.describe_current do
       expect(check.errors[:"expiring.dispatch_to"]).to eq("cannot be the same as the topic name")
     end
   end
+
+  context "when dispatch_to is set without a ttl" do
+    before do
+      config[:expiring][:active] = false
+      config[:expiring][:ttl] = nil
+      config[:expiring][:dispatch_to] = "late_events"
+    end
+
+    it { expect(check).not_to be_success }
+
+    it "reports a missing ttl" do
+      expect(check.errors[:"expiring.dispatch_to"]).to eq("needs a ttl to be set")
+    end
+  end
+
+  context "when expiring is not active and dispatch_to is not set" do
+    before do
+      config[:expiring][:active] = false
+      config[:expiring][:ttl] = nil
+    end
+
+    it { expect(check).to be_success }
+  end
 end

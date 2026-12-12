@@ -60,6 +60,15 @@ module Karafka
 
                   [[%i[expiring dispatch_to], :same_as_topic]]
                 end
+
+                # Without a ttl there is no expiring filter that could pick messages to forward
+                virtual do |data, errors|
+                  next unless errors.empty?
+                  next if data[:expiring][:active]
+                  next if data[:expiring][:dispatch_to].nil?
+
+                  [[%i[expiring dispatch_to], :without_ttl]]
+                end
               end
             end
           end
