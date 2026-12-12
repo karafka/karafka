@@ -95,9 +95,11 @@ RSpec.describe_current do
     let(:instrument_args) { ["process.notice_signal", { caller: process, signal: signal }] }
 
     it "logs info with signal code into Karafka logger" do
-      expect(Karafka.monitor).to receive(:instrument).with(*instrument_args)
+      allow(Karafka.monitor).to receive(:instrument).and_call_original
+
       process.send(:notice_signal, signal)
-      sleep(1)
+
+      expect(Karafka.monitor).to have_received(:instrument).with(*instrument_args)
     end
   end
 end
