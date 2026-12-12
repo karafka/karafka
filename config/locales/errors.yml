@@ -47,6 +47,7 @@ en:
         internal.processing.consumer_groups.executor_class_format: cannot be nil
 
         internal.statistics.consumer_groups.decorator_class_format: cannot be nil
+        internal.statistics.consumer_groups.fetched_partitions_only_format: needs to be either true or false
         internal.statistics.consumer_groups.lag_compensation.interval_format: needs to be an Integer greater or equal to 0
         internal.statistics.consumer_groups.lag_compensation.pause_age_format: needs to be an Integer greater or equal to 5000
 
