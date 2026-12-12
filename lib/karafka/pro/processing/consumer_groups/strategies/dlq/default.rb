@@ -211,10 +211,9 @@ module Karafka
                   @_dispatch_to_dead_letter_queue_topic || topic.dead_letter_queue.topic
                 )
 
-                dead_letter_queue_message[:headers].merge!(
-                  SOURCE_ATTEMPTS_HEADER => attempt.to_s,
-                  SOURCE_TRACE_ID_HEADER => errors_tracker.trace_id
-                )
+                headers = dead_letter_queue_message[:headers]
+                headers[SOURCE_ATTEMPTS_HEADER] = attempt.to_s
+                headers[SOURCE_TRACE_ID_HEADER] = errors_tracker.trace_id
 
                 # Optional method user can define in consumer to enhance the dlq message hash with
                 # some extra details if needed or to replace payload, etc

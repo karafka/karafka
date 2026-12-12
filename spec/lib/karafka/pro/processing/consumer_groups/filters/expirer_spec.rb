@@ -116,7 +116,7 @@ RSpec.describe_current do
     end
 
     it "expect not to keep anything pending without dispatch_to" do
-      expect(expirer.pending).to be_empty
+      expect(expirer.pending).to be_nil
     end
 
     it "expect to report only the last run when applied again" do

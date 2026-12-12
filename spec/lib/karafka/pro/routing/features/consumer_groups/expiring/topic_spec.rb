@@ -96,7 +96,7 @@ RSpec.describe_current do
       end
 
       it { expect(events.first[:dispatch_to]).to be_nil }
-      it { expect(expirer.pending).to be_empty }
+      it { expect(expirer.pending).to be_nil }
     end
 
     context "when the filter is built with dispatch_to" do

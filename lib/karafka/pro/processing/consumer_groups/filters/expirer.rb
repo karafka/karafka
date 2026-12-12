@@ -52,12 +52,13 @@ module Karafka
               @topic = topic
               @partition = partition
               @dispatch_to = dispatch_to
-              @pending = []
-              @forwarded = Set.new
+              @pending = dispatch_to ? [] : nil
+              @forwarded = dispatch_to ? Set.new : nil
             end
 
-            # @return [Array<Karafka::Messages::Message>] expired messages of the current batch
-            #   that still need to be forwarded to the `dispatch_to` topic
+            # @return [Array<Karafka::Messages::Message>, nil] expired messages of the current batch
+            #   that still need to be forwarded to the `dispatch_to` topic or nil without
+            #   `dispatch_to`
             attr_reader :pending
 
             # Removes too old messages and instruments `filtering.expired` when any were removed
