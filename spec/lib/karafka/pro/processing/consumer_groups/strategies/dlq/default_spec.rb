@@ -61,6 +61,33 @@ RSpec.describe_current do
         .with(hash_including(topic: "dlq-topic", payload: "broken"))
     end
 
+    it "expect to dispatch the message with its key, headers and the source headers" do
+      consumer.dispatch_to_dead_letter_queue(message)
+
+      expect(producer).to have_received(:produce_async).with(
+        topic: "dlq-topic",
+        key: message.raw_key,
+        partition_key: message.partition.to_s,
+        payload: "broken",
+        headers: message.raw_headers.merge(
+          "source_topic" => coordinator.topic.name,
+          "source_partition" => message.partition.to_s,
+          "source_offset" => message.offset.to_s,
+          "source_consumer_group" => coordinator.topic.group.id,
+          "source_attempts" => "0",
+          "source_trace_id" => consumer.errors_tracker.trace_id
+        )
+      )
+    end
+
+    it "expect to add the source headers in a stable order" do
+      consumer.dispatch_to_dead_letter_queue(message)
+
+      expect(producer).to have_received(:produce_async) do |dispatched|
+        expect(dispatched[:headers].keys.last(6)).to eq(described_class::SOURCE_HEADERS)
+      end
+    end
+
     context "when consumer defines #enhance_dead_letter_queue_message" do
       let(:consumer_class) do
         Class.new(Karafka::BaseConsumer) do

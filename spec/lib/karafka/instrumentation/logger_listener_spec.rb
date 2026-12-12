@@ -629,6 +629,13 @@ RSpec.describe_current do
       it { expect(Karafka.logger).to have_received(:error).with(message) }
     end
 
+    context "when it is a consumer.expired.dispatch.error" do
+      let(:type) { "consumer.expired.dispatch.error" }
+      let(:message) { "Consumer expired messages dispatch failed due to an error: #{error}" }
+
+      it { expect(Karafka.logger).to have_received(:error).with(message) }
+    end
+
     context "when it is a consumer.shutdown.error" do
       let(:type) { "consumer.shutdown.error" }
       let(:message) { "Consumer on shutdown failed due to an error: #{error}" }
