@@ -48,41 +48,35 @@ module Karafka
                   required(:active) { |val| val == true }
 
                   required(:nodes) do |val|
-                    next true if val.is_a?(Range)
-                    next true if val.is_a?(Array) && !val.empty? && val.all?(Integer)
-                    next false unless val.is_a?(Hash)
-                    next false if val.empty?
-                    next false unless val.keys.all?(Integer)
-
-                    values = val.values
-
-                    next true if values.all? { |ps| ps.is_a?(Array) && ps.all?(Integer) }
-
-                    # Partitions ranges are expanded per partition, so they need to be closed
-                    values.all? do |ps|
-                      next true if ps == []
-
-                      ps.is_a?(Range) && ps.begin.is_a?(Integer) && ps.end.is_a?(Integer)
-                    end
+                    Contracts::Nodes.new.call({ swarm: { nodes: val } }).success?
                   end
                 end
 
-                # Make sure that nodes include at least one existing node
-                # As it may be a common error to accidentally define a node that will never be
-                # reached
+                # A node id outside 0...nodes_count is never reached. Reject when it holds
+                # partitions (they would never be consumed) or when no node id is reachable at
+                # all. For a range or array of node ids, one reachable node is enough.
                 virtual do |data, errors|
                   next unless errors.empty?
 
                   nodes = data[:swarm][:nodes]
-                  # Hash can be used when we use direct assignments. In such cases nodes ids are
-                  # keys in the hash and values are partitions
-                  nodes = nodes.keys if nodes.is_a?(Hash)
+                  nodes_count = Karafka::App.config.swarm.nodes
 
-                  # If our expectation towards which node should run things matches at least one
-                  # node, then it's ok
-                  next if Karafka::App.config.swarm.nodes.times.any? do |node_id|
-                    nodes.include?(node_id)
-                  end
+                  lost =
+                    nodes.is_a?(Hash) &&
+                    nodes.any? do |node_id, ps|
+                      next false if node_id >= 0 && node_id < nodes_count
+
+                      ps.any?
+                    end
+
+                  reachable =
+                    if nodes.is_a?(Hash)
+                      nodes.keys.any? { |node_id| node_id >= 0 && node_id < nodes_count }
+                    else
+                      nodes_count.times.any? { |node_id| nodes.include?(node_id) }
+                    end
+
+                  next if reachable && !lost
 
                   [[%i[swarm_nodes], :with_non_existent_nodes]]
                 end

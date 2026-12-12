@@ -106,6 +106,8 @@
 - [Fix] Stop waiting the full `max_wait_time` (1 second by default) for the first message of a new assignment when the batch that got the assignment ended before any message arrived.
 - [Fix] [Pro] Do not start a periodic job on a Long-Running Jobs topic partition while a `#tick` or `#consume` of it still runs, also with `during_pause: true`. A `#tick` slower than the interval no longer gets more `#tick` calls started on the same consumer in parallel.
 - [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a topic name or a `Karafka::Admin::Configs` or `Karafka::Admin::Acl` resource name, principal or host has a null byte, instead of acting on the topic, group or principal named by the part before it or raising `ArgumentError`.
+- [Fix] [Pro] Report a partition assigned to more than one swarm direct-assignment node as a validation error (e.g. `swarm(nodes: { 0 => 0..2, 1 => 2..4 })`).
+- [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

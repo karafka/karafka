@@ -70,6 +70,33 @@ module Karafka
                   [[%i[direct_assignments], :active_but_empty]]
                 end
 
+                # A partition listed on more than one node is assigned to both of them, so two
+                # swarm nodes consume it in parallel. Only run on the shapes the swarm nodes
+                # rule accepts, so an invalid shape keeps its own shape error instead of this
+                # one.
+                virtual do |data, errors|
+                  next unless errors.empty?
+
+                  direct_assignments = data[:direct_assignments]
+                  swarm = data[:swarm]
+
+                  next unless direct_assignments[:active]
+                  next unless swarm[:active]
+
+                  nodes = swarm[:nodes]
+
+                  next unless nodes.is_a?(Hash)
+                  next unless Swarm::Contracts::Nodes.new.call({ swarm: swarm }).success?
+
+                  partitions = nodes.values.flat_map do |ps|
+                    ps.is_a?(Range) ? ps.to_a : ps
+                  end
+
+                  next if partitions.size == partitions.uniq.size
+
+                  [[%i[direct_assignments], :swarm_duplicated_partitions]]
+                end
+
                 # Make sure that when we use swarm, all requested partitions have allocation
                 # We cannot assign partitions and then not allocate them in swarm mode
                 # If this is the case, they should not be assigned in the first place
