@@ -17,6 +17,7 @@
 - **[Feature]** [Pro] Add `Karafka::Pro::Admin::DeadLetterQueues.copy` to replay DLQ messages (all, or given partitions and an offset range) back to their source topic and partition with their key and original headers, or to a given topic. Each copy increments a `replay_count` header.
 - **[Feature]** Add `Karafka::Admin.read_committed_offsets` to read all committed offsets of given consumer groups (`{ group_id => { topic => { partition => offset } } }`) without listing their topics.
 - **[Feature]** Add `validate_only:`, `operation_timeout_ms:` and `request_timeout_ms:` to `Karafka::Admin.create_topic` and `.create_partitions` (and their `Admin::Topics` counterparts). With `validate_only: true` the broker only validates the request. Requires karafka-rdkafka `>= 0.32.0`.
+- **[Feature]** Add `Instrumentation::Vendors::OpenTelemetry::Listener`, tracing each consumed batch with an OpenTelemetry "process" span that user spans nest under, with optional span links to the producers' trace contexts. Requires `opentelemetry-api`, which Karafka does not depend on.
 - [Enhancement] Defer default log file creation until the first write and keep logging working (to stdout) when the log file cannot be created or written, e.g. on read-only filesystems (ydah).
 - [Enhancement] Stop allocating 6 objects per consumed message: build the default topic deserializers only once and read `max_messages` once per poll batch.
 - [Enhancement] Stop allocating a keyword `Hash` per consumed message when building its metadata.

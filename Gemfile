@@ -26,6 +26,7 @@ group :test do
   gem "factory_bot"
   gem "minitest"
   gem "mocha"
+  gem "opentelemetry-sdk", require: false
   gem "ostruct"
   gem "simplecov"
 end
