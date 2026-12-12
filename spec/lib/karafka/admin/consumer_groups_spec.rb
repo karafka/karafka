@@ -1278,4 +1278,18 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
     # Successful case is tested in integration specs since it requires proper routing setup
   end
+
+  describe "#isolation_level" do
+    it { expect(described_class.new.isolation_level).to eq(Karafka::Admin::IsolationLevels::READ_COMMITTED) }
+
+    it "expect to follow the custom kafka isolation level" do
+      admin = described_class.new(kafka: { "isolation.level": "read_uncommitted" })
+
+      expect(admin.isolation_level).to eq(Karafka::Admin::IsolationLevels::READ_UNCOMMITTED)
+    end
+  end
+
+  describe ".isolation_level" do
+    it { expect(described_class.isolation_level).to eq(Karafka::Admin::IsolationLevels::READ_COMMITTED) }
+  end
 end

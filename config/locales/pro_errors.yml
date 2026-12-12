@@ -200,3 +200,9 @@ en:
       start_offset_format: needs to be a non-negative integer or a time
       end_offset_format: needs to be nil or a non-negative integer
       required_with_custom_kafka: producer needs to be provided with a custom kafka configuration
+
+    actions:
+      unknown: is not an argument of this action
+      missing: needs to be present
+      format: has a wrong type or format
+      range: needs to be between the minimum and the maximum of the argument schema

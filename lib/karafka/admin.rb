@@ -188,6 +188,11 @@ module Karafka
       # @see ConsumerGroups.read_committed_offsets
       def read_committed_offsets(...) = new.read_committed_offsets(...)
 
+      # Isolation level of consumer group lag and committed offset reads
+      #
+      # @see ConsumerGroups.isolation_level
+      def isolation_level = new.isolation_level
+
       # Plans a replication factor increase for a topic that can be used with Kafka's
       # reassignment tools. Since librdkafka does not support increasing replication factor
       # directly, this method generates the necessary JSON and commands for manual execution.
@@ -348,6 +353,12 @@ module Karafka
     # @see ConsumerGroups#read_committed_offsets
     def read_committed_offsets(group_ids)
       consumer_groups_admin.read_committed_offsets(*group_ids)
+    end
+
+    # @return [Integer] isolation level of consumer group lag and committed offset reads
+    # @see ConsumerGroups#isolation_level
+    def isolation_level
+      consumer_groups_admin.isolation_level
     end
 
     # @param topic [String] topic name to plan replication for

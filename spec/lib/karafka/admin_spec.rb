@@ -149,6 +149,25 @@ RSpec.describe_current do
     end
   end
 
+  describe "#isolation_level" do
+    let(:level) { Karafka::Admin::IsolationLevels::READ_UNCOMMITTED }
+    let(:custom_kafka) { { "isolation.level": "read_uncommitted" } }
+    let(:consumer_groups) { instance_double(Karafka::Admin::ConsumerGroups, isolation_level: level) }
+
+    before { allow(Karafka::Admin::ConsumerGroups).to receive(:new).and_return(consumer_groups) }
+
+    it "delegates to Admin::ConsumerGroups#isolation_level" do
+      expect(described_class.isolation_level).to eq(level)
+    end
+
+    it "expect an instance to pass its custom kafka to Admin::ConsumerGroups" do
+      expect(described_class.new(kafka: custom_kafka).isolation_level).to eq(level)
+      expect(Karafka::Admin::ConsumerGroups)
+        .to have_received(:new)
+        .with(kafka: custom_kafka, external_client: nil)
+    end
+  end
+
   describe "#delete_records" do
     let(:specs) { { name => [{ partition: 0, offset: 10 }] } }
 
