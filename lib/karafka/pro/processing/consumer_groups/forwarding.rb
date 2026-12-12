@@ -46,27 +46,28 @@ module Karafka
           # Header with the original timestamp (ms since epoch) of the forwarded message
           SOURCE_TIMESTAMP_HEADER = "source_timestamp"
 
-          private
+          class << self
+            # @param message [Karafka::Messages::Message] message to forward
+            # @param topic [Karafka::Routing::Topic] routing topic of the message
+            # @param target_topic [String] topic to which the message goes
+            # @return [Hash] message hash with the same key, payload and headers plus the source
+            #   headers
+            def build_message(message, topic, target_topic)
+              source_partition = message.partition.to_s
 
-          # @param message [Karafka::Messages::Message] message to forward
-          # @param target_topic [String] topic to which the message goes
-          # @return [Hash] message hash with the same key, payload and headers plus the source
-          #   headers
-          def build_forwarded_message(message, target_topic)
-            source_partition = message.partition.to_s
-
-            {
-              topic: target_topic,
-              key: message.raw_key,
-              partition_key: source_partition,
-              payload: message.raw_payload,
-              headers: message.raw_headers.merge(
-                SOURCE_TOPIC_HEADER => topic.name,
-                SOURCE_PARTITION_HEADER => source_partition,
-                SOURCE_OFFSET_HEADER => message.offset.to_s,
-                SOURCE_CONSUMER_GROUP_HEADER => topic.group.id
-              )
-            }
+              {
+                topic: target_topic,
+                key: message.raw_key,
+                partition_key: source_partition,
+                payload: message.raw_payload,
+                headers: message.raw_headers.merge(
+                  SOURCE_TOPIC_HEADER => topic.name,
+                  SOURCE_PARTITION_HEADER => source_partition,
+                  SOURCE_OFFSET_HEADER => message.offset.to_s,
+                  SOURCE_CONSUMER_GROUP_HEADER => topic.group.id
+                )
+              }
+            end
           end
         end
       end

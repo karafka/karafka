@@ -29,21 +29,6 @@
 # Contact: contact@karafka.io
 
 RSpec.describe_current do
-  subject(:forwarder) do
-    forwarding = described_class
-    routing_topic = topic
-
-    Class.new do
-      include forwarding
-
-      define_method(:topic) { routing_topic }
-
-      def build(message, target_topic)
-        build_forwarded_message(message, target_topic)
-      end
-    end.new
-  end
-
   let(:topic) { build(:routing_topic) }
   let(:message) do
     build(
@@ -55,7 +40,7 @@ RSpec.describe_current do
   end
 
   it "expect to copy the message with the source headers" do
-    expect(forwarder.build(message, "target")).to eq(
+    expect(described_class.build_message(message, topic, "target")).to eq(
       topic: "target",
       key: "key",
       partition_key: message.partition.to_s,
@@ -71,7 +56,7 @@ RSpec.describe_current do
   end
 
   it "expect not to change the source message headers" do
-    forwarder.build(message, "target")
+    described_class.build_message(message, topic, "target")
 
     expect(message.raw_headers).to eq("custom" => "1")
   end

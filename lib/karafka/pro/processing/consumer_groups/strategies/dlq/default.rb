@@ -38,7 +38,6 @@ module Karafka
             # Only dead letter queue enabled
             module Default
               include Strategies::Default
-              include Forwarding
 
               # Features for this strategy
               FEATURES = %i[
@@ -206,8 +205,9 @@ module Karafka
               # @param skippable_message [Array<Karafka::Messages::Message>]
               # @return [Hash] dispatch DLQ message
               def build_dead_letter_queue_message(skippable_message)
-                dead_letter_queue_message = build_forwarded_message(
+                dead_letter_queue_message = Forwarding.build_message(
                   skippable_message,
+                  topic,
                   @_dispatch_to_dead_letter_queue_topic || topic.dead_letter_queue.topic
                 )
 

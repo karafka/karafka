@@ -37,7 +37,6 @@ module Karafka
             # Only filtering enabled
             module Default
               include Strategies::Default
-              include Forwarding
 
               # Just filtering enabled
               FEATURES = %i[
@@ -141,8 +140,8 @@ module Karafka
                   end
 
                   forwarded = pending.map do |message|
-                    forwarded_message = build_forwarded_message(message, dispatch_to)
-                    forwarded_message[:headers][SOURCE_TIMESTAMP_HEADER] =
+                    forwarded_message = Forwarding.build_message(message, topic, dispatch_to)
+                    forwarded_message[:headers][Forwarding::SOURCE_TIMESTAMP_HEADER] =
                       (message.timestamp.to_f * 1_000).round.to_s
                     forwarded_message
                   end
