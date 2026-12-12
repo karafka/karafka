@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:unknown) do
+describe_current do
+  let(:unknown) do
     Karafka::Admin.with_admin do |admin|
       described_class.new(admin).unknown(topic, configs)
     end
@@ -14,35 +14,37 @@ RSpec.describe_current do
   context "when the cluster knows all the configs names" do
     let(:configs) { { "retention.ms" => "1", "cleanup.policy" => "compact" } }
 
-    it { expect(unknown).to eq([]) }
+    it { assert_equal [], unknown }
 
     it "expect not to create the topic" do
       unknown
-      expect(topics_names).not_to include(topic_name)
+
+      refute_includes topics_names, topic_name
     end
   end
 
   context "when the cluster does not know some configs names" do
     let(:configs) { { "retention.msx" => "1", "retention.ms" => "1", "cleanup.policyx" => "x" } }
 
-    it { expect(unknown).to eq(%w[retention.msx cleanup.policyx]) }
+    it { assert_equal %w[retention.msx cleanup.policyx], unknown }
 
     it "expect not to create the topic" do
       unknown
-      expect(topics_names).not_to include(topic_name)
+
+      refute_includes topics_names, topic_name
     end
   end
 
   context "when a config name is a synonym" do
     let(:configs) { { "log.retention.bytes" => "1" } }
 
-    it { expect(unknown).to eq(%w[log.retention.bytes]) }
+    it { assert_equal %w[log.retention.bytes], unknown }
   end
 
   context "when a known config has an invalid value" do
     let(:configs) { { "retention.ms" => "invalid", "retention.msx" => "1" } }
 
-    it { expect(unknown).to eq(%w[retention.msx]) }
+    it { assert_equal %w[retention.msx], unknown }
   end
 
   context "when the replication factor is higher than the number of brokers" do
@@ -51,13 +53,17 @@ RSpec.describe_current do
     context "when the cluster does not know a config name" do
       let(:configs) { { "retention.msx" => "1" } }
 
-      it { expect(unknown).to eq(%w[retention.msx]) }
+      it { assert_equal %w[retention.msx], unknown }
     end
 
     context "when the cluster knows all the configs names" do
       let(:configs) { { "retention.ms" => "1" } }
 
-      it { expect { unknown }.to raise_error(Rdkafka::RdkafkaError, /replication/) }
+      it do
+        error = assert_raises(Rdkafka::RdkafkaError) { unknown }
+
+        assert_match(/replication/, error.message)
+      end
     end
   end
 
@@ -66,6 +72,10 @@ RSpec.describe_current do
 
     before { Karafka::Admin.create_topic(topic_name, 1, 1) }
 
-    it { expect { unknown }.to raise_error(Rdkafka::RdkafkaError, /topic_already_exists/) }
+    it do
+      error = assert_raises(Rdkafka::RdkafkaError) { unknown }
+
+      assert_match(/topic_already_exists/, error.message)
+    end
   end
 end

@@ -1,16 +1,18 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:help_topics) { described_class.new }
+describe_current do
+  let(:help_topics) { described_class.new }
 
   describe "#call" do
+    let(:printed) { [] }
+
     before do
-      # Suppress console output during tests
-      allow(help_topics).to receive(:puts)
+      lines = printed
+      help_topics.stubs(:puts).with { |text| lines << text }
     end
 
     it "displays the help message and returns false" do
-      expect(help_topics.call).to be_falsey
+      refute help_topics.call
     end
 
     it "outputs the complete help text with all commands" do
@@ -29,18 +31,14 @@ RSpec.describe_current do
       ]
 
       expected_commands.each do |command_line|
-        expect(help_topics).to have_received(:puts).with(
-          a_string_including(command_line)
-        )
+        assert(printed.any? { |text| text.include?(command_line) })
       end
     end
 
     it "outputs options section with detailed exit code information" do
       help_topics.call
 
-      expect(help_topics).to have_received(:puts).with(
-        a_string_including("--detailed-exitcode  # Provides detailed exit codes")
-      )
+      assert(printed.any? { |text| text.include?("--detailed-exitcode  # Provides detailed exit codes") })
     end
 
     it "outputs examples section with common usage patterns" do
@@ -55,45 +53,35 @@ RSpec.describe_current do
       ]
 
       expected_examples.each do |example|
-        expect(help_topics).to have_received(:puts).with(
-          a_string_including(example)
-        )
+        assert(printed.any? { |text| text.include?(example) })
       end
     end
 
     it "outputs the cluster limitation note" do
       help_topics.call
 
-      expect(help_topics).to have_received(:puts).with(
-        a_string_including("Note: All admin operations run on the default cluster only.")
-      )
+      assert(printed.any? { |text| text.include?("Note: All admin operations run on the default cluster only.") })
     end
 
     it "outputs the complete help structure with proper sections" do
       help_topics.call
 
-      expect(help_topics).to have_received(:puts).with(
-        a_string_including("Karafka topics commands:")
-      )
-      expect(help_topics).to have_received(:puts).with(
-        a_string_including("Options:")
-      )
-      expect(help_topics).to have_received(:puts).with(
-        a_string_including("Examples:")
-      )
+      assert(printed.any? { |text| text.include?("Karafka topics commands:") })
+      assert(printed.any? { |text| text.include?("Options:") })
+      assert(printed.any? { |text| text.include?("Examples:") })
     end
 
     context "when called multiple times" do
       it "consistently returns false" do
-        expect(help_topics.call).to be_falsey
-        expect(help_topics.call).to be_falsey
-        expect(help_topics.call).to be_falsey
+        refute help_topics.call
+        refute help_topics.call
+        refute help_topics.call
       end
 
       it "outputs help text each time" do
         3.times { help_topics.call }
 
-        expect(help_topics).to have_received(:puts).exactly(3).times
+        assert_equal 3, printed.size
       end
     end
 
@@ -102,7 +90,7 @@ RSpec.describe_current do
         help_topics.call
 
         # Should be called exactly once with the full help text
-        expect(help_topics).to have_received(:puts).once
+        assert_equal 1, printed.size
       end
 
       it "includes all required sections in the output" do
@@ -110,13 +98,13 @@ RSpec.describe_current do
 
         # Capture the argument passed to puts
         output = nil
-        allow(help_topics).to receive(:puts) { |arg| output = arg }
+        help_topics.stubs(:puts).with { |arg| output = arg }
         help_topics.call
 
-        expect(output).to include("Karafka topics commands:")
-        expect(output).to include("Options:")
-        expect(output).to include("Examples:")
-        expect(output).to include("Note:")
+        assert_includes output, "Karafka topics commands:"
+        assert_includes output, "Options:"
+        assert_includes output, "Examples:"
+        assert_includes output, "Note:"
       end
     end
 
@@ -124,13 +112,13 @@ RSpec.describe_current do
       it "returns false to indicate no changes were applied" do
         # The help command should return false to indicate with exit code 0
         # that no changes were applied, consistent with other Karafka CLI commands
-        expect(help_topics.call).to be_falsey
+        refute help_topics.call
       end
 
       it "returns boolean false specifically, not nil" do
         result = help_topics.call
-        expect(result).to be false
-        expect(result).not_to be_nil
+        assert_same false, result
+        refute_nil result
       end
     end
   end
