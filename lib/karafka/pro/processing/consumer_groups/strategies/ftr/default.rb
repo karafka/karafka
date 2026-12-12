@@ -86,8 +86,7 @@ module Karafka
               # @return [Boolean] true when the flow can continue, false when the dispatch failed
               #   and the partition was paused to retry it
               def handle_idle_expired_dispatch
-                expirer = expiring_filter
-                first_pending = expirer.pending.first
+                first_pending = expiring_filter.pending.first
 
                 last_dispatched = dispatch_expired_messages
 
