@@ -83,9 +83,9 @@ RSpec.describe_current do
     it "expect to add the source headers in a stable order" do
       consumer.dispatch_to_dead_letter_queue(message)
 
-      expect(producer).to have_received(:produce_async) do |dispatched|
-        expect(dispatched[:headers].keys.last(6)).to eq(described_class::SOURCE_HEADERS)
-      end
+      expect(producer).to have_received(:produce_async).with(
+        satisfy { |dispatched| dispatched[:headers].keys.last(6) == described_class::SOURCE_HEADERS }
+      )
     end
 
     context "when consumer defines #enhance_dead_letter_queue_message" do

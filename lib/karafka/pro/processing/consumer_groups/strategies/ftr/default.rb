@@ -148,7 +148,7 @@ module Karafka
                   begin
                     producer.produce_many_sync(forwarded)
                   rescue
-                    raise Errors::ExpiredDispatchError, "Dispatch to #{dispatch_to} failed"
+                    raise Errors::ExpiredDispatchError, dispatch_to
                   end
 
                   dispatched = pending.dup
