@@ -26,6 +26,7 @@ describe_current do
     it { assert_equal kafka_batch.last.offset, result.last_offset }
     it { assert_equal routing_topic.name, result.topic }
     it { assert_equal routing_topic.deserializers, result.deserializers }
+    it { assert_nil result.deserialization }
     it { assert_equal scheduled_at, result.scheduled_at }
 
     it "expect to have processed_at set to nil, since not yet picked up" do

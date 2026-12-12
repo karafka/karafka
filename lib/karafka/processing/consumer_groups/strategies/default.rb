@@ -140,9 +140,12 @@ module Karafka
             commit_offsets(async: false)
           end
 
-          # Increment number of attempts
+          # Increment number of attempts and optionally retrieve pre-deserialized messages
           def handle_before_consume
             coordinator.pause_tracker.increment
+
+            deser = messages.metadata.deserialization
+            Deserializing::Parallel::Injector.call(messages, deser.retrieve) if deser
           end
 
           # Runs the wrapping to execute appropriate action wrapped with the wrapper method code

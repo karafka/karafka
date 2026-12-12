@@ -21,6 +21,7 @@ module Karafka
                 required(:payload) { |val| val.respond_to?(:call) }
                 required(:headers) { |val| val.respond_to?(:call) }
                 required(:key) { |val| val.respond_to?(:call) }
+                required(:parallel) { |val| [true, false].include?(val) }
               end
             end
           end
