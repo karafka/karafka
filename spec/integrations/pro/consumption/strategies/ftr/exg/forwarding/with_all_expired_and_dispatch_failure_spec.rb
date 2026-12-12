@@ -44,7 +44,7 @@ module FailingDispatch
   end
 end
 
-Karafka.producer.singleton_class.prepend(FailingDispatch)
+WaterDrop::Producer.prepend(FailingDispatch)
 
 class Consumer < Karafka::BaseConsumer
   def consume

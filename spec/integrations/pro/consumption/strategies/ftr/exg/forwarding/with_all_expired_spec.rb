@@ -47,7 +47,6 @@ draw_routes do
   topic DT.topics[0] do
     consumer Consumer
     expire_in(60_000, dispatch_to: DT.topics[1])
-
   end
 
   topic DT.topics[1] do
