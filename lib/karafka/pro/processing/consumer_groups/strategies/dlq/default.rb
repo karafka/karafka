@@ -276,7 +276,7 @@ module Karafka
                 # independent reset, so `last` is always the most recent failure of the current
                 # failure streak
                 if critical_error?(errors_tracker.last) ||
-                   errors_tracker.last.is_a?(Errors::ExpiredDispatchError)
+                    errors_tracker.last.is_a?(Errors::ExpiredDispatchError)
                   retry_after_pause
 
                   return

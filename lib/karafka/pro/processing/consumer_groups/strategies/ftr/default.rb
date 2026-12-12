@@ -82,12 +82,6 @@ module Karafka
                 end
               end
 
-              # Throttles by pausing for an expected time period if throttling is needed or seeks
-              # in case the throttle expired. Throttling may expire because we throttle before
-              # processing starts and we need to compensate for processing time. It may turn out
-              # that we don't have to pause but we need to move the offset because we skipped some
-              # messages due to throttling filtering.
-              # @return [Boolean] was any form of throttling operations (pause or seek) needed
               # Forwards expired messages of a batch in which all messages expired.
               #
               # @return [Boolean] true when the flow can continue, false when the dispatch failed
@@ -102,8 +96,8 @@ module Karafka
                 # partitions marking goes through the virtual offset manager, which does not
                 # know messages that never reached any consumer
                 if last_dispatched &&
-                   !topic.manual_offset_management? &&
-                   !topic.virtual_partitions?
+                    !topic.manual_offset_management? &&
+                    !topic.virtual_partitions?
                   mark_as_consumed(last_dispatched)
                 end
 
@@ -155,7 +149,7 @@ module Karafka
 
                   begin
                     producer.produce_many_sync(forwarded)
-                  rescue StandardError
+                  rescue
                     raise Errors::ExpiredDispatchError, "Dispatch to #{dispatch_to} failed"
                   end
 
@@ -184,6 +178,12 @@ module Karafka
                 coordinator.filter.filters.find { |filter| filter.is_a?(Filters::Expirer) }
               end
 
+              # Throttles by pausing for an expected time period if throttling is needed or seeks
+              # in case the throttle expired. Throttling may expire because we throttle before
+              # processing starts and we need to compensate for processing time. It may turn out
+              # that we don't have to pause but we need to move the offset because we skipped some
+              # messages due to throttling filtering.
+              # @return [Boolean] was any form of throttling operations (pause or seek) needed
               def handle_post_filtering
                 filter = coordinator.filter
 
