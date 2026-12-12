@@ -3,57 +3,86 @@
 RSpec.describe_current do
   subject(:process) { described_class.new }
 
-  before { process.instance_variable_set(:@callbacks, Hash.new { |hsh, key| hsh[key] = [] }) }
+  # Signal.trap is stubbed: HANDLED_SIGNALS includes :SIGUSER1, which Ruby cannot trap, and a
+  # real SIGINT/SIGTERM handler would catch signals meant for the test runner.
+  let(:handlers) { {} }
+
+  before do
+    allow(Signal).to receive(:trap) do |signal, &handler|
+      handlers[signal] = handler
+      nil
+    end
+  end
 
   described_class::HANDLED_SIGNALS.each do |signal|
-    let(:callback) { -> {} }
-
     describe "on_#{signal.to_s.downcase}" do
-      it "assigns given callback to appropriate signal key" do
-        process.send(:"on_#{signal.to_s.downcase}", &callback)
-        expect(process.instance_variable_get(:@callbacks)[signal]).to include callback
+      it "runs the assigned callback when the signal is delivered" do
+        queue = Queue.new
+        process.public_send(:"on_#{signal.to_s.downcase}") { queue << signal }
+        process.supervise
+        handlers.fetch(signal).call
+        expect(queue.pop(timeout: 5)).to eq(signal)
       end
     end
   end
 
   describe "#supervise" do
     before do
-      allow(process).to receive(:trap_signal)
-
       described_class::HANDLED_SIGNALS.each do |signal|
-        process.public_send(:"on_#{signal.to_s.downcase}", &-> {})
+        process.public_send(:"on_#{signal.to_s.downcase}") { nil }
       end
     end
 
-    it "traps signals and yield" do
+    it "traps every handled signal that has a callback" do
       process.supervise
 
       described_class::HANDLED_SIGNALS.each do |signal|
-        expect(process).to have_received(:trap_signal).with(signal)
+        expect(Signal).to have_received(:trap).with(signal)
+      end
+    end
+
+    context "when a trapped signal arrives" do
+      let(:events) { Queue.new }
+      let(:listener) { ->(event) { events << event } }
+
+      before { Karafka.monitor.subscribe("process.notice_signal", &listener) }
+
+      after { Karafka.monitor.unsubscribe(listener) }
+
+      it "runs the registered callbacks" do
+        queue = Queue.new
+        process.on_sigterm { queue << :ran }
+        process.supervise
+        handlers.fetch(:SIGTERM).call
+        expect(queue.pop(timeout: 5)).to eq(:ran)
+      end
+
+      it "instruments process.notice_signal with the signal and caller" do
+        process.supervise
+        handlers.fetch(:SIGTERM).call
+        event = events.pop(timeout: 5)
+        expect(event[:signal]).to eq(:SIGTERM)
+        expect(event[:caller]).to be(process)
       end
     end
   end
 
   describe "#on_any_active" do
-    before { allow(process).to receive(:trap_signal) }
-
     context "when no callbacks registered" do
       it "expect not to bind to anything" do
         process.on_any_active { nil }
         process.supervise
-        expect(process).not_to have_received(:trap_signal)
+        expect(Signal).not_to have_received(:trap)
       end
     end
 
     context "when callbacks were registered" do
-      before do
-        process.on_sigint { nil }
-      end
+      before { process.on_sigint { nil } }
 
-      it "expect to bind" do
+      it "expect to bind to the active signal" do
         process.on_any_active { nil }
         process.supervise
-        expect(process).to have_received(:trap_signal).once
+        expect(Signal).to have_received(:trap).once.with(:SIGINT)
       end
     end
   end
@@ -64,40 +93,9 @@ RSpec.describe_current do
     end
 
     context "when we did install trap hooks" do
-      before do
-        allow(process).to receive(:trap_signal)
-        process.supervise
-      end
+      before { process.supervise }
 
       it { expect(process.supervised?).to be(true) }
-    end
-  end
-
-  describe "#trap_signal" do
-    let(:signal) { rand.to_s }
-    let(:callback) { double }
-
-    before do
-      process.instance_variable_set(:@callbacks, signal => [callback])
-      allow(Signal).to receive(:trap).with(signal).and_yield
-    end
-
-    it "traps signals, log it and run callbacks if defined" do
-      expect(process).to receive(:notice_signal).with(signal)
-      expect(callback).to receive(:call)
-      process.send(:trap_signal, signal)
-      sleep(1)
-    end
-  end
-
-  describe "#notice_signal" do
-    let(:signal) { rand.to_s }
-    let(:instrument_args) { ["process.notice_signal", { caller: process, signal: signal }] }
-
-    it "logs info with signal code into Karafka logger" do
-      expect(Karafka.monitor).to receive(:instrument).with(*instrument_args)
-      process.send(:notice_signal, signal)
-      sleep(1)
     end
   end
 end
