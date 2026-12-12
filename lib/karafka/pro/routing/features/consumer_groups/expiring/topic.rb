@@ -46,14 +46,21 @@ module Karafka
               end
 
               # @param ttl [Integer, nil] maximum time in ms a message is considered alive
-              def expiring(ttl = nil)
+              # @param dispatch_to [String, nil] topic to which expired messages are forwarded.
+              #   When not set, expired messages are dropped.
+              def expiring(ttl = nil, dispatch_to: nil)
                 # Those settings are used for validation
                 @expiring ||= begin
-                  config = Config.new(active: !ttl.nil?, ttl: ttl)
+                  config = Config.new(active: !ttl.nil?, ttl: ttl, dispatch_to: dispatch_to)
 
                   if config.active?
                     factory = lambda do |topic, partition|
-                      Pro::Processing::ConsumerGroups::Filters::Expirer.new(ttl, topic, partition)
+                      Pro::Processing::ConsumerGroups::Filters::Expirer.new(
+                        ttl,
+                        topic,
+                        partition,
+                        dispatch_to
+                      )
                     end
 
                     filter(factory)
@@ -64,8 +71,8 @@ module Karafka
               end
 
               # Just an alias for nice API
-              def expire_in(*)
-                expiring(*)
+              def expire_in(*, **)
+                expiring(*, **)
               end
 
               # @return [Boolean] is a given job expiring

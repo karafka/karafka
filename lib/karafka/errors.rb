@@ -138,6 +138,10 @@ module Karafka
     # This does not affect producer only transactions, hence we raise it only on offset storage
     AssignmentLostError = Class.new(BaseError)
 
+    # Raised when expired messages could not be forwarded to the expiring `dispatch_to` topic.
+    # The original error is available as its `#cause`.
+    ExpiredDispatchError = Class.new(BaseError)
+
     # Raised if optional dependencies like karafka-web are required in a version that is not
     # supported by the current framework version or when an optional dependency is missing.
     #

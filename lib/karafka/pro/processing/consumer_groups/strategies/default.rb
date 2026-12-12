@@ -355,12 +355,19 @@ module Karafka
               end
             end
 
+            # Runs right before the user consumption code, inside its failure handling, so an
+            # error here is handled like a consumption error. No-op by default.
+            def handle_before_user_consume
+              nil
+            end
+
             # Run the user consumption code
             def handle_consume
               # We should not run the work at all on a partition that was revoked
               # This can happen primarily when an LRJ job gets to the internal worker queue and
               # this partition is revoked prior processing.
               unless revoked?
+                handle_before_user_consume
                 monitor.instrument("consumer.consume", caller: self)
                 monitor.instrument("consumer.consumed", caller: self) do
                   consume

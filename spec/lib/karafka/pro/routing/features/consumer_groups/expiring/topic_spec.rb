@@ -45,6 +45,20 @@ RSpec.describe_current do
       end
     end
 
+    context "when we use expiring with a ttl only" do
+      before { topic.expire_in(1) }
+
+      it { expect(topic.expiring.dispatch_to).to be_nil }
+      it { expect(topic.to_h[:expiring]).to eq(active: true, ttl: 1, dispatch_to: nil) }
+    end
+
+    context "when we use expire_in with dispatch_to" do
+      before { topic.expire_in(1, dispatch_to: "late_events") }
+
+      it { expect(topic.expiring.dispatch_to).to eq("late_events") }
+      it { expect(topic.expiring.active?).to be(true) }
+    end
+
     context "when we use expiring multiple times with different values" do
       before do
         topic.expiring(1)
@@ -80,6 +94,22 @@ RSpec.describe_current do
       it "expect to report expired messages for this topic partition" do
         expect(events.map { |event| [event[:topic], event[:partition]] }).to eq([[topic.name, 3]])
       end
+
+      it { expect(events.first[:dispatch_to]).to be_nil }
+      it { expect(expirer.pending).to be_empty }
+    end
+
+    context "when the filter is built with dispatch_to" do
+      subject(:expirer) { topic.filter.factories.first.call(topic, 3) }
+
+      let(:message) { build(:messages_message, timestamp: Time.now.utc - 2) }
+
+      before do
+        topic.expiring(1_000, dispatch_to: "late_events")
+        expirer.apply!([message])
+      end
+
+      it { expect(expirer.pending).to eq([message]) }
     end
   end
 

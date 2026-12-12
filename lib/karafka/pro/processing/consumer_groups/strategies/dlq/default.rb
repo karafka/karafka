@@ -38,6 +38,7 @@ module Karafka
             # Only dead letter queue enabled
             module Default
               include Strategies::Default
+              include Forwarding
 
               # Features for this strategy
               FEATURES = %i[
@@ -45,13 +46,13 @@ module Karafka
               ].freeze
 
               # Header with the topic of the message dispatched to the DLQ
-              SOURCE_TOPIC_HEADER = "source_topic"
+              SOURCE_TOPIC_HEADER = Forwarding::SOURCE_TOPIC_HEADER
               # Header with the partition of the message dispatched to the DLQ
-              SOURCE_PARTITION_HEADER = "source_partition"
+              SOURCE_PARTITION_HEADER = Forwarding::SOURCE_PARTITION_HEADER
               # Header with the offset of the message dispatched to the DLQ
-              SOURCE_OFFSET_HEADER = "source_offset"
+              SOURCE_OFFSET_HEADER = Forwarding::SOURCE_OFFSET_HEADER
               # Header with the consumer group that dispatched the message to the DLQ
-              SOURCE_CONSUMER_GROUP_HEADER = "source_consumer_group"
+              SOURCE_CONSUMER_GROUP_HEADER = Forwarding::SOURCE_CONSUMER_GROUP_HEADER
               # Header with the number of processing attempts before the DLQ dispatch
               SOURCE_ATTEMPTS_HEADER = "source_attempts"
               # Header with the trace id of the error that caused the DLQ dispatch
@@ -205,22 +206,15 @@ module Karafka
               # @param skippable_message [Array<Karafka::Messages::Message>]
               # @return [Hash] dispatch DLQ message
               def build_dead_letter_queue_message(skippable_message)
-                source_partition = skippable_message.partition.to_s
+                dead_letter_queue_message = build_forwarded_message(
+                  skippable_message,
+                  @_dispatch_to_dead_letter_queue_topic || topic.dead_letter_queue.topic
+                )
 
-                dead_letter_queue_message = {
-                  topic: @_dispatch_to_dead_letter_queue_topic || topic.dead_letter_queue.topic,
-                  key: skippable_message.raw_key,
-                  partition_key: source_partition,
-                  payload: skippable_message.raw_payload,
-                  headers: skippable_message.raw_headers.merge(
-                    SOURCE_TOPIC_HEADER => topic.name,
-                    SOURCE_PARTITION_HEADER => source_partition,
-                    SOURCE_OFFSET_HEADER => skippable_message.offset.to_s,
-                    SOURCE_CONSUMER_GROUP_HEADER => topic.group.id,
-                    SOURCE_ATTEMPTS_HEADER => attempt.to_s,
-                    SOURCE_TRACE_ID_HEADER => errors_tracker.trace_id
-                  )
-                }
+                dead_letter_queue_message[:headers].merge!(
+                  SOURCE_ATTEMPTS_HEADER => attempt.to_s,
+                  SOURCE_TRACE_ID_HEADER => errors_tracker.trace_id
+                )
 
                 # Optional method user can define in consumer to enhance the dlq message hash with
                 # some extra details if needed or to replace payload, etc
@@ -281,7 +275,8 @@ module Karafka
                 # the strategy it overrides. The tracker is cleared at attempt zero and on the
                 # independent reset, so `last` is always the most recent failure of the current
                 # failure streak
-                if critical_error?(errors_tracker.last)
+                if critical_error?(errors_tracker.last) ||
+                   errors_tracker.last.is_a?(Errors::ExpiredDispatchError)
                   retry_after_pause
 
                   return

@@ -29,6 +29,8 @@ en:
 
         expiring.ttl_format: 'needs to be a positive integer'
         expiring.active_format: 'needs to be boolean'
+        expiring.dispatch_to_format: 'needs to be nil or a string with a Kafka accepted format'
+        expiring.dispatch_to_same_as_topic: 'cannot be the same as the topic name'
 
         delaying.delay_format: 'needs to be a positive integer'
         delaying.active_format: 'needs to be boolean'

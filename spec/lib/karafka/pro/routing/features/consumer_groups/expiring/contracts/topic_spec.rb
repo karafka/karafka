@@ -33,9 +33,11 @@ RSpec.describe_current do
 
   let(:config) do
     {
+      name: "events",
       expiring: {
         active: true,
-        ttl: 5
+        ttl: 5,
+        dispatch_to: nil
       }
     }
   end
@@ -70,5 +72,38 @@ RSpec.describe_current do
     before { config[:expiring][:ttl] = "test" }
 
     it { expect(check).not_to be_success }
+  end
+
+  context "when dispatch_to is a valid topic name" do
+    before { config[:expiring][:dispatch_to] = "late_events" }
+
+    it { expect(check).to be_success }
+  end
+
+  context "when dispatch_to is not a string" do
+    before { config[:expiring][:dispatch_to] = :late_events }
+
+    it { expect(check).not_to be_success }
+
+    it "reports a format requirement" do
+      expect(check.errors[:"expiring.dispatch_to"])
+        .to eq("needs to be nil or a string with a Kafka accepted format")
+    end
+  end
+
+  context "when dispatch_to is not a valid topic name" do
+    before { config[:expiring][:dispatch_to] = "late events" }
+
+    it { expect(check).not_to be_success }
+  end
+
+  context "when dispatch_to is the same as the topic name" do
+    before { config[:expiring][:dispatch_to] = "events" }
+
+    it { expect(check).not_to be_success }
+
+    it "reports a loop" do
+      expect(check.errors[:"expiring.dispatch_to"]).to eq("cannot be the same as the topic name")
+    end
   end
 end
