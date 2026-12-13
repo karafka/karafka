@@ -583,11 +583,13 @@ RSpec.describe_current do
 
     let(:permission_type) { :allow }
 
-    before { described_class.create(acl) }
+    context "when a rule was created on the cluster" do
+      before { described_class.create(acl) }
 
-    it { expect { all }.not_to raise_error }
-    it { expect(all).not_to be_empty }
-    it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
+      it { expect { all }.not_to raise_error }
+      it { expect(all).not_to be_empty }
+      it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
+    end
 
     context "when listing all acls including transactional id" do
       let(:resource_type) { :transactional_id }
@@ -614,8 +616,6 @@ RSpec.describe_current do
       end
 
       before do
-        # This context stubs the read path, so the rule from the outer example setup is not needed
-        allow(described_class).to receive(:create)
         allow(instance).to receive(:with_admin).and_yield(admin)
         allow(admin).to receive(:describe_acl).and_return(handle)
         allow(handle).to receive(:wait).and_return(report)
