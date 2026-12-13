@@ -18,6 +18,7 @@ on:
           - '3.3'
 
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [master]
 
   schedule:
@@ -35,11 +36,12 @@ jobs:
   # Docs-only pull requests skip the jobs below; the Success job still reports success,
   # so the required check does not stay pending
   changes:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
 
   multi-broker-replication:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
@@ -129,7 +131,7 @@ jobs:
   ci-success-multi-broker:
     name: CI Multi-Broker Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - changes
       - multi-broker-replication
