@@ -28,7 +28,7 @@ RSpec.describe_current do
         matching_acl_resource_name: "it-known",
         matching_acl_pattern_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL,
         matching_acl_principal: "User:known",
-        matching_acl_host: "*",
+        matching_acl_host: "10.0.0.1",
         matching_acl_operation: Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ,
         matching_acl_permission_type: Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW
       }.merge(overrides)
@@ -381,6 +381,7 @@ RSpec.describe_current do
         expect(acls.first.operation).to eq(:unknown)
         expect(acls.first.resource_pattern_type).to eq(:literal)
         expect(acls.first.permission_type).to eq(:allow)
+        expect(acls.first.host).to eq("10.0.0.1")
       end
     end
 
@@ -530,6 +531,7 @@ RSpec.describe_current do
         expect(acls.first.operation).to eq(:unknown)
         expect(acls.first.resource_pattern_type).to eq(:literal)
         expect(acls.first.permission_type).to eq(:allow)
+        expect(acls.first.host).to eq("10.0.0.1")
       end
     end
 
@@ -633,6 +635,7 @@ RSpec.describe_current do
         expect(known.resource_pattern_type).to eq(:literal)
         expect(known.operation).to eq(:read)
         expect(known.permission_type).to eq(:allow)
+        expect(known.host).to eq("10.0.0.1")
 
         expect(unknown.resource_type).to eq(:unknown)
         expect(unknown.resource_pattern_type).to eq(:literal)
@@ -640,7 +643,7 @@ RSpec.describe_current do
         expect(unknown.permission_type).to eq(:allow)
         expect(unknown.resource_name).to eq("it-known")
         expect(unknown.principal).to eq("User:known")
-        expect(unknown.host).to eq("*")
+        expect(unknown.host).to eq("10.0.0.1")
       end
 
       it "expect to return frozen Acl instances" do
