@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:contract) { described_class.new }
+describe_current do
+  let(:contract) { described_class.new }
 
   let(:config) do
     {
@@ -131,13 +131,13 @@ RSpec.describe_current do
       stringified = described_class.config.error_messages.to_s
 
       described_class.rules.each do |rule|
-        expect(stringified).to include(rule.path.last.to_s)
+        assert_includes stringified, rule.path.last.to_s
       end
     end
   end
 
   context "when config is valid" do
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 
   context "when validating supervision_sleep" do
@@ -145,7 +145,7 @@ RSpec.describe_current do
       before { config[:internal].delete(:supervision_sleep) }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -153,7 +153,7 @@ RSpec.describe_current do
       before { config[:internal][:supervision_sleep] = "not_numeric" }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -161,7 +161,7 @@ RSpec.describe_current do
       before { config[:internal][:supervision_sleep] = 0 }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
   end
@@ -171,7 +171,7 @@ RSpec.describe_current do
       before { config[:internal].delete(:forceful_exit_code) }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -179,7 +179,7 @@ RSpec.describe_current do
       before { config[:internal][:forceful_exit_code] = "not_integer" }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -187,7 +187,7 @@ RSpec.describe_current do
       before { config[:internal][:forceful_exit_code] = -1 }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
   end
@@ -198,7 +198,7 @@ RSpec.describe_current do
         before { config[:internal].delete(setting) }
 
         it "expects to not be successful" do
-          expect(contract.call(config)).not_to be_success
+          refute_predicate contract.call(config), :success?
         end
       end
 
@@ -206,7 +206,7 @@ RSpec.describe_current do
         before { config[:internal][setting] = "not_integer" }
 
         it "expects to not be successful" do
-          expect(contract.call(config)).not_to be_success
+          refute_predicate contract.call(config), :success?
         end
       end
 
@@ -214,7 +214,7 @@ RSpec.describe_current do
         before { config[:internal][setting] = -1 }
 
         it "expects to not be successful" do
-          expect(contract.call(config)).not_to be_success
+          refute_predicate contract.call(config), :success?
         end
       end
     end
@@ -227,7 +227,7 @@ RSpec.describe_current do
       before { swarm_config.delete(:nodes) }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -235,7 +235,7 @@ RSpec.describe_current do
       before { swarm_config[:nodes] = "invalid" }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -243,7 +243,7 @@ RSpec.describe_current do
       before { swarm_config[:nodes] = 0 }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -251,7 +251,7 @@ RSpec.describe_current do
       before { swarm_config.delete(:node) }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
   end
@@ -260,42 +260,40 @@ RSpec.describe_current do
     context "when kafka is missing" do
       before { config.delete(:kafka) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when kafka scope is empty" do
       before { config[:kafka] = {} }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when kafka scope is not a hash" do
       before { config[:kafka] = [1, 2, 3] }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when kafka scope has non symbolized keys" do
       before { config[:kafka] = { "test" => 1 } }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when kafka scope has a managed key" do
       before { config[:kafka][:"statistics.unassigned.include"] = false }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when managed keys set is empty" do
       before do
         config[:kafka][:"statistics.unassigned.include"] = false
-        allow(Karafka::Setup::DefaultsInjector)
-          .to receive(:managed_keys)
-          .and_return(Set.new)
+        Karafka::Setup::DefaultsInjector.stubs(:managed_keys).returns(Set.new)
       end
 
-      it { expect(contract.call(config)).to be_success }
+      it { assert_predicate contract.call(config), :success? }
     end
   end
 
@@ -305,109 +303,109 @@ RSpec.describe_current do
     context "when kafka is missing" do
       before { admin_cfg.delete(:kafka) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when kafka scope is empty" do
       before { admin_cfg[:kafka] = {} }
 
-      it { expect(contract.call(config)).to be_success }
+      it { assert_predicate contract.call(config), :success? }
     end
 
     context "when kafka scope is not a hash" do
       before { admin_cfg[:kafka] = [1, 2, 3] }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when kafka scope has non symbolized keys" do
       before { admin_cfg[:kafka] = { "test" => 1 } }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when group_id is missing" do
       before { admin_cfg.delete(:group_id) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when group_id is not in an accepted format" do
       before { admin_cfg[:group_id] = '#$%^&*()' }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when group_id is not a string" do
       before { admin_cfg[:group_id] = 100 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when group_id is empty" do
       before { admin_cfg[:group_id] = "" }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is missing" do
       before { admin_cfg.delete(:max_wait_time) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is not bigger than 0" do
       before { admin_cfg[:max_wait_time] = 0 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is float" do
       before { admin_cfg[:max_wait_time] = 1.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is more than swarm node_report_timeout" do
       before { config[:internal][:swarm][:node_report_timeout] = 1_000 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when retry_backoff is missing" do
       before { admin_cfg.delete(:retry_backoff) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when retry_backoff is not bigger than 100" do
       before { admin_cfg[:retry_backoff] = 99 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when retry_backoff is float" do
       before { admin_cfg[:retry_backoff] = 1.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_retries_duration is missing" do
       before { admin_cfg.delete(:max_retries_duration) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_retries_duration is not bigger than 100" do
       before { admin_cfg[:max_retries_duration] = 99 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_retries_duration is float" do
       before { admin_cfg[:max_retries_duration] = 1.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -415,19 +413,19 @@ RSpec.describe_current do
     context "when license is missing completely" do
       before { config.delete(:license) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when token is nil" do
       before { config[:license][:token] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when entity token is nil" do
       before { config[:license][:entity] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -435,19 +433,19 @@ RSpec.describe_current do
     context "when client_id is nil" do
       before { config[:client_id] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when client_id is not a string" do
       before { config[:client_id] = 2 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when client_id is a dot" do
       before { config[:client_id] = "." }
 
-      it { expect(contract.call(config)).to be_success }
+      it { assert_predicate contract.call(config), :success? }
     end
   end
 
@@ -455,13 +453,13 @@ RSpec.describe_current do
     context "when group_id is nil" do
       before { config[:group_id] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when group_id is not a string" do
       before { config[:group_id] = 2 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -469,19 +467,19 @@ RSpec.describe_current do
     context "when shutdown_timeout is nil" do
       before { config[:shutdown_timeout] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when shutdown_timeout is not an int" do
       before { config[:shutdown_timeout] = 2.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when shutdown_timeout is less then 0" do
       before { config[:shutdown_timeout] = -2 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -489,36 +487,38 @@ RSpec.describe_current do
     context "when max_wait_time is nil" do
       before { config[:max_wait_time] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is not an int" do
       before { config[:max_wait_time] = 10.5 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is less then 0" do
       before { config[:max_wait_time] = -2 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is below the minimum of 10" do
       before { config[:max_wait_time] = 9 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
 
       it "states the minimum in the error message" do
-        expect(contract.call(config).errors.to_h[:max_wait_time])
-          .to eq("needs to be an integer bigger or equal to 10")
+        assert_equal(
+          "needs to be an integer bigger or equal to 10",
+          contract.call(config).errors.to_h[:max_wait_time]
+        )
       end
     end
 
     context "when max_wait_time is equal to the minimum of 10" do
       before { config[:max_wait_time] = 10 }
 
-      it { expect(contract.call(config)).to be_success }
+      it { assert_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is equal to shutdown_timeout" do
@@ -527,7 +527,7 @@ RSpec.describe_current do
         config[:shutdown_timeout] = 50
       end
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when max_wait_time is more than shutdown_timeout" do
@@ -536,7 +536,7 @@ RSpec.describe_current do
         config[:shutdown_timeout] = 50
       end
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -544,13 +544,13 @@ RSpec.describe_current do
     context "when consumer_persistence is nil" do
       before { config[:consumer_persistence] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when consumer_persistence is not a bool" do
       before { config[:consumer_persistence] = 2.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -558,19 +558,19 @@ RSpec.describe_current do
     context "when pause.max_timeout is nil" do
       before { config[:pause][:max_timeout] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when pause.max_timeout is not an int" do
       before { config[:pause][:max_timeout] = 2.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when pause.max_timeout is less then 1" do
       before { config[:pause][:max_timeout] = -2 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -578,13 +578,13 @@ RSpec.describe_current do
     context "when pause.with_exponential_backoff is nil" do
       before { config[:pause][:with_exponential_backoff] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when pause.with_exponential_backoff is not a bool" do
       before { config[:pause][:with_exponential_backoff] = 2.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when pause.timeout is more than pause.max_timeout" do
@@ -594,7 +594,7 @@ RSpec.describe_current do
         config[:pause][:with_exponential_backoff] = true
       end
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -602,19 +602,19 @@ RSpec.describe_current do
     context "when concurrency is nil" do
       before { config[:concurrency] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when concurrency is not an int" do
       before { config[:concurrency] = 2.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when concurrency is less then 1" do
       before { config[:concurrency] = 0 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -622,25 +622,25 @@ RSpec.describe_current do
     context "when worker_thread_priority is nil" do
       before { config[:worker_thread_priority] = nil }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when worker_thread_priority is not an integer" do
       before { config[:worker_thread_priority] = 2.1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when worker_thread_priority is less than -3" do
       before { config[:worker_thread_priority] = -4 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when worker_thread_priority is more than 3" do
       before { config[:worker_thread_priority] = 4 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -648,80 +648,80 @@ RSpec.describe_current do
     context "when internals are missing" do
       before { config.delete(:internal) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when tick_interval is less than 1 second" do
       before { config[:internal][:tick_interval] = 999 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when tick_interval is missing" do
       before { config[:internal].delete(:tick_interval) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when conductor is missing" do
       before { config[:internal][:connection].delete(:conductor) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when manager is missing" do
       before { config[:internal][:connection].delete(:manager) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when reset_backoff is missing" do
       before { config[:internal][:connection].delete(:reset_backoff) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when reset_backoff is too small" do
       before { config[:internal][:connection][:reset_backoff] = 999 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when connection is missing" do
       before { config[:internal].delete(:connection) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when proxy is missing" do
       before { config[:internal][:connection].delete(:proxy) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when we validate listener_thread_priority" do
       context "when listener_thread_priority is nil" do
         before { config[:internal][:connection][:listener_thread_priority] = nil }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
 
       context "when listener_thread_priority is not an integer" do
         before { config[:internal][:connection][:listener_thread_priority] = 2.1 }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
 
       context "when listener_thread_priority is less than -3" do
         before { config[:internal][:connection][:listener_thread_priority] = -4 }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
 
       context "when listener_thread_priority is more than 3" do
         before { config[:internal][:connection][:listener_thread_priority] = 4 }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
     end
 
@@ -735,7 +735,7 @@ RSpec.describe_current do
       context "when proxy #{scope} is missing" do
         before { config[:internal][:connection][:proxy].delete(scope) }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
 
       %i[
@@ -749,19 +749,19 @@ RSpec.describe_current do
         context "when proxy #{scope} #{field} is 0" do
           before { config[:internal][:connection][:proxy][scope][field] = 0 }
 
-          it { expect(contract.call(config)).not_to be_success }
+          it { refute_predicate contract.call(config), :success? }
         end
 
         context "when proxy #{scope} #{field} is not an integer" do
           before { config[:internal][:connection][:proxy][scope][field] = 100.2 }
 
-          it { expect(contract.call(config)).not_to be_success }
+          it { refute_predicate contract.call(config), :success? }
         end
 
         context "when proxy #{scope} #{field} is a string" do
           before { config[:internal][:connection][:proxy][scope][field] = "test" }
 
-          it { expect(contract.call(config)).not_to be_success }
+          it { refute_predicate contract.call(config), :success? }
         end
       end
     end
@@ -769,7 +769,7 @@ RSpec.describe_current do
     context "when routing builder is missing" do
       before { config[:internal][:routing].delete(:builder) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     %i[
@@ -781,13 +781,13 @@ RSpec.describe_current do
       context "when processing #{key} is missing" do
         before { config[:internal][:processing].delete(key) }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
 
       context "when processing #{key} is nil" do
         before { config[:internal][:processing][key] = nil }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
     end
 
@@ -802,56 +802,56 @@ RSpec.describe_current do
       context "when processing consumer_groups #{key} is missing" do
         before { config[:internal][:processing][:consumer_groups].delete(key) }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
 
       context "when processing consumer_groups #{key} is nil" do
         before { config[:internal][:processing][:consumer_groups][key] = nil }
 
-        it { expect(contract.call(config)).not_to be_success }
+        it { refute_predicate contract.call(config), :success? }
       end
     end
 
     context "when processing consumer_groups errors_tracker_class is missing" do
       before { config[:internal][:processing][:consumer_groups].delete(:errors_tracker_class) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when processing consumer_groups errors_tracker_class is not a class" do
       before { config[:internal][:processing][:consumer_groups][:errors_tracker_class] = "invalid" }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when status is missing" do
       before { config[:internal].delete(:status) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when process is missing" do
       before { config[:internal].delete(:process) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when routing subscription_groups_builder is missing" do
       before { config[:internal][:routing].delete(:subscription_groups_builder) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when processing scheduler_class is missing" do
       before { config[:internal][:processing].delete(:scheduler_class) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when processing jobs_queue_class is missing" do
       before { config[:internal][:processing].delete(:jobs_queue_class) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -859,61 +859,61 @@ RSpec.describe_current do
     context "when statistics settings are missing" do
       before { config[:internal].delete(:statistics) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics decorator_class is missing" do
       before { config[:internal][:statistics][:consumer_groups].delete(:decorator_class) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation interval is missing" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation].delete(:interval) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation interval is negative" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation][:interval] = -1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation interval is not an integer" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation][:interval] = 1.5 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation interval is a positive integer" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation][:interval] = 30_000 }
 
-      it { expect(contract.call(config)).to be_success }
+      it { assert_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation pause_age is missing" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation].delete(:pause_age) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation pause_age is negative" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation][:pause_age] = -1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation pause_age is below the minimum" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation][:pause_age] = 4_999 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation pause_age is at the minimum" do
       before { config[:internal][:statistics][:consumer_groups][:lag_compensation][:pause_age] = 5_000 }
 
-      it { expect(contract.call(config)).to be_success }
+      it { assert_predicate contract.call(config), :success? }
     end
   end
 
@@ -921,25 +921,25 @@ RSpec.describe_current do
     context "when active_job settings are missing" do
       before { config[:internal].delete(:active_job) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when active_job dispatcher is missing" do
       before { config[:internal][:active_job].delete(:dispatcher) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when active_job job_options_contract is missing" do
       before { config[:internal][:active_job].delete(:job_options_contract) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when active_job consmer class is missing" do
       before { config[:internal][:active_job].delete(:consumer_class) }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 
@@ -952,7 +952,7 @@ RSpec.describe_current do
       before { internal_swarm_config[:manager] = nil }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -960,7 +960,7 @@ RSpec.describe_current do
       before { internal_swarm_config[:orphaned_exit_code] = "invalid" }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -968,7 +968,7 @@ RSpec.describe_current do
       before { internal_swarm_config[:supervision_interval] = 999 }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -976,7 +976,7 @@ RSpec.describe_current do
       before { internal_swarm_config.delete(:liveness_interval) }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -984,7 +984,7 @@ RSpec.describe_current do
       before { internal_swarm_config[:liveness_listener] = nil }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -992,7 +992,7 @@ RSpec.describe_current do
       before { internal_swarm_config[:node_report_timeout] = 500 }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
 
@@ -1000,7 +1000,7 @@ RSpec.describe_current do
       before { internal_swarm_config[:node_restart_timeout] = "invalid" }
 
       it "expects to not be successful" do
-        expect(contract.call(config)).not_to be_success
+        refute_predicate contract.call(config), :success?
       end
     end
   end
@@ -1008,7 +1008,7 @@ RSpec.describe_current do
   context "when oauth token_provider_listener does not respond to on_oauthbearer_token_refresh" do
     before { config[:oauth][:token_provider_listener] = true }
 
-    it { expect(contract.call(config)).not_to be_success }
+    it { refute_predicate contract.call(config), :success? }
   end
 
   context "when oauth token_provider_listener responds to on_oauthbearer_token_refresh" do
@@ -1021,6 +1021,6 @@ RSpec.describe_current do
 
     before { config[:oauth][:token_provider_listener] = listener.new }
 
-    it { expect(contract.call(config)).to be_success }
+    it { assert_predicate contract.call(config), :success? }
   end
 end
