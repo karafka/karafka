@@ -6,11 +6,13 @@ RSpec.describe_current do
   # Signal.trap is stubbed: HANDLED_SIGNALS includes :SIGUSER1, which Ruby cannot trap, and a
   # real SIGINT/SIGTERM handler would catch signals meant for the test runner.
   let(:handlers) { {} }
+  # Handlers Signal.trap gives back as the ones it replaced, per signal
+  let(:previous_handlers) { {} }
 
   before do
     allow(Signal).to receive(:trap) do |signal, &handler|
       handlers[signal] = handler
-      nil
+      previous_handlers[signal]
     end
   end
 
@@ -63,6 +65,18 @@ RSpec.describe_current do
         event = events.pop(timeout: 5)
         expect(event[:signal]).to eq(:SIGTERM)
         expect(event[:caller]).to be(process)
+      end
+
+      it "runs the handler that was installed before ours" do
+        previous = Queue.new
+        queue = Queue.new
+        previous_handlers[:SIGTERM] = -> { previous << :called }
+        process.on_sigterm { queue << :ran }
+        process.supervise
+        handlers.fetch(:SIGTERM).call
+        # waiting for the callback keeps the trap thread inside this example
+        expect(queue.pop(timeout: 5)).to eq(:ran)
+        expect(previous.pop(timeout: 5)).to eq(:called)
       end
     end
   end
