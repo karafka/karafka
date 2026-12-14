@@ -158,3 +158,17 @@ extend Karafka::Core::Helpers::MinitestLocator.new(__FILE__)
 # they don't not break anything
 Karafka.monitor.subscribe(Karafka::Instrumentation::LoggerListener.new)
 Karafka.monitor.subscribe(Karafka::Instrumentation::ProctitleListener.new)
+
+# Generates a Kafka topic name with a test file fingerprint for traceability.
+# The 6-char hash in the middle identifies the originating test file, making it possible to trace
+# Kafka warnings back to the test that created the topic.
+# Uses a relative path so the hash is consistent across local dev and CI environments.
+# Format: it-{TEST_HASH}-{RANDOM_UUID}
+#
+# @return [String] fingerprinted topic name
+def generate_topic_name
+  test_file = File.expand_path(caller_locations(1, 1).first.path)
+  relative_path = test_file.sub("#{Karafka.gem_root}/", "")
+  hash = Digest::MD5.hexdigest(relative_path)[0, 6]
+  "it-#{hash}-#{SecureRandom.uuid}"
+end

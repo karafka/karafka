@@ -159,8 +159,8 @@ module Karafka
       #
       # @return [true]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id has a null
-      #   byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      #   the topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the consumer group has active
       #   members. Kafka accepts offset changes only for consumer groups without members, so this
@@ -188,6 +188,7 @@ module Karafka
       #   Karafka::Admin::ConsumerGroups.seek('group-id', { 'topic' => { 1 => 'latest' } })
       def seek(group_id, topics_with_partitions_and_offsets)
         validate_group_ids!([group_id])
+        validate_topic_names!(topics_with_partitions_and_offsets.keys)
 
         tpl_base = {}
 
@@ -240,15 +241,12 @@ module Karafka
         tpl_base.each do |topic, partitions_with_offsets|
           partitions_with_offsets.each do |partition, offset|
             target = offset.is_a?(Time) ? time_tpl : tpl
-            # We reverse and uniq to make sure that potentially duplicated references are removed
-            # in such a way that the newest stays
             target.to_h[topic] ||= []
             target.to_h[topic] << Rdkafka::Consumer::Partition.new(partition, offset)
-            target.to_h[topic].reverse!
-            target.to_h[topic].uniq!(&:partition)
-            target.to_h[topic].reverse!
           end
         end
+
+        deduplicate_partitions(tpl, time_tpl)
 
         # If we have any time based stuff to resolve, we need to do it prior to commits
         resolve_time_based_offsets(time_tpl, tpl) unless time_tpl.empty?
@@ -264,8 +262,8 @@ module Karafka
       #
       # @return [Boolean] true if anything was migrated, otherwise false
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
-      #   a null byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
       #   active members. Kafka accepts offset changes only for consumer groups without members,
@@ -311,8 +309,8 @@ module Karafka
       # @return [Boolean] true if rename (and optionally removal) was ok or false if there was
       #   nothing really to rename
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
-      #   a null byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
       #   active members. Kafka accepts offset changes only for consumer groups without members,
@@ -377,8 +375,8 @@ module Karafka
       #
       # @return [true]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id has a null
-      #   byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      #   the topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupSubscribedToTopicError] when the consumer group has
       #   active members subscribed to any of the topics. Kafka keeps the offsets of those topics,
@@ -403,8 +401,10 @@ module Karafka
         tpl = Rdkafka::Consumer::TopicPartitionList.new
 
         if topics_with_partitions.is_a?(Hash)
+          validate_topic_names!(topics_with_partitions.keys)
           topics_with_partitions.each { |topic, partitions| tpl.add_topic(topic, partitions) }
         else
+          validate_topic_names!(topics_with_partitions)
           topics_with_partitions.each do |topic|
             tpl.add_topic(topic, topics_admin.info(topic)[:partition_count])
           end
@@ -523,8 +523,8 @@ module Karafka
       #   level keys are the groups and values are hashes with topics and inside
       #   partitions with lags and offsets
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
-      #   a null byte
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
       #
       # @note For topics that do not exist, topic details will be set to an empty hash
       #
@@ -535,6 +535,7 @@ module Karafka
       #   represents lags from Kafka perspective and not the consumer. They may differ.
       def read_lags_with_offsets(groups_with_topics = {}, active_topics_only: true)
         validate_group_ids!(groups_with_topics.keys)
+        validate_topic_names!(groups_with_topics.values.flatten)
 
         # We first fetch all the topics with partitions count that exist in the cluster so we
         # do not query for topics that do not exist and so we can get partitions count for all
@@ -810,6 +811,21 @@ module Karafka
 
       private
 
+      # Removes potentially duplicated partition references from each topic partition list in
+      # such a way that the newest one stays. Done once per topic and not per each added
+      # partition, because re-deduplicating the whole list per partition is O(p^2) per topic.
+      #
+      # @param tpls [Array<Rdkafka::Consumer::TopicPartitionList>] partition lists to deduplicate
+      def deduplicate_partitions(*tpls)
+        tpls.each do |tpl|
+          tpl.to_h.each_value do |partitions|
+            partitions.reverse!
+            partitions.uniq!(&:partition)
+            partitions.reverse!
+          end
+        end
+      end
+
       # Resolves time based offsets into real offsets and adds them to the commit tpl
       #
       # @param time_tpl [Rdkafka::Consumer::TopicPartitionList] partitions with `Time` offsets
@@ -852,10 +868,9 @@ module Karafka
             # Since now we have proper offsets, we can add this to the final tpl for commit
             tpl.to_h[name] ||= []
             tpl.to_h[name] << Rdkafka::Consumer::Partition.new(partition, offset)
-            tpl.to_h[name].reverse!
-            tpl.to_h[name].uniq!(&:partition)
-            tpl.to_h[name].reverse!
           end
+
+          deduplicate_partitions(tpl)
         end
       end
 
