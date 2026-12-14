@@ -445,6 +445,153 @@ RSpec.describe_current do
         )
       end
     end
+
+    context "when group configs are declared in routing" do
+      subject(:drawing) do
+        consumer = consumer_class
+
+        builder.draw do
+          consumer_group :orders_app do
+            group_config "consumer.session.timeout.ms" => 60_000
+            group_config "consumer.heartbeat.interval.ms" => 6_000
+
+            topic(:orders) { consumer consumer }
+          end
+        end
+      end
+
+      let(:consumer_class) { Class.new(Karafka::BaseConsumer) }
+      let(:groups) { Karafka::App.declaratives.groups }
+
+      it "declares them for the consumer group with the cluster it uses" do
+        drawing
+
+        expect(groups.size).to eq(1)
+        expect(groups.first.name).to eq("orders_app")
+        expect(groups.first.type).to eq(:consumer)
+        expect(groups.first.bootstrap_servers).to eq(Karafka::App.config.kafka[:"bootstrap.servers"])
+        expect(groups.first.details).to eq(
+          "consumer.session.timeout.ms": 60_000,
+          "consumer.heartbeat.interval.ms": 6_000
+        )
+      end
+
+      context "when the same routes are drawn again" do
+        before { drawing }
+
+        it "keeps one declaration" do
+          builder.redraw do
+            consumer_group :orders_app do
+              group_config "consumer.session.timeout.ms" => 60_000
+
+              topic(:orders) { consumer Class.new(Karafka::BaseConsumer) }
+            end
+          end
+
+          expect(groups.size).to eq(1)
+        end
+      end
+
+      context "when a declaratives draw declares another value" do
+        before do
+          Karafka::App.declaratives.consumer_group(:orders_app) do
+            config "consumer.session.timeout.ms" => 50_000
+          end
+        end
+
+        it { expect { drawing }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      end
+
+      context "when routing declares another value for the same config" do
+        subject(:drawing) do
+          builder.draw do
+            consumer_group :orders_app do
+              group_config "consumer.session.timeout.ms" => 60_000
+              group_config "consumer.session.timeout.ms" => 50_000
+
+              topic(:orders) { consumer Class.new(Karafka::BaseConsumer) }
+            end
+          end
+        end
+
+        it { expect { drawing }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      end
+
+      context "when a share group config is declared for a consumer group" do
+        subject(:drawing) do
+          builder.draw do
+            consumer_group :orders_app do
+              group_config "share.record.lock.duration.ms" => 60_000
+
+              topic(:orders) { consumer Class.new(Karafka::BaseConsumer) }
+            end
+          end
+        end
+
+        it { expect { drawing }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      end
+
+      context "when topics set their own group.id" do
+        subject(:drawing) do
+          builder.draw do
+            consumer_group :orders_app do
+              group_config "consumer.session.timeout.ms" => 60_000
+
+              topic(:orders) do
+                consumer Class.new(Karafka::BaseConsumer)
+                kafka("group.id": "orders-custom", inherit: true)
+              end
+
+              topic(:events) do
+                consumer Class.new(Karafka::BaseConsumer)
+              end
+            end
+          end
+        end
+
+        it "declares them for each group.id the consumer group uses" do
+          drawing
+
+          expect(groups.map(&:name)).to contain_exactly("orders-custom", "orders_app")
+          expect(groups.map(&:details).uniq).to eq([{ "consumer.session.timeout.ms": 60_000 }])
+        end
+      end
+
+      context "when a share group declares them" do
+        subject(:drawing) do
+          builder.draw do
+            share_group :jobs do
+              group_config "share.record.lock.duration.ms" => 60_000
+
+              topic(:jobs) { consumer Class.new(Karafka::ShareConsumer) }
+            end
+          end
+        end
+
+        it "declares them for the share group" do
+          drawing
+
+          expect(groups.map(&:name)).to eq(["jobs"])
+          expect(groups.first.type).to eq(:share)
+        end
+      end
+
+      context "when a consumer group declares no group configs" do
+        subject(:drawing) do
+          builder.draw do
+            consumer_group :orders_app do
+              topic(:orders) { consumer Class.new(Karafka::BaseConsumer) }
+            end
+          end
+        end
+
+        it "declares no groups" do
+          drawing
+
+          expect(groups).to be_empty
+        end
+      end
+    end
   end
 
   describe "#redraw" do

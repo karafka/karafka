@@ -3,7 +3,8 @@
 module Karafka
   module Declaratives
     # The main entry point for the declaratives subsystem. Returned by `Karafka::App.declaratives`.
-    # Provides the `draw` DSL and programmatic access to topic declarations and operations.
+    # Provides the `draw` DSL and programmatic access to topic and group declarations and
+    # operations.
     class Builder
       attr_reader :repository
 
@@ -22,6 +23,10 @@ module Karafka
       #       partitions 10
       #       replication_factor 3
       #       config 'retention.ms' => 604_800_000
+      #     end
+      #
+      #     consumer_group :orders_app do
+      #       config 'consumer.session.timeout.ms' => 60_000
       #     end
       #   end
       def draw(&block)
@@ -50,6 +55,35 @@ module Karafka
         declaration
       end
 
+      # Declares a consumer group with the given Kafka `group.id`. Declaring the same group again
+      # adds to the existing declaration.
+      #
+      # @param group_id [String, Symbol] Kafka `group.id`
+      # @param block [Proc] optional block evaluated in the group's context
+      # @return [Karafka::Declaratives::Group] the declaration
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the declaration is invalid or
+      #   conflicts with an earlier declaration of the same `group.id`
+      def consumer_group(group_id, &block)
+        group(group_id, :consumer, &block)
+      end
+
+      # Declares a share group with the given Kafka `group.id`. Declaring the same group again
+      # adds to the existing declaration.
+      #
+      # @param group_id [String, Symbol] Kafka `group.id`
+      # @param block [Proc] optional block evaluated in the group's context
+      # @return [Karafka::Declaratives::Group] the declaration
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the declaration is invalid or
+      #   conflicts with an earlier declaration of the same `group.id`
+      def share_group(group_id, &block)
+        group(group_id, :share, &block)
+      end
+
+      # @return [Array<Karafka::Declaratives::Group>] all group declarations
+      def groups
+        @repository.groups
+      end
+
       # @return [Array<Karafka::Declaratives::Topic>] all active topic declarations
       def topics
         @repository.active
@@ -59,6 +93,25 @@ module Karafka
       # @return [Karafka::Declaratives::Topic, nil] specific topic declaration
       def find_topic(topic_name)
         @repository.find(topic_name)
+      end
+
+      private
+
+      # @param group_id [String, Symbol] Kafka `group.id`
+      # @param type [Symbol] `:consumer` or `:share`
+      # @param block [Proc] optional block evaluated in the group's context
+      # @return [Karafka::Declaratives::Group] the declaration
+      def group(group_id, type, &block)
+        declaration = @repository.find_or_create_group(group_id, type)
+        declaration.declare(type)
+        declaration.instance_eval(&block) if block
+
+        Contracts::Group.new.validate!(
+          declaration.to_h,
+          scope: ["declaratives", "groups", declaration.name]
+        )
+
+        declaration
       end
     end
   end

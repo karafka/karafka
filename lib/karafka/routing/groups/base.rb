@@ -19,7 +19,7 @@ module Karafka
           subscription_groups_builder: %i[internal routing subscription_groups_builder]
         )
 
-        attr_reader :id, :topics, :name
+        attr_reader :id, :topics, :name, :group_configs
 
         # This is a "virtual" attribute that is not building subscription groups.
         # It allows us to store the "current" subscription group defined in the routing
@@ -39,6 +39,7 @@ module Karafka
           # Track the base position for subscription groups to ensure stable positions when
           # rebuilding. This is critical for static group membership in swarm mode
           @subscription_groups_base_position = nil
+          @group_configs = []
         end
 
         # @return [Symbol] the type of this group. Overridden by subclasses (`:consumer`/`:share`).
@@ -99,6 +100,23 @@ module Karafka
           # outside to other topics that would be defined without a defined subscription group and
           # so those topics keep sharing the same default subscription group
           @current_subscription_group_details = previous_subscription_group_details
+        end
+
+        # Routing bridge to the declarative groups. Declares the given group configs for each Kafka
+        # `group.id` this group uses, once the routes are drawn.
+        #
+        # @param entries [Hash] group configs like 'consumer.session.timeout.ms' => 60_000
+        #
+        # @example
+        #   consumer_group :orders_app do
+        #     group_config 'consumer.session.timeout.ms' => 60_000
+        #
+        #     topic :orders do
+        #       consumer OrdersConsumer
+        #     end
+        #   end
+        def group_config(entries = {})
+          @group_configs << entries
         end
 
         # @return [Array<Routing::SubscriptionGroup>] all the subscription groups build based on

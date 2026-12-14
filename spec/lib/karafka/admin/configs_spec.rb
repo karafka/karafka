@@ -291,6 +291,32 @@ RSpec.describe_current do
       end
     end
 
+    context "when we only validate a valid value on a consumer group" do
+      subject(:result) do
+        described_class.alter(*resources, validate_only: true)
+        sleep(0.1)
+      end
+
+      let(:name) { "consumer.heartbeat.interval.ms" }
+      let(:resources) { [described_class::Resource.new(type: :group, name: SecureRandom.uuid)] }
+
+      before { resources.first.set(name, 6_000) }
+
+      it { expect { result }.not_to change(described_config, :call).from("5000") }
+    end
+
+    context "when we only validate an out of bounds value on a consumer group" do
+      let(:name) { "consumer.session.timeout.ms" }
+      let(:resources) { [described_class::Resource.new(type: :group, name: SecureRandom.uuid)] }
+
+      before { resources.first.set(name, 1) }
+
+      it "expect to reject the value" do
+        expect { described_class.alter(*resources, validate_only: true) }
+          .to raise_error(Rdkafka::RdkafkaError, /group\.consumer\.min\.session\.timeout\.ms/)
+      end
+    end
+
     context "when we want to set a valid value on a broker" do
       let(:name) { "background.threads" }
       let(:broker_name) { "1" }

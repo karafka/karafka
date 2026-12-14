@@ -90,5 +90,54 @@ describe Karafka::Declaratives::Repository do
       repository.clear
       assert_same true, repository.empty?
     end
+
+    context "when groups are declared" do
+      before { repository.find_or_create_group(:orders_app, :consumer) }
+
+      it "removes them too" do
+        repository.clear
+        assert_empty repository.groups
+      end
+    end
+  end
+
+  describe "#find_or_create_group" do
+    it "creates a new group declaration" do
+      group = repository.find_or_create_group(:orders_app, :share)
+      assert_kind_of Karafka::Declaratives::Group, group
+      assert_equal "orders_app", group.name
+      assert_equal :share, group.type
+    end
+
+    it "returns the same declaration for the same string or symbol group id" do
+      first = repository.find_or_create_group(:orders_app, :consumer)
+      second = repository.find_or_create_group("orders_app", :share)
+      assert_same first, second
+      assert_equal :consumer, second.type
+    end
+
+    it "does not add a topic declaration" do
+      repository.find_or_create_group(:orders_app, :consumer)
+      assert_same true, repository.empty?
+    end
+  end
+
+  describe "#find_group" do
+    it "returns nil for unknown groups" do
+      assert_nil repository.find_group(:unknown)
+    end
+
+    it "returns the group declaration" do
+      group = repository.find_or_create_group(:orders_app, :consumer)
+      assert_same group, repository.find_group("orders_app")
+    end
+  end
+
+  describe "#groups" do
+    it "returns all group declarations" do
+      repository.find_or_create_group(:a, :consumer)
+      repository.find_or_create_group(:b, :share)
+      assert_equal %w[a b], repository.groups.map(&:name)
+    end
   end
 end

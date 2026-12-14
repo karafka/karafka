@@ -79,6 +79,8 @@ module Karafka
 
             # Initialize subscription groups after all the routing is done
             group.subscription_groups
+
+            declare_group_configs(group)
           end
         end
       end
@@ -140,6 +142,28 @@ module Karafka
       end
 
       private
+
+      # Declares the group configs of a routing group for each Kafka `group.id` its subscription
+      # groups use, as a topic `kafka` setting can change the `group.id`
+      #
+      # @param group [Karafka::Routing::Groups::Base] routing group
+      def declare_group_configs(group)
+        return if group.group_configs.empty?
+
+        type = group.share_group? ? :share_group : :consumer_group
+
+        group.subscription_groups.each do |subscription_group|
+          declaration = nil
+
+          group.group_configs.each do |entries|
+            declaration = App.declaratives.public_send(type, subscription_group.group_id) do
+              config(entries)
+            end
+          end
+
+          declaration.bootstrap_servers ||= subscription_group.kafka[:"bootstrap.servers"]
+        end
+      end
 
       # Builds and saves given consumer group
       # @param group_id [String, Symbol] name for consumer group

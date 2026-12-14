@@ -88,6 +88,24 @@ RSpec.describe_current do
     end
   end
 
+  describe "#group_config" do
+    it "has no group configs by default" do
+      expect(consumer_group.group_configs).to eq([])
+    end
+
+    it "keeps each call entries" do
+      consumer_group.group_config("consumer.session.timeout.ms" => 60_000)
+      consumer_group.group_config("consumer.heartbeat.interval.ms" => 6_000)
+
+      expect(consumer_group.group_configs).to eq(
+        [
+          { "consumer.session.timeout.ms" => 60_000 },
+          { "consumer.heartbeat.interval.ms" => 6_000 }
+        ]
+      )
+    end
+  end
+
   describe "#to_h" do
     let(:casted_consumer_group) { consumer_group.to_h }
 

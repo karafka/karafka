@@ -21,9 +21,10 @@ module Karafka
 
         # @param resources [Resource, Array<Resource>] single resource or list of resources
         #   with accumulated alteration operations to apply
+        # @param validate_only [Boolean] when true, the broker only validates the alterations
         # @see #alter
-        def alter(*resources)
-          new.alter(*resources)
+        def alter(*resources, validate_only: false)
+          new.alter(*resources, validate_only: validate_only)
         end
       end
 
@@ -58,6 +59,8 @@ module Karafka
       #
       # @param resources [Resource, Array<Resource>] single resource we want to alter or
       #   list of resources.
+      # @param validate_only [Boolean] when true, the broker only validates the alterations (value
+      #   bounds included) and applies nothing. Requires karafka-rdkafka `>= 0.32.4`.
       #
       # @raise [Karafka::Errors::InvalidConfigurationError] when a resource name has a null byte
       #
@@ -71,10 +74,11 @@ module Karafka
       #   resource = Karafka::Admin::Configs::Resource.new(type: :topic, name: 'example')
       #   resource.set('delete.retention.ms', '8640001')
       #   Karafka::Admin::Configs.alter(resource)
-      def alter(*resources)
+      def alter(*resources, validate_only: false)
         operate_on_resources(
           :incremental_alter_configs,
-          resources
+          resources,
+          validate_only: validate_only
         )
       end
 
@@ -82,7 +86,9 @@ module Karafka
 
       # @param action [Symbol] runs given action via Rdkafka Admin
       # @param resources [Array<Resource>] resources on which we want to operate
-      def operate_on_resources(action, resources)
+      # @param options [Hash] extra options of the action
+      # @option options [Boolean] :validate_only when altering, only validates the alterations
+      def operate_on_resources(action, resources, **options)
         resources = Array(resources).flatten
 
         validate_resource_names!(resources.map(&:name))
@@ -90,7 +96,8 @@ module Karafka
         result = with_admin_wait do |admin|
           admin.public_send(
             action,
-            resources.map(&:to_native_hash)
+            resources.map(&:to_native_hash),
+            **options
           )
         end
 
