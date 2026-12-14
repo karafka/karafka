@@ -27,6 +27,7 @@
 - [Enhancement] Instrument `filtering.expired` once per filtering run when Pro `expire_in` drops messages (count and first/last offset), and log it in the `LoggerListener`. Messages fetched again (e.g. after a retry) are reported again.
 - [Enhancement] Report librdkafka consumer errors for a partition (e.g. a message that cannot be built, `msg_size_too_large`) as `connection.client.poll.error` on `error.occurred`, with `topic`, `partition` and `offset` in the error `details`. Consumption does not change.
 - [Enhancement] Publish failed offset commits (also async ones) on `error.occurred` as `connection.client.commit_offsets.error`, and successful ones as `client.offsets.committed`. Results Karafka handles (`no_offset`, a commit after a lost assignment) are not reported. Requires karafka-rdkafka `>= 0.32.3`.
+- [Enhancement] Speed up `Admin::ConsumerGroups#seek` on topics with many partitions.
 - [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.2`: lag and offset reads pass the partition list of `Admin#list_consumer_group_offsets` as the `topic_partition_list:` keyword, required since 0.32.1 (0.32.2 is the same code, released with Sigstore attestations).
@@ -107,6 +108,8 @@
 - [Fix] [Pro] Do not start a periodic job on a Long-Running Jobs topic partition while a `#tick` or `#consume` of it still runs, also with `during_pause: true`. A `#tick` slower than the interval no longer gets more `#tick` calls started on the same consumer in parallel.
 - [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a topic name or a `Karafka::Admin::Configs` or `Karafka::Admin::Acl` resource name, principal or host has a null byte, instead of acting on the topic, group or principal named by the part before it or raising `ArgumentError`.
 - [Fix] Return ACL entries that librdkafka cannot decode (e.g. Kafka `USER` and `DELEGATION_TOKEN` resources or `CREATE_TOKENS` operations) from `Karafka::Admin::Acl.all`, `.describe` and `.delete` with `:unknown` fields. One such entry no longer fails the whole read with `UnsupportedCaseError`.
+- [Fix] [Pro] Report a partition assigned to more than one swarm direct-assignment node as a validation error (e.g. `swarm(nodes: { 0 => 0..2, 1 => 2..4 })`).
+- [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
