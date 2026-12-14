@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
+describe_current do
   let(:combination) do
     %i[
       dead_letter_queue
@@ -8,5 +8,5 @@ RSpec.describe_current do
     ]
   end
 
-  it { expect(described_class::FEATURES).to eq(combination) }
+  it { assert_equal combination, described_class::FEATURES }
 end
