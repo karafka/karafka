@@ -12,7 +12,7 @@ describe_current do
   let(:coordinator) { build(:processing_coordinator) }
   let(:producer) { stub(produce_async: true).responds_like_instance_of(WaterDrop::Producer) }
   # Minitest reserves `message`
-  let(:dlq_message) { build(:messages_message, raw_payload: "broken") }
+  let(:dead_letter_queue_message) { build(:messages_message, raw_payload: "broken") }
   let(:expected_dispatch) { { topic: "dlq-topic", payload: "broken" } }
 
   before { coordinator.topic.dead_letter_queue(topic: "dlq-topic") }
@@ -23,7 +23,7 @@ describe_current do
     it "expect to dispatch the raw payload to the DLQ topic" do
       producer.expects(:produce_async).with(expected_dispatch)
 
-      consumer.dispatch_to_dead_letter_queue(dlq_message)
+      consumer.dispatch_to_dead_letter_queue(dead_letter_queue_message)
     end
   end
 
@@ -31,7 +31,7 @@ describe_current do
     it "expect to keep dispatching to the DLQ topic under the older name" do
       producer.expects(:produce_async).with(expected_dispatch)
 
-      consumer.dispatch_to_dlq(dlq_message)
+      consumer.dispatch_to_dlq(dead_letter_queue_message)
     end
   end
 end
