@@ -1,19 +1,24 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:config_class) { described_class }
+describe_current do
+  let(:config_class) { described_class }
 
   # Ensure License constant is removed before each test to prevent test pollution
   # This is critical because other tests (like licenser_spec) may define License constants
   # and with random test order, those constants may leak into these tests
   before do
-    # rubocop:disable RSpec/RemoveConst
     Karafka.send(:remove_const, :License) if Karafka.const_defined?(:License)
-    # rubocop:enable RSpec/RemoveConst
   end
 
   describe "#setup" do
-    it { expect { |block| config_class.setup(&block) }.to yield_with_args }
+    it "yields once with arguments" do
+      yielded = []
+
+      config_class.setup { |*args| yielded << args }
+
+      assert_equal 1, yielded.size
+      refute_empty yielded.first
+    end
   end
 
   describe "#validate!" do
@@ -42,22 +47,21 @@ RSpec.describe_current do
       end
 
       it "raise InvalidConfigurationError exception" do
-        expect { invalid_configure.call }.to raise_error do |error|
-          expect(error).to be_a(error_class)
-          expect(error.message).to eq(error_message)
-        end
+        error = assert_raises(error_class) { invalid_configure.call }
+
+        assert_equal error_message, error.message
       end
     end
 
     context "when configuration is valid" do
       it "not raise InvalidConfigurationError exception" do
-        expect { valid_configure.call }.not_to raise_error
+        valid_configure.call
       end
     end
   end
 
   describe "kafka config defaults" do
-    subject(:defaults) { Karafka::App.config.kafka }
+    let(:defaults) { Karafka::App.config.kafka }
 
     let(:expected_defaults) do
       {
@@ -79,14 +83,13 @@ RSpec.describe_current do
     it "expect to have correct values after enrichment" do
       Karafka::Setup::DefaultsInjector.consumer(defaults)
 
-      expect(defaults).to eq(expected_defaults)
+      assert_equal expected_defaults, defaults
     end
   end
 
   describe "pause configuration backwards compatibility" do
-    subject(:config) { Karafka::App.config }
+    let(:config) { Karafka::App.config }
 
-    # Ensure clean state before each test
     before do
       Karafka::App.setup do |c|
         # Reset max_timeout first to ensure timeout <= max_timeout constraint is never violated
@@ -96,7 +99,6 @@ RSpec.describe_current do
       end
     end
 
-    # Clean up after each test as well
     after do
       Karafka::App.setup do |c|
         # Reset max_timeout first to ensure timeout <= max_timeout constraint is never violated
@@ -112,7 +114,7 @@ RSpec.describe_current do
           c.pause.timeout = 2_000
         end
 
-        expect(config.pause.timeout).to eq(2_000)
+        assert_equal 2_000, config.pause.timeout
       end
 
       it "allows setting pause.max_timeout" do
@@ -120,7 +122,7 @@ RSpec.describe_current do
           c.pause.max_timeout = 5_000
         end
 
-        expect(config.pause.max_timeout).to eq(5_000)
+        assert_equal 5_000, config.pause.max_timeout
       end
 
       it "allows setting pause.with_exponential_backoff" do
@@ -128,17 +130,17 @@ RSpec.describe_current do
           c.pause.with_exponential_backoff = false
         end
 
-        expect(config.pause.with_exponential_backoff).to be(false)
+        assert_same false, config.pause.with_exponential_backoff
       end
     end
   end
 
   describe "producer configuration block" do
-    subject(:config) { Karafka::App.config }
+    let(:config) { Karafka::App.config }
 
     let(:original_producer) { Karafka::App.config.producer }
 
-    # Each example gets its own producer, so the shared spec producer is not altered or replaced
+    # Each test gets its own producer, so the shared test producer is not altered or replaced
     before do
       original_producer
       Karafka::App.config.producer = nil
@@ -148,7 +150,6 @@ RSpec.describe_current do
       Karafka::App.config.producer&.close
       Karafka::App.config.producer = original_producer
 
-      # Reset to clean state
       Karafka::App.setup do |c|
         c.kafka = { "bootstrap.servers": "127.0.0.1:9092" }
       end
@@ -164,10 +165,9 @@ RSpec.describe_current do
           end
         end
 
-        # Block should have been called with WaterDrop config
-        expect(received_config).not_to be_nil
-        expect(received_config).to respond_to(:kafka)
-        expect(received_config).to respond_to(:logger)
+        refute_nil received_config
+        assert_respond_to received_config, :kafka
+        assert_respond_to received_config, :logger
       end
 
       it "allows customizing producer kafka settings" do
@@ -178,9 +178,8 @@ RSpec.describe_current do
           end
         end
 
-        # Verify the settings were applied
-        expect(config.producer.config.kafka[:"compression.type"]).to eq("snappy")
-        expect(config.producer.config.kafka[:"linger.ms"]).to eq(10)
+        assert_equal "snappy", config.producer.config.kafka[:"compression.type"]
+        assert_equal 10, config.producer.config.kafka[:"linger.ms"]
       end
 
       it "allows adding middleware to producer" do
@@ -196,10 +195,8 @@ RSpec.describe_current do
           end
         end
 
-        # Verify middleware works by running a test message through it
-        # We use the producer's internal middleware to transform a message
         result = config.producer.middleware.run({ topic: "test" })
-        expect(result).to be_a(Hash)
+        assert_kind_of Hash, result
       end
     end
 
@@ -209,7 +206,7 @@ RSpec.describe_current do
           c.kafka = { "bootstrap.servers": "127.0.0.1:9092" }
         end
 
-        expect(config.producer).not_to be_nil
+        refute_nil config.producer
       end
     end
 
@@ -223,8 +220,7 @@ RSpec.describe_current do
           c.producer = custom_producer
         end
 
-        # Custom producer should be used
-        expect(config.producer).to eq(custom_producer)
+        assert_equal custom_producer, config.producer
       end
     end
 
@@ -242,10 +238,8 @@ RSpec.describe_current do
           end
         end
 
-        # Custom producer should still be used
-        expect(config.producer).to eq(custom_producer)
-        # Block should have been applied to the custom producer
-        expect(config.producer.config.kafka[:"compression.type"]).to eq("gzip")
+        assert_equal custom_producer, config.producer
+        assert_equal "gzip", config.producer.config.kafka[:"compression.type"]
       end
     end
   end

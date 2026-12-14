@@ -175,6 +175,101 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
         end
       end
     end
+
+    context "when building the commit partition lists" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::AlterConsumerGroupOffsetsHandle) }
+      let(:map) { { topic => { 0 => 0, 1 => 1, 2 => 2 } } }
+      let(:reverse_bangs) { [0] }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:alter_consumer_group_offsets).and_return(handle)
+        allow(handle).to receive(:wait)
+
+        counter = reverse_bangs
+
+        counting_array = Class.new(Array) do
+          define_method(:reverse!) do
+            counter[0] += 1
+            super()
+          end
+        end
+
+        tracking_hash = Class.new(Hash) do
+          define_method(:[]=) do |key, value|
+            super(key, value.is_a?(Array) ? counting_array.new(value) : value)
+          end
+        end
+
+        tpl_class = Rdkafka::Consumer::TopicPartitionList
+        allow(tpl_class).to receive(:new).and_wrap_original do |original|
+          original.call(tracking_hash.new)
+        end
+      end
+
+      it "deduplicates each topic partition list once and not once per each added partition" do
+        seeking
+
+        expect(reverse_bangs[0]).to eq(2)
+      end
+
+      context "when the references are time based" do
+        let(:map) { { topic => { 0 => time, 1 => time, 2 => time } } }
+        let(:time) { Time.now - 60 }
+        let(:list_handle) { instance_double(Rdkafka::Admin::ListOffsetsHandle) }
+        let(:report) { instance_double(Rdkafka::Admin::ListOffsetsReport) }
+
+        before do
+          allow(admin).to receive(:list_offsets).and_return(list_handle)
+          allow(list_handle).to receive(:wait).and_return(report)
+          allow(report).to receive(:offsets).and_return(
+            [
+              { topic: topic, partition: 0, offset: 1 },
+              { topic: topic, partition: 1, offset: 2 },
+              { topic: topic, partition: 2, offset: 3 }
+            ]
+          )
+        end
+
+        it "deduplicates each topic partition list once and not once per each resolved partition" do
+          seeking
+
+          expect(reverse_bangs[0]).to eq(4)
+        end
+
+        context "when the resolved offsets contain a duplicated partition" do
+          let(:map) { { topic => { 0 => time, 1 => time } } }
+          let(:altered) { [] }
+
+          before do
+            allow(report).to receive(:offsets).and_return(
+              [
+                { topic: topic, partition: 0, offset: 1 },
+                { topic: topic, partition: 1, offset: 2 },
+                { topic: topic, partition: 0, offset: 9 }
+              ]
+            )
+            allow(admin).to receive(:alter_consumer_group_offsets) do |_group_id, tpl|
+              altered << tpl
+              handle
+            end
+          end
+
+          it "keeps the newest offset of the duplicated partition at the end of the list" do
+            seeking
+
+            expect(altered.size).to eq(1)
+            committed = altered.first.to_h[topic].map do |partition|
+              [partition.partition, partition.offset]
+            end
+            expect(committed).to eq([[1, 2], [0, 9]])
+          end
+        end
+      end
+    end
   end
 
   describe "#copy" do

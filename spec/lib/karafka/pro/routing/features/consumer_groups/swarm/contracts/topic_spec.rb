@@ -216,6 +216,82 @@ RSpec.describe_current do
     it { expect(validation).not_to be_success }
   end
 
+  context "when nodes hash mixes a reachable node with an unreachable one (arrays)" do
+    let(:nodes) { { 0 => [0, 1], 1_000 => [2, 3] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash mixes a reachable node with an unreachable one (ranges)" do
+    let(:nodes) { { 0 => 0..1, 1_000 => 2..3 } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash contains a negative node id with partitions" do
+    let(:nodes) { { -1 => [0, 1] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash contains a negative node id beside a reachable one" do
+    let(:nodes) { { -1 => [1], 0 => [0] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash contains only a negative node id with no partitions" do
+    let(:nodes) { { -1 => [] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with no partitions (array)" do
+    let(:nodes) { { 0 => [0, 1, 2, 3], 1_000 => [] } }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "when nodes hash has only unreachable nodes with no partitions" do
+    let(:nodes) { { 1_000 => [] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with an empty range" do
+    let(:nodes) { { 0 => 0..3, 1_000 => 3..2 } }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with an empty exclusive range" do
+    let(:nodes) { { 0 => 0..3, 1_000 => 3...3 } }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with a one element range" do
+    let(:nodes) { { 0 => 0..1, 1_000 => 2..2 } }
+
+    it { expect(validation).not_to be_success }
+  end
+
   context "when range of nodes does not match any existing node" do
     let(:nodes) { 100...200 }
 

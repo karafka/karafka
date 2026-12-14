@@ -241,15 +241,12 @@ module Karafka
         tpl_base.each do |topic, partitions_with_offsets|
           partitions_with_offsets.each do |partition, offset|
             target = offset.is_a?(Time) ? time_tpl : tpl
-            # We reverse and uniq to make sure that potentially duplicated references are removed
-            # in such a way that the newest stays
             target.to_h[topic] ||= []
             target.to_h[topic] << Rdkafka::Consumer::Partition.new(partition, offset)
-            target.to_h[topic].reverse!
-            target.to_h[topic].uniq!(&:partition)
-            target.to_h[topic].reverse!
           end
         end
+
+        deduplicate_partitions(tpl, time_tpl)
 
         # If we have any time based stuff to resolve, we need to do it prior to commits
         resolve_time_based_offsets(time_tpl, tpl) unless time_tpl.empty?
@@ -814,6 +811,21 @@ module Karafka
 
       private
 
+      # Removes potentially duplicated partition references from each topic partition list in
+      # such a way that the newest one stays. Done once per topic and not per each added
+      # partition, because re-deduplicating the whole list per partition is O(p^2) per topic.
+      #
+      # @param tpls [Array<Rdkafka::Consumer::TopicPartitionList>] partition lists to deduplicate
+      def deduplicate_partitions(*tpls)
+        tpls.each do |tpl|
+          tpl.to_h.each_value do |partitions|
+            partitions.reverse!
+            partitions.uniq!(&:partition)
+            partitions.reverse!
+          end
+        end
+      end
+
       # Resolves time based offsets into real offsets and adds them to the commit tpl
       #
       # @param time_tpl [Rdkafka::Consumer::TopicPartitionList] partitions with `Time` offsets
@@ -856,10 +868,9 @@ module Karafka
             # Since now we have proper offsets, we can add this to the final tpl for commit
             tpl.to_h[name] ||= []
             tpl.to_h[name] << Rdkafka::Consumer::Partition.new(partition, offset)
-            tpl.to_h[name].reverse!
-            tpl.to_h[name].uniq!(&:partition)
-            tpl.to_h[name].reverse!
           end
+
+          deduplicate_partitions(tpl)
         end
       end
 
