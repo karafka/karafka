@@ -4,7 +4,7 @@ describe_current do
   let(:config_class) { described_class }
 
   # Ensure License constant is removed before each test to prevent test pollution
-  # This is critical because other tests (like licenser_test) may define License constants
+  # This is critical because other tests (like licenser_spec) may define License constants
   # and with random test order, those constants may leak into these tests
   before do
     Karafka.send(:remove_const, :License) if Karafka.const_defined?(:License)
