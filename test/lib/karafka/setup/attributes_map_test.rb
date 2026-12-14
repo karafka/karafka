@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:map) { described_class }
+describe_current do
+  let(:map) { described_class }
 
   let(:settings) do
     {
@@ -15,25 +15,25 @@ RSpec.describe_current do
   end
 
   describe "#consumer_group" do
-    subject(:stripped) { described_class.consumer_group(settings) }
+    let(:stripped) { described_class.consumer_group(settings) }
 
     it "expect to keep consumer and shared settings" do
-      expect(stripped.key?(:"message.send.max.retries")).to be(false)
-      expect(stripped[:"max.poll.interval.ms"]).to eq(2_000)
-      expect(stripped[:"ssl.crl.location"]).to eq("")
+      assert_same false, stripped.key?(:"message.send.max.retries")
+      assert_equal 2_000, stripped[:"max.poll.interval.ms"]
+      assert_equal "", stripped[:"ssl.crl.location"]
     end
   end
 
   describe "#consumer (legacy alias)" do
-    subject(:stripped) { described_class.consumer(settings) }
+    let(:stripped) { described_class.consumer(settings) }
 
     it "expect to behave exactly as #consumer_group" do
-      expect(stripped).to eq(described_class.consumer_group(settings))
+      assert_equal described_class.consumer_group(settings), stripped
     end
   end
 
   describe "#share_group" do
-    subject(:stripped) { described_class.share_group(share_settings) }
+    let(:stripped) { described_class.share_group(share_settings) }
 
     let(:share_settings) do
       {
@@ -53,35 +53,35 @@ RSpec.describe_current do
     end
 
     it "expect to keep share-specific and shared settings" do
-      expect(stripped[:"share.acknowledgement.mode"]).to eq("explicit")
-      expect(stripped[:"max.poll.records"]).to eq(250)
-      expect(stripped[:"ssl.crl.location"]).to eq("")
+      assert_equal "explicit", stripped[:"share.acknowledgement.mode"]
+      assert_equal 250, stripped[:"max.poll.records"]
+      assert_equal "", stripped[:"ssl.crl.location"]
     end
 
     it "expect to filter out consumer-group specific settings" do
-      expect(stripped.key?(:"auto.offset.reset")).to be(false)
-      expect(stripped.key?(:"enable.auto.offset.store")).to be(false)
-      expect(stripped.key?(:"group.instance.id")).to be(false)
-      expect(stripped.key?(:"partition.assignment.strategy")).to be(false)
+      assert_same false, stripped.key?(:"auto.offset.reset")
+      assert_same false, stripped.key?(:"enable.auto.offset.store")
+      assert_same false, stripped.key?(:"group.instance.id")
+      assert_same false, stripped.key?(:"partition.assignment.strategy")
     end
 
     it "expect to filter out producer-only settings" do
-      expect(stripped.key?(:"message.send.max.retries")).to be(false)
+      assert_same false, stripped.key?(:"message.send.max.retries")
     end
   end
 
   describe "#producer" do
-    subject(:stripped) { described_class.producer(settings) }
+    let(:stripped) { described_class.producer(settings) }
 
     it "expect to keep producer and shared settings" do
-      expect(stripped.key?(:"max.poll.interval.ms")).to be(false)
-      expect(stripped[:"message.send.max.retries"]).to eq(1_000)
-      expect(stripped[:"ssl.crl.location"]).to eq("")
+      assert_same false, stripped.key?(:"max.poll.interval.ms")
+      assert_equal 1_000, stripped[:"message.send.max.retries"]
+      assert_equal "", stripped[:"ssl.crl.location"]
     end
   end
 
   describe "#generate" do
-    subject(:generated_list) { described_class.generate }
+    let(:generated_list) { described_class.generate }
 
     it "expect to have correct settings for both consumer and producer" do
       # librdkafka classifies share-consumer-only options (`max.poll.records`,
@@ -89,14 +89,14 @@ RSpec.describe_current do
       # consumer set is the union of the regular consumer-group and share-group attributes.
       consumer = (described_class::CONSUMER_GROUP | described_class::SHARE_GROUP).sort
 
-      expect(generated_list[:consumer]).to eq(consumer)
-      expect(generated_list[:producer]).to eq(described_class::PRODUCER)
+      assert_equal consumer, generated_list[:consumer]
+      assert_equal described_class::PRODUCER, generated_list[:producer]
     end
   end
 
-  # Drift protection for the share scope. The #generate spec above guards CONSUMER_GROUP against
+  # Drift protection for the share scope. The #generate test above guards CONSUMER_GROUP against
   # new librdkafka options; these invariants extend that guard to SHARE_GROUP: when
-  # CONSUMER_GROUP gains a new attribute, this spec fails until the attribute is consciously
+  # CONSUMER_GROUP gains a new attribute, this test fails until the attribute is consciously
   # added either to SHARE_GROUP or to the excluded list below.
   describe "share group scope drift protection" do
     # Attributes deliberately not part of the share scope: consumer-group only concepts (offset
@@ -134,13 +134,17 @@ RSpec.describe_current do
     end
 
     it "expect every consumer-group attribute to be shared or explicitly excluded" do
-      expect(described_class::CONSUMER_GROUP - described_class::SHARE_GROUP)
-        .to match_array(consumer_group_only)
+      assert_equal(
+        consumer_group_only.sort,
+        (described_class::CONSUMER_GROUP - described_class::SHARE_GROUP).sort
+      )
     end
 
     it "expect share-only attributes to be exactly the share-specific ones" do
-      expect(described_class::SHARE_GROUP - described_class::CONSUMER_GROUP)
-        .to match_array(share_group_only)
+      assert_equal(
+        share_group_only.sort,
+        (described_class::SHARE_GROUP - described_class::CONSUMER_GROUP).sort
+      )
     end
   end
 end
