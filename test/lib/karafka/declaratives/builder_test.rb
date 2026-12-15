@@ -280,10 +280,36 @@ describe Karafka::Declaratives::Builder do
     let(:source) { Object.new }
 
     it "declares the group configs for the source" do
-      group = builder.bridge_group_configs(source, :share, "jobs", "share.record.lock.duration.ms" => 1_000)
+      group = builder.bridge_group_configs(source, :share, "jobs", ["share.record.lock.duration.ms" => 1_000])
 
       assert_equal :share, group.type
       assert_equal({ "share.record.lock.duration.ms": 1_000 }, group.details)
+    end
+
+    it "declares the configs of all the given routing calls at once" do
+      group = builder.bridge_group_configs(
+        source,
+        :consumer,
+        "orders_app",
+        [{ "consumer.session.timeout.ms" => 60_000 }, { "consumer.heartbeat.interval.ms" => 6_000 }]
+      )
+
+      assert_equal 2, group.details.size
+    end
+
+    context "when the routing calls declare one config with different values" do
+      it "raises" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          builder.bridge_group_configs(
+            source,
+            :consumer,
+            "orders_app",
+            [{ "consumer.session.timeout.ms" => 60_000 }, { "consumer.session.timeout.ms" => 1 }]
+          )
+        end
+
+        assert_empty builder.groups
+      end
     end
 
     context "when the declaratives draw declares another value" do
@@ -291,7 +317,7 @@ describe Karafka::Declaratives::Builder do
 
       it "raises" do
         assert_raises(Karafka::Errors::InvalidConfigurationError) do
-          builder.bridge_group_configs(source, :consumer, "orders_app", "consumer.session.timeout.ms" => 1)
+          builder.bridge_group_configs(source, :consumer, "orders_app", ["consumer.session.timeout.ms" => 1])
         end
       end
     end
@@ -302,9 +328,9 @@ describe Karafka::Declaratives::Builder do
 
     before do
       builder.consumer_group(:orders_app) { config "consumer.session.timeout.ms" => 60_000 }
-      builder.bridge_group_configs(source, :consumer, "orders_app", "consumer.heartbeat.interval.ms" => 6_000)
-      builder.bridge_group_configs(source, :consumer, "routed_app", "consumer.heartbeat.interval.ms" => 6_000)
-      builder.bridge_group_configs(Object.new, :consumer, "other_app", "consumer.heartbeat.interval.ms" => 6_000)
+      builder.bridge_group_configs(source, :consumer, "orders_app", ["consumer.heartbeat.interval.ms" => 6_000])
+      builder.bridge_group_configs(source, :consumer, "routed_app", ["consumer.heartbeat.interval.ms" => 6_000])
+      builder.bridge_group_configs(Object.new, :consumer, "other_app", ["consumer.heartbeat.interval.ms" => 6_000])
       builder.forget_group_configs(source)
     end
 

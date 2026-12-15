@@ -155,14 +155,10 @@ module Karafka
 
         type = group.share_group? ? :share : :consumer
 
-        group.subscription_groups.each do |subscription_group|
-          declaration = nil
-
-          group.group_configs.each do |entries|
-            declaration = App.declaratives.bridge_group_configs(
-              self, type, subscription_group.group_id, entries
-            )
-          end
+        group.subscription_groups.uniq(&:group_id).each do |subscription_group|
+          declaration = App.declaratives.bridge_group_configs(
+            self, type, subscription_group.group_id, group.group_configs
+          )
 
           declaration.bootstrap_servers ||= subscription_group.kafka[:"bootstrap.servers"]
         end

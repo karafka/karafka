@@ -576,6 +576,34 @@ RSpec.describe_current do
         end
       end
 
+      context "when subscription groups share the group.id" do
+        subject(:drawing) do
+          builder.draw do
+            consumer_group :orders_app do
+              group_config "consumer.session.timeout.ms" => 60_000
+              group_config "consumer.heartbeat.interval.ms" => 6_000
+
+              subscription_group :first do
+                topic(:orders) { consumer Class.new(Karafka::BaseConsumer) }
+              end
+
+              subscription_group :second do
+                topic(:events) { consumer Class.new(Karafka::BaseConsumer) }
+              end
+            end
+          end
+        end
+
+        it "declares the group once with the configs of all group_config calls" do
+          allow(Karafka::App.declaratives).to receive(:bridge_group_configs).and_call_original
+
+          drawing
+
+          expect(Karafka::App.declaratives).to have_received(:bridge_group_configs).once
+          expect(groups.first.details.size).to eq(2)
+        end
+      end
+
       context "when the routes are redrawn with another value" do
         before { drawing }
 

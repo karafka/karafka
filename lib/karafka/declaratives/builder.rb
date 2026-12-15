@@ -89,12 +89,14 @@ module Karafka
       # @param source [Karafka::Routing::Builder] routing builder declaring them
       # @param type [Symbol] `:consumer` or `:share`
       # @param group_id [String] Kafka `group.id`
-      # @param entries [Hash] group configs
+      # @param entries [Array<Hash>] group configs of each routing `group_config` call
       # @return [Karafka::Declaratives::Group] the declaration
       # @raise [Karafka::Errors::InvalidConfigurationError] when the declaration is invalid or
       #   conflicts with an earlier declaration of the same `group.id`
       def bridge_group_configs(source, type, group_id, entries)
-        group(group_id, type, source) { config(entries) }
+        group(group_id, type, source) do
+          entries.each { |group_entries| config(group_entries) }
+        end
       end
 
       # Removes the group configs declared by the given source and the groups only it declared
