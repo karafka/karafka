@@ -641,6 +641,38 @@ RSpec.describe_current do
         end
       end
 
+      context "when the declaratives draw declares the same value after the routes" do
+        before do
+          drawing
+
+          Karafka::App.declaratives.draw do
+            consumer_group :orders_app do
+              config "consumer.session.timeout.ms" => 60_000
+            end
+          end
+        end
+
+        let(:expected) { { "consumer.session.timeout.ms": 60_000 } }
+
+        it "keeps the declaratives draw value after the routes are cleared" do
+          builder.clear
+
+          expect(groups.map(&:details)).to eq([expected])
+          expect(groups.first.bootstrap_servers).to be_nil
+        end
+
+        it "keeps the declaratives draw value after a redraw without the group" do
+          builder.redraw do
+            consumer_group :other_app do
+              topic(:other) { consumer Class.new(Karafka::BaseConsumer) }
+            end
+          end
+
+          expect(groups.map(&:details)).to eq([expected])
+          expect(groups.first.bootstrap_servers).to be_nil
+        end
+      end
+
       context "when the declared entries are changed after the draw" do
         let(:entries) { { "consumer.session.timeout.ms" => 60_000 } }
 

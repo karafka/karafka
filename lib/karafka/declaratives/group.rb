@@ -68,12 +68,14 @@ module Karafka
         end
       end
 
-      # Removes the configs of the given source
+      # Removes the configs of the given source. Bootstrap servers come from routing, so they are
+      # reset once only the standalone DSL declares this group.
       #
       # @param source [Object] source of the declarations to remove
       # @return [Boolean] true when no source declares this group anymore
       def forget(source)
         @sources.delete(source)
+        @bootstrap_servers = nil if @sources.keys == [DEFAULT_SOURCE]
         @sources.empty?
       end
 

@@ -89,6 +89,29 @@ describe_current do
     end
   end
 
+  describe "#forget and bootstrap servers" do
+    let(:source) { Object.new }
+
+    before do
+      group.config("consumer.session.timeout.ms" => 60_000)
+      group.declare(:consumer, source)
+      group.bootstrap_servers = "other:9092"
+    end
+
+    it "resets them when only the standalone DSL declares the group" do
+      group.forget(source)
+
+      assert_nil group.bootstrap_servers
+    end
+
+    it "keeps them while another routing source declares the group" do
+      group.declare(:consumer, Object.new)
+      group.forget(source)
+
+      assert_equal "other:9092", group.bootstrap_servers
+    end
+  end
+
   describe "#dup" do
     before { group.config("consumer.session.timeout.ms" => 60_000) }
 
