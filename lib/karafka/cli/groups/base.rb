@@ -88,7 +88,18 @@ module Karafka
         #   broker would not accept their changes
         # @raise [Karafka::Errors::CommandValidationError] when the broker refused to validate
         #   the changes for another reason (e.g. not allowed to alter the group configs)
+        # @note All changes are validated in one request. Only when it fails, each group is
+        #   validated on its own, as the broker error does not name the invalid group.
         def find_invalid(changes)
+          return {} if changes.empty?
+
+          Admin::Configs.alter(*build_resources(changes), validate_only: true)
+
+          {}
+        rescue Rdkafka::RdkafkaError => e
+          raise_failed("Validating consumer groups and share groups configuration", e) unless
+            e.code == INVALID_ERROR_CODE
+
           changes.each_with_object({}) do |(group, group_changes), invalid|
             Admin::Configs.alter(build_resource(group, group_changes), validate_only: true)
           rescue Rdkafka::RdkafkaError => e
@@ -97,6 +108,13 @@ module Karafka
 
             invalid[group] = e.message
           end
+        end
+
+        # @param changes [Hash{Karafka::Declaratives::Group => Array<Hash>}] groups changes
+        # @return [Array<Karafka::Admin::Configs::Resource>] groups resources with the changes
+        #   operations
+        def build_resources(changes)
+          changes.map { |group, group_changes| build_resource(group, group_changes) }
         end
 
         # @param group [Karafka::Declaratives::Group] declarative group

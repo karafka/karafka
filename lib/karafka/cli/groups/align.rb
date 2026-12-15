@@ -34,11 +34,11 @@ module Karafka
             return false
           end
 
-          changes.each do |group, group_changes|
-            supervised("Updating #{label(group)} configuration") do
-              Admin::Configs.alter(build_resource(group, group_changes))
-            end
+          supervised("Updating consumer groups and share groups configuration") do
+            Admin::Configs.alter(*build_resources(changes))
+          end
 
+          changes.each_key do |group|
             puts "#{green("Updated")} #{label(group)} configuration."
           end
 

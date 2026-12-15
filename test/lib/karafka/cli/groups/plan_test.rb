@@ -209,7 +209,49 @@ describe_current do
 
       it "prints the failure and raises" do
         assert_raises(Karafka::Errors::CommandValidationError) { plan.call }
-        assert(printed.any? { |line| line.include?("Validating consumer group orders_app configuration") })
+        assert(printed.any? { |line| line.include?("Validating consumer groups and share groups configuration") })
+      end
+    end
+
+    context "when many groups have changes" do
+      let(:described) do
+        %w[orders_app jobs].map do |name|
+          resource = Karafka::Admin::Configs::Resource.new(type: :group, name: name)
+          resource.configs << config("consumer.session.timeout.ms", "45000", :default_config)
+          resource
+        end
+      end
+
+      before do
+        Karafka::App.declaratives.consumer_group(:orders_app) do
+          config "consumer.session.timeout.ms" => 60_000
+        end
+
+        Karafka::App.declaratives.consumer_group(:jobs) do
+          config "consumer.session.timeout.ms" => 50_000
+        end
+      end
+
+      it "validates all of them in one request" do
+        assert_same true, plan.call
+        assert_equal 1, validations.size
+        assert_equal %w[orders_app jobs], validations.first[0..-2].map(&:name)
+        assert_equal({ validate_only: true }, validations.first.last)
+      end
+
+      context "when the broker would not accept a change of one of them" do
+        before do
+          Karafka::Admin::Configs
+            .stubs(:alter)
+            .with { |*args| args.any? { |arg| arg.respond_to?(:name) && arg.name == "jobs" } }
+            .raises(Rdkafka::RdkafkaError.new(40))
+        end
+
+        it "names only that group as invalid and raises" do
+          assert_raises(Karafka::Errors::CommandValidationError) { plan.call }
+          assert(printed.any? { |line| line.include?("consumer group jobs") && line.include?("!") })
+          refute(printed.any? { |line| line.include?("consumer group orders_app") && line.include?("!") })
+        end
       end
     end
 

@@ -29,6 +29,7 @@ end
 
 assert_equal 1, DT[:status]
 assert results.include?("share group #{invalid_group_id} has invalid configuration")
+assert !results.include?("consumer group #{valid_group_id} has invalid configuration")
 assert !results.include?("Updated")
 
 resources = [valid_group_id, invalid_group_id].map do |group_id|

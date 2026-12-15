@@ -19,7 +19,9 @@ describe_current do
 
   # @return [Array<Array>] configs of the alterations applied for real
   def applied
-    alterations.reject { |_, options| options }.map { |resource, _| resource.to_native_hash[:configs] }
+    alterations
+      .reject { |args| args.last.is_a?(Hash) }
+      .map { |resources| resources.map { |resource| resource.to_native_hash[:configs] } }
   end
 
   before do
@@ -53,7 +55,7 @@ describe_current do
         assert_equal 2, alterations.size
         assert_equal({ validate_only: true }, alterations.first.last)
         assert_equal(
-          [[{ name: "consumer.session.timeout.ms", value: "60000", op_type: 0 }]],
+          [[[{ name: "consumer.session.timeout.ms", value: "60000", op_type: 0 }]]],
           applied
         )
         assert(printed.any? { |line| line.include?("Updated") && line.include?("consumer group orders_app") })
@@ -101,7 +103,7 @@ describe_current do
         it "deletes it" do
           assert_same true, align.call
           assert_equal(
-            [[{ name: "consumer.heartbeat.interval.ms", value: "", op_type: 1 }]],
+            [[[{ name: "consumer.heartbeat.interval.ms", value: "", op_type: 1 }]]],
             applied
           )
         end
@@ -128,7 +130,7 @@ describe_current do
 
         Karafka::Admin::Configs
           .stubs(:alter)
-          .with { |resource, *| resource.name == "jobs" }
+          .with { |*args| args.any? { |arg| arg.respond_to?(:name) && arg.name == "jobs" } }
           .raises(Rdkafka::RdkafkaError.new(40))
       end
 
@@ -137,6 +139,35 @@ describe_current do
         assert_empty applied
         assert(printed.any? { |line| line.include?("consumer group jobs has invalid configuration") })
         refute(printed.any? { |line| line.include?("Updated") })
+      end
+    end
+
+    context "when many groups have changes" do
+      let(:described) do
+        %w[orders_app jobs].map do |name|
+          resource = Karafka::Admin::Configs::Resource.new(type: :group, name: name)
+          resource.configs << config("consumer.session.timeout.ms", "45000", :default_config)
+          resource
+        end
+      end
+
+      before do
+        Karafka::App.declaratives.consumer_group(:orders_app) do
+          config "consumer.session.timeout.ms" => 60_000
+        end
+
+        Karafka::App.declaratives.consumer_group(:jobs) do
+          config "consumer.session.timeout.ms" => 50_000
+        end
+      end
+
+      it "validates and applies all of them in one request each" do
+        assert_same true, align.call
+        assert_equal 2, alterations.size
+        assert_equal({ validate_only: true }, alterations.first.last)
+        assert_equal %w[orders_app jobs], alterations.last.map(&:name)
+        assert(printed.any? { |line| line.include?("Updated") && line.include?("consumer group jobs") })
+        assert(printed.any? { |line| line.include?("Updated") && line.include?("consumer group orders_app") })
       end
     end
 
@@ -155,7 +186,7 @@ describe_current do
 
       it "prints the failure and raises" do
         assert_raises(Karafka::Errors::CommandValidationError) { align.call }
-        assert(printed.any? { |line| line.include?("Updating consumer group orders_app configuration") && line.include?("failed") })
+        assert(printed.any? { |line| line.include?("Updating consumer groups and share groups configuration") && line.include?("failed") })
       end
     end
 
