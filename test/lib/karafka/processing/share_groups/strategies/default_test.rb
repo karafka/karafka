@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:consumer) do
+describe_current do
+  let(:consumer) do
     instance = Class.new(Karafka::ShareConsumer).new
     instance.singleton_class.include(described_class)
     instance.client = client
@@ -11,13 +11,12 @@ RSpec.describe_current do
   end
 
   let(:client) do
-    instance_double(
-      Karafka::Connection::ShareGroups::Client,
+    stub(
       mark_as_accepted: true,
       mark_as_released: true,
       mark_as_rejected: true,
       commit: nil
-    )
+    ).responds_like_instance_of(Karafka::Connection::ShareGroups::Client)
   end
 
   let(:topic) { build(:routing_share_topic) }
@@ -35,54 +34,55 @@ RSpec.describe_current do
       before { coordinator.success!(consumer) }
 
       it "releases unacknowledged records by default (the topic default)" do
-        consumer.handle_after_consume
+        client.expects(:mark_as_released).with(first).returns(true)
+        client.expects(:mark_as_released).with(second).returns(true)
 
-        expect(client).to have_received(:mark_as_released).with(first)
-        expect(client).to have_received(:mark_as_released).with(second)
+        consumer.handle_after_consume
       end
 
       it "flushes the acknowledgements asynchronously" do
-        consumer.handle_after_consume
+        client.expects(:commit).with { |*args| args.empty? }
 
-        expect(client).to have_received(:commit).with(no_args)
+        consumer.handle_after_consume
       end
 
       context "when other consumers of the partition did not settle yet" do
         before { coordinator.increment(:consume) }
 
         it "leaves the flush to the last of them" do
-          consumer.handle_after_consume
+          client.expects(:commit).never
 
-          expect(client).not_to have_received(:commit)
+          consumer.handle_after_consume
         end
       end
 
       context "when acknowledging fails" do
-        before { allow(client).to receive(:mark_as_released).and_raise(StandardError) }
+        before { client.stubs(:mark_as_released).raises(StandardError) }
 
         it "still flushes the acknowledgements" do
-          expect { consumer.handle_after_consume }.to raise_error(StandardError)
-          expect(client).to have_received(:commit)
+          client.expects(:commit)
+
+          assert_raises(StandardError) { consumer.handle_after_consume }
         end
       end
 
       it "does not acknowledge again records the consumer already acknowledged" do
+        client.expects(:mark_as_accepted).with(first).returns(true)
+        client.expects(:mark_as_released).with(first).never
+        client.expects(:mark_as_released).with(second).returns(true)
+
         consumer.mark_as_accepted(first)
         consumer.handle_after_consume
-
-        expect(client).to have_received(:mark_as_accepted).with(first)
-        expect(client).not_to have_received(:mark_as_released).with(first)
-        expect(client).to have_received(:mark_as_released).with(second)
       end
 
       context "when the topic accepts unacknowledged records" do
         before { topic.acknowledgements(unacknowledged: :accept) }
 
         it "accepts them" do
-          consumer.handle_after_consume
+          client.expects(:mark_as_accepted).with(first).returns(true)
+          client.expects(:mark_as_accepted).with(second).returns(true)
 
-          expect(client).to have_received(:mark_as_accepted).with(first)
-          expect(client).to have_received(:mark_as_accepted).with(second)
+          consumer.handle_after_consume
         end
       end
     end
@@ -94,11 +94,11 @@ RSpec.describe_current do
       end
 
       it "always releases unacknowledged records" do
-        consumer.handle_after_consume
+        client.expects(:mark_as_released).with(first).returns(true)
+        client.expects(:mark_as_released).with(second).returns(true)
+        client.expects(:mark_as_accepted).never
 
-        expect(client).to have_received(:mark_as_released).with(first)
-        expect(client).to have_received(:mark_as_released).with(second)
-        expect(client).not_to have_received(:mark_as_accepted)
+        consumer.handle_after_consume
       end
     end
   end
@@ -108,7 +108,7 @@ RSpec.describe_current do
       consumer.mark_as_accepted(first)
       consumer.handle_before_consume
 
-      expect(consumer.mark_as_accepted(first)).to be(true)
+      assert_same true, consumer.mark_as_accepted(first)
     end
   end
 end
