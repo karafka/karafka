@@ -102,6 +102,9 @@ module Karafka
           @paused_tpls = Hash.new { |h, k| h[k] = {} }
           # Partitions sought by `#seek` or `#pause` with an offset since the last drain call
           @sought_partitions = Hash.new { |h, k| h[k] = {} }
+          # Set when a batch ended on an assignment before any message arrived. The next batch then
+          # ends on its first message, as it does when the message arrives in the assignment poll
+          @end_on_first_message = false
         end
 
         # Fetches messages within boundaries defined by the settings (time, size, topics, etc).
@@ -120,6 +123,9 @@ module Karafka
           events_poll
 
           max_messages = @subscription_group.max_messages
+
+          end_on_first_message = @end_on_first_message
+          @end_on_first_message = false
 
           loop do
             eofed = false
@@ -146,7 +152,7 @@ module Karafka
               @buffer.eof(response[:topic], response[:partition])
 
               # Eof events of other partitions are often ready as well, so they land in this batch
-              drain(max_messages - @buffer.size, time_poll) if drain?
+              drain(max_messages - @buffer.size, time_poll) if drain?(end_on_first_message)
             when nil
               nil
             else
@@ -155,7 +161,7 @@ module Karafka
 
               # After a rebalance in this poll, the batch ends below without draining, so the drain
               # clean-up never removes messages of partitions assigned back in that rebalance
-              eofed = drain(max_messages - @buffer.size, time_poll) if drain?
+              eofed = drain(max_messages - @buffer.size, time_poll) if drain?(end_on_first_message)
             end
 
             # Upon polling rebalance manager might have been updated.
@@ -174,8 +180,13 @@ module Karafka
               # any throttling
               events_poll
 
+              @end_on_first_message = @buffer.size.zero? && !@rebalance_manager.assigned_partitions.empty?
+
               break
             end
+
+            # Do not wait for a full batch when the assignment came without messages
+            break if end_on_first_message && @buffer.size.positive?
 
             # If we were signaled from the outside to break the loop, we should
             break if @interval_runner.call == :stop
@@ -413,6 +424,7 @@ module Karafka
             @closed = false
             @unsubscribing = false
             @paused_tpls.clear
+            @end_on_first_message = false
           end
         end
 
@@ -750,9 +762,13 @@ module Karafka
           @rebalance_manager.changed? ? nil : retry
         end
 
+        # A batch that ends on its first message does not drain, as a batch whose assignment poll
+        # returned a message does not either
+        #
+        # @param end_on_first_message [Boolean] does this batch end on its first message
         # @return [Boolean] should we drain after the blocking poll
-        def drain?
-          @batch_polling && !@rebalance_manager.changed?
+        def drain?(end_on_first_message)
+          @batch_polling && !end_on_first_message && !@rebalance_manager.changed?
         end
 
         # Takes, in one non-blocking call, the messages librdkafka has already fetched, so we do not
@@ -1035,10 +1051,13 @@ module Karafka
         #
         # We cannot do it when there is a static group membership assignment as it would be
         # reassigned. We cannot do it also for assign mode because then there are no subscriptions
-        # We also do not do it if there are no assignments at all as it does not make sense
+        # We also do not do it if there are no assignments at all as it does not make sense. A
+        # client without a consumer (never started or already reset) has no assignments and we do
+        # not want to build a consumer only to check that
         #
         # @return [Boolean] should we unsubscribe prior to shutdown
         def unsubscribe?
+          return false unless @kafka
           return false if @unsubscribing
           return false if @subscription_group.kafka.key?(:"group.instance.id")
           return false unless @mode.subscribe?

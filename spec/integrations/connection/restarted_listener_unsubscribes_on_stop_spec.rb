@@ -24,16 +24,22 @@ class Consumer < Karafka::BaseConsumer
   end
 end
 
+# Separate consumer groups, so one group leaving or rejoining does not revoke the other one's
+# partition. A client without an assignment on stop closes without unsubscribing.
 draw_routes do
-  subscription_group :restarted do
-    topic DT.topics[0] do
-      consumer Consumer
+  consumer_group DT.groups[0] do
+    subscription_group :restarted do
+      topic DT.topics[0] do
+        consumer Consumer
+      end
     end
   end
 
-  subscription_group :running do
-    topic DT.topics[1] do
-      consumer Consumer
+  consumer_group DT.groups[1] do
+    subscription_group :running do
+      topic DT.topics[1] do
+        consumer Consumer
+      end
     end
   end
 end

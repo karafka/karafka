@@ -6,6 +6,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
   schedule:
     - cron:  '0 1 * * *'
@@ -21,11 +22,12 @@ jobs:
   # Docs-only pull requests skip the jobs below; the Success job still reports success,
   # so the required check does not stay pending
   changes:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
 
   karafka-checksum:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -44,7 +46,7 @@ jobs:
 
   rubocop:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -56,7 +58,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Ruby
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '4.0.10'
           bundler-cache: true
@@ -66,7 +68,7 @@ jobs:
 
   yard-lint:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -78,7 +80,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Ruby
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '4.0.10'
           bundler-cache: true
@@ -88,7 +90,7 @@ jobs:
 
   lostconf:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -98,7 +100,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           cache: 'npm'
@@ -111,7 +113,7 @@ jobs:
   # Kafka heavily, compute total coverage for specs and are fast enough
   specs:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     timeout-minutes: 15
     runs-on: ubuntu-latest
     strategy:
@@ -144,7 +146,7 @@ jobs:
         run: rm -f Gemfile.lock
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler-cache: true
@@ -154,6 +156,11 @@ jobs:
       - name: Wait for Kafka
         run: |
           bundle exec bin/wait_for_kafka
+
+      - name: Run all tests
+        env:
+          GITHUB_COVERAGE: ${{matrix.coverage}}
+        run: bin/tests
 
       - name: Run all specs
         env:
@@ -166,9 +173,80 @@ jobs:
       - name: Check test topics naming convention
         run: bundle exec bin/verify_topics_naming
 
+  # JRuby has no GVL, so it runs the specs that guard thread safety for real. Unit specs only:
+  # integration specs do not run on JRuby yet
+  specs_jruby:
+    needs: changes
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install package dependencies
+        run: "[ -e $APT_DEPS ] || sudo apt-get install -y --no-install-recommends $APT_DEPS"
+
+      - name: Start Kafka with docker compose
+        run: |
+          for attempt in 1 2 3 4 5; do
+            docker compose up -d && break
+            echo "Attempt $attempt/5 failed."
+            docker compose down -v 2>/dev/null || true
+            [ $attempt -lt 5 ] && echo "Retrying in $((attempt * 15))s..." && sleep $((attempt * 15)) || exit 1
+          done
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: 'jruby-10.0'
+          # Gemfile.lock has no java platform, so the frozen install of the cache fails on JRuby;
+          # the Bundle install step below resolves it instead
+          bundler-cache: false
+          bundler: 'latest'
+
+      - name: Bundle install
+        run: bundle install --jobs 4 --retry 3
+
+      - name: Wait for Kafka
+        run: |
+          bundle exec bin/wait_for_kafka
+
+      # Each run below goes also when an earlier one fails, so one failure does not hide the
+      # results of the others
+      - name: Run regular tests
+        run: SPECS_TYPE=regular bundle exec rake test
+
+      - name: Run Pro tests
+        if: ${{ !cancelled() }}
+        run: SPECS_TYPE=pro bundle exec rake test
+
+      - name: Run non-forking regular specs
+        if: ${{ !cancelled() }}
+        run: |
+          SPECS_TYPE=regular bundle exec rspec \
+            --tag ~type:pro \
+            --tag ~mode:fork \
+            --exclude-pattern "**/pro/**/*_spec.rb" \
+            spec/lib/
+
+      - name: Run non-forking Pro specs
+        if: ${{ !cancelled() }}
+        run: |
+          SPECS_TYPE=pro bundle exec rspec \
+            --tag type:pro \
+            --tag ~mode:fork \
+            spec/lib/
+
+      - name: Check Kafka logs for unexpected warnings
+        if: ${{ !cancelled() }}
+        run: bin/verify_kafka_warnings
+
+      - name: Check test topics naming convention
+        if: ${{ !cancelled() }}
+        run: bundle exec bin/verify_topics_naming
+
   integrations_oss:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
@@ -197,7 +275,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           # Do not use cache here as we run bundle install also later in some of the integration
           # tests and we need to be able to run it without cache
@@ -250,7 +328,7 @@ jobs:
 
   integrations_pro:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     timeout-minutes: 45
     runs-on: ubuntu-latest
     strategy:
@@ -277,7 +355,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler: 'latest'
@@ -329,7 +407,7 @@ jobs:
   ci-success:
     name: CI Linux Ubuntu x86_64 GNU Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - changes
       - karafka-checksum
@@ -337,6 +415,7 @@ jobs:
       - yard-lint
       - lostconf
       - specs
+      - specs_jruby
       - integrations_oss
       - integrations_pro
     steps:

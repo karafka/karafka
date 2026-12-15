@@ -71,10 +71,10 @@ PRODUCER = WaterDrop::Producer.new do |producer_config|
   producer_config.max_wait_timeout = 120_000
 end
 
-Thread.new do
+producing = Thread.new do
   nr = 0
 
-  loop do
+  until DT.key?(:stop_producing)
     2.times do |i|
       PRODUCER.produce_sync(
         topic: DT.topic,
@@ -134,6 +134,11 @@ sleep 5
 DT[:terminate] = true
 
 other.join
+
+# Stop only after `other` ends (it needs new messages to break) and before exit closes all
+# clients, which makes a running produce raise
+DT[:stop_producing] = true
+producing.join
 
 # Initially the first started producer should get some data from both partitions before the first
 # rebalance

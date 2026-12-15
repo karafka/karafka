@@ -17,7 +17,13 @@ RSpec.describe_current do
     worker
   end
 
-  after { worker.terminate }
+  # Thread#kill returns before the killed thread runs its ensure block, which instruments
+  # "worker.completed". Without the join, that event can land in a later spec that mocks the
+  # monitor.
+  after do
+    worker.terminate
+    worker.join
+  end
 
   describe "#join" do
     before { queue.close }
