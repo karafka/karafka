@@ -98,11 +98,13 @@ module Karafka
             @running_jobs[job_type] -= 1
             @changed_at = monotonic_now
 
-            return @running_jobs[job_type] unless @running_jobs[job_type].negative?
-
             # This should never happen. If it does, something is heavily out of sync. Please reach
             # out to us if you encounter this
-            raise Karafka::Errors::InvalidCoordinatorStateError, "Was zero before decrementation"
+            if @running_jobs[job_type].negative?
+              raise Karafka::Errors::InvalidCoordinatorStateError, "Was zero before decrementation"
+            else
+              @running_jobs[job_type]
+            end
           end
         end
 

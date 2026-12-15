@@ -517,6 +517,12 @@ module Karafka
       self.class.max_wait_time
     end
 
+    # @param topic_names [Array<String, Symbol>] topic names to validate
+    # @raise [Karafka::Errors::InvalidConfigurationError] when any of the names has a null byte
+    def validate_topic_names!(topic_names)
+      Contracts::TopicNames.new.validate!({ topic_names: topic_names })
+    end
+
     # Adds a new callback for given rdkafka instance for oauth token refresh (if needed)
     #
     # @param id [String, Symbol] unique (for the lifetime of instance) id that we use for
