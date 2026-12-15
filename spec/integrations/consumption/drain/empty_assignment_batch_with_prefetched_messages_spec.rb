@@ -20,6 +20,8 @@ end
 
 draw_routes(Consumer)
 
+track_drains
+
 Karafka.monitor.subscribe("rebalance.partitions_assigned") { DT[:assigned] = true }
 
 Karafka.monitor.subscribe("connection.listener.fetch_loop.received") do |event|
@@ -38,3 +40,4 @@ end
 assert_equal (0...MESSAGES).to_a, DT[:offsets]
 assert_equal 1, DT[:sizes].first
 assert DT[:sizes].max > 1, DT[:sizes]
+assert DT[:drains].any?(&:positive?), DT[:drains]
