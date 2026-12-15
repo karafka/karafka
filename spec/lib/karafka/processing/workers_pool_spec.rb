@@ -10,10 +10,21 @@ RSpec.describe_current do
 
   let(:jobs_queue) { Karafka::Processing::ConsumerGroups::JobsQueue.new }
   let(:concurrency) { Karafka::App.config.concurrency }
+  let(:started_workers) { [] }
+
+  before do
+    allow(Karafka::Processing::Worker).to receive(:new).and_wrap_original do |original, *args|
+      original.call(*args).tap { |worker| started_workers << worker }
+    end
+  end
 
   after do
+    # Join every worker the pool started, not only the ones still registered: a worker that
+    # took a downscale sentinel deregisters before it instruments "worker.completed" in its
+    # ensure, so joining the registered ones alone could leave that event to land in a later
+    # spec that stubs the monitor.
     jobs_queue.close
-    pool.join
+    started_workers.each(&:join)
   end
 
   describe "#size" do
