@@ -107,7 +107,8 @@ describe_current do
       end
 
       it "expect to allow acknowledging it again in the next batch" do
-        consumer.send(:acknowledgements_tracker).clear
+        consumer.singleton_class.include(Karafka::Processing::ShareGroups::Strategies::Default)
+        consumer.handle_before_consume
 
         assert_same true, consumer.mark_as_released(consumed_message)
       end
