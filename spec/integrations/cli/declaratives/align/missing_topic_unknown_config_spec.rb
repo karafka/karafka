@@ -7,21 +7,29 @@ setup_karafka
 
 Karafka::Admin.create_topic(DT.topics[0], 1, 1)
 
-draw_routes(create_topics: false) do
-  topic DT.topics[0] do
-    active false
+draw_topics(create_topics: false) do
+  topic(DT.topics[0]) do
+    partitions 1
     config(
-      partitions: 1,
       "retention.bytes": 1_000_000
     )
   end
 
-  topic DT.topics[1] do
-    active false
+  topic(DT.topics[1]) do
+    partitions 1
     config(
-      partitions: 1,
       "retention.msx": 86_400_000
     )
+  end
+end
+
+draw_routes(create_topics: false) do
+  topic DT.topics[0] do
+    active false
+  end
+
+  topic DT.topics[1] do
+    active false
   end
 end
 

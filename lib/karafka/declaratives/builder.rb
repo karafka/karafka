@@ -48,9 +48,6 @@ module Karafka
         declaration.instance_eval(&@defaults)
         declaration.instance_eval(&block) if block
 
-        # Validate the resulting declaration. This is the canonical validation point for
-        # declarative topics now that the routing `config(...)` bridge (which validated via the
-        # routing Expander) has been retired.
         Contracts::Topic.new.validate!(
           { declaratives: declaration.to_h },
           scope: ["declaratives", declaration.name]

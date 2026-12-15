@@ -44,9 +44,10 @@ module Karafka
             #
             # `partitions` is declared here because the messages and states topics must always
             # share the same partition count (the scheduler ticks independently per partition), so
-            # it is not a free per-topic knob. Replication factor is intentionally not set and falls
-            # back to the declaratives defaults (`Karafka::App.declaratives.defaults`) or an explicit
-            # user override, so the feature no longer hardcodes environment-specific values.
+            # it is not a free per-topic knob. Replication factor is intentionally not set and
+            # falls back to the declaratives defaults (`Karafka::App.declaratives.defaults`) or an
+            # explicit user override, so the feature no longer hardcodes environment-specific
+            # values.
             module DeclarativesBuilder
               # Declares the scheduled messages topics structure.
               #

@@ -1,14 +1,13 @@
 # frozen_string_literal: true
 
 # The routing `defaults` block applies to consumer-group topics only. Consumer-group-only calls in
-# it (`config`, `dead_letter_queue`) must not raise when a share group is drawn, and share topics
+# it (`dead_letter_queue`) must not raise when a share group is drawn, and share topics
 # must not receive any of the defaults.
 
 setup_karafka
 
 draw_routes(create_topics: false) do
   defaults do
-    config(partitions: 2)
     dead_letter_queue(topic: "dlq", max_retries: 1, independent: true)
     max_messages 7
   end
@@ -29,7 +28,6 @@ end
 cg_topic = Karafka::App.routes.consumer_groups.first.topics.first
 sg_topic = Karafka::App.routes.share_groups.first.topics.first
 
-assert_equal 2, cg_topic.declaratives.partitions
 assert cg_topic.dead_letter_queue?
 assert_equal "dlq", cg_topic.dead_letter_queue.topic
 assert_equal true, cg_topic.dead_letter_queue.independent

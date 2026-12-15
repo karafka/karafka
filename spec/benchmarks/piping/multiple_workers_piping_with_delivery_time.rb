@@ -47,7 +47,6 @@ Karafka::App.routes.draw do
 
     topic TARGET_TOPIC do
       active(false)
-      config(partitions: 5)
     end
   end
 end

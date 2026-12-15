@@ -3,7 +3,7 @@
 module Karafka
   class Cli
     class Topics < Cli::Base
-      # Deletes routing based topics
+      # Deletes declared topics
       class Delete < Base
         # @return [Boolean] true if any topic was deleted, otherwise false
         # @raise [Karafka::Errors::CommandValidationError] when any topic has configuration

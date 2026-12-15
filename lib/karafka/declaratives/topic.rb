@@ -10,8 +10,7 @@ module Karafka
       attr_writer :active, :partitions, :replication_factor, :details
 
       # Bootstrap servers for the Kafka cluster this topic belongs to.
-      # Set by the routing bridge from the routing topic's kafka config.
-      # Topics declared via the standalone DSL leave this nil (treated as default cluster).
+      # nil means the default cluster. The `karafka topics` commands skip topics of other clusters.
       attr_accessor :bootstrap_servers
 
       # @param topic_name [String, Symbol] topic name
