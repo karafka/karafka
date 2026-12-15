@@ -874,7 +874,7 @@ describe_current do
         config[:internal][:statistics][:consumer_groups][:fetched_partitions_only] = "yes"
       end
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when statistics lag_compensation interval is missing" do
