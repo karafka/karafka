@@ -576,6 +576,71 @@ RSpec.describe_current do
         end
       end
 
+      context "when the routes are redrawn with another value" do
+        before { drawing }
+
+        it "replaces the earlier routing declaration" do
+          builder.redraw do
+            consumer_group :orders_app do
+              group_config "consumer.session.timeout.ms" => 50_000
+
+              topic(:orders) { consumer Class.new(Karafka::BaseConsumer) }
+            end
+          end
+
+          expect(groups.map(&:details)).to eq([{ "consumer.session.timeout.ms": 50_000 }])
+        end
+      end
+
+      context "when the routes are cleared" do
+        before do
+          Karafka::App.declaratives.consumer_group(:orders_app) do
+            config "consumer.session.timeout.ms" => 60_000
+          end
+
+          Karafka::App.declaratives.consumer_group(:standalone)
+
+          drawing
+        end
+
+        it "removes the routing declarations and keeps the declaratives draw ones" do
+          builder.clear
+
+          expect(groups.map(&:name)).to contain_exactly("orders_app", "standalone")
+          expect(groups.find { |group| group.name == "orders_app" }.details).to eq(
+            "consumer.session.timeout.ms": 60_000
+          )
+        end
+      end
+
+      context "when the declared entries are changed after the draw" do
+        let(:entries) { { "consumer.session.timeout.ms" => 60_000 } }
+
+        before do
+          group_entries = entries
+
+          builder.draw do
+            consumer_group :orders_app do
+              group_config group_entries
+
+              topic(:orders) { consumer Class.new(Karafka::BaseConsumer) }
+            end
+          end
+
+          entries["consumer.session.timeout.ms"] = 50_000
+        end
+
+        it "does not fail a later draw of other routes" do
+          expect do
+            builder.draw do
+              consumer_group :other_app do
+                topic(:other) { consumer Class.new(Karafka::BaseConsumer) }
+              end
+            end
+          end.not_to raise_error
+        end
+      end
+
       context "when a consumer group declares no group configs" do
         subject(:drawing) do
           builder.draw do

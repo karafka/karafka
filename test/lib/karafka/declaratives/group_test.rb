@@ -67,6 +67,40 @@ describe_current do
     end
   end
 
+  describe "#forget" do
+    let(:source) { Object.new }
+
+    before do
+      group.config("consumer.session.timeout.ms" => 60_000)
+      group.declare(:consumer, source)
+      group.config("consumer.session.timeout.ms" => 60_000, "consumer.heartbeat.interval.ms" => 6_000)
+    end
+
+    it "removes only the configs of that source" do
+      assert_same false, group.forget(source)
+      assert_equal({ "consumer.session.timeout.ms": 60_000 }, group.details)
+    end
+
+    it "reports when no source is left" do
+      group.forget(source)
+
+      assert_same true, group.forget(described_class::DEFAULT_SOURCE)
+      assert_empty group.details
+    end
+  end
+
+  describe "#dup" do
+    before { group.config("consumer.session.timeout.ms" => 60_000) }
+
+    it "does not share configs or conflicts with the copy" do
+      copy = group.dup
+      copy.config("consumer.heartbeat.interval.ms" => 6_000, "consumer.session.timeout.ms" => 1)
+
+      assert_equal({ "consumer.session.timeout.ms": 60_000 }, group.details)
+      assert_empty group.conflicts
+    end
+  end
+
   describe "#to_h" do
     before { group.config("consumer.session.timeout.ms" => 60_000) }
 

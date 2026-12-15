@@ -92,7 +92,7 @@ describe Karafka::Declaratives::Repository do
     end
 
     context "when groups are declared" do
-      before { repository.find_or_create_group(:orders_app, :consumer) }
+      before { repository.store_group(Karafka::Declaratives::Group.new(:orders_app, :consumer)) }
 
       it "removes them too" do
         repository.clear
@@ -101,31 +101,45 @@ describe Karafka::Declaratives::Repository do
     end
   end
 
-  describe "#find_or_create_group" do
-    it "creates a new group declaration" do
-      group = repository.find_or_create_group(:orders_app, :share)
-      assert_kind_of Karafka::Declaratives::Group, group
-      assert_equal "orders_app", group.name
-      assert_equal :share, group.type
+  describe "#store_group" do
+    let(:group) { Karafka::Declaratives::Group.new(:orders_app, :share) }
+
+    it "stores the group declaration under its group id" do
+      repository.store_group(group)
+      assert_same group, repository.find_group(:orders_app)
+      assert_same group, repository.find_group("orders_app")
     end
 
-    it "returns the same declaration for the same string or symbol group id" do
-      first = repository.find_or_create_group(:orders_app, :consumer)
-      second = repository.find_or_create_group("orders_app", :share)
-      assert_same first, second
-      assert_equal :consumer, second.type
+    it "replaces an earlier declaration of the same group id" do
+      repository.store_group(Karafka::Declaratives::Group.new(:orders_app, :consumer))
+      repository.store_group(group)
+      assert_equal [group], repository.groups
     end
 
     it "does not add a topic declaration" do
-      repository.find_or_create_group(:orders_app, :consumer)
+      repository.store_group(group)
       assert_same true, repository.empty?
+    end
+  end
+
+  describe "#find_group" do
+    it "returns nil for unknown groups" do
+      assert_nil repository.find_group(:unknown)
+    end
+  end
+
+  describe "#delete_group" do
+    it "removes the group declaration" do
+      repository.store_group(Karafka::Declaratives::Group.new(:orders_app, :consumer))
+      repository.delete_group(:orders_app)
+      assert_empty repository.groups
     end
   end
 
   describe "#groups" do
     it "returns all group declarations" do
-      repository.find_or_create_group(:a, :consumer)
-      repository.find_or_create_group(:b, :share)
+      repository.store_group(Karafka::Declaratives::Group.new(:a, :consumer))
+      repository.store_group(Karafka::Declaratives::Group.new(:b, :share))
       assert_equal %w[a b], repository.groups.map(&:name)
     end
   end

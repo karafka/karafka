@@ -212,6 +212,43 @@ describe Karafka::Declaratives::Builder do
       end
     end
 
+    context "when a conflicting declaration was rejected" do
+      before do
+        builder.consumer_group(:orders_app) { config "consumer.session.timeout.ms" => 60_000 }
+
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          builder.consumer_group(:orders_app) { config "consumer.session.timeout.ms" => 50_000 }
+        end
+      end
+
+      it "keeps the earlier declaration unchanged" do
+        assert_equal({ "consumer.session.timeout.ms": 60_000 }, builder.groups.first.details)
+        assert_empty builder.groups.first.conflicts
+      end
+
+      it "accepts the earlier value declared again" do
+        builder.consumer_group(:orders_app) { config "consumer.session.timeout.ms" => 60_000 }
+
+        assert_equal 1, builder.groups.size
+      end
+
+      it "accepts other groups" do
+        builder.consumer_group(:other_app) { config "consumer.session.timeout.ms" => 50_000 }
+
+        assert_equal %w[orders_app other_app], builder.groups.map(&:name)
+      end
+    end
+
+    context "when the declaration is rejected" do
+      it "does not store it" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          builder.consumer_group("")
+        end
+
+        assert_empty builder.groups
+      end
+    end
+
     context "when the group was declared as a share group" do
       before { builder.share_group(:orders_app) }
 
@@ -236,6 +273,44 @@ describe Karafka::Declaratives::Builder do
           builder.consumer_group(:orders_app) { config "streams.num.standby.replicas" => 1 }
         end
       end
+    end
+  end
+
+  describe "#bridge_group_configs" do
+    let(:source) { Object.new }
+
+    it "declares the group configs for the source" do
+      group = builder.bridge_group_configs(source, :share, "jobs", "share.record.lock.duration.ms" => 1_000)
+
+      assert_equal :share, group.type
+      assert_equal({ "share.record.lock.duration.ms": 1_000 }, group.details)
+    end
+
+    context "when the declaratives draw declares another value" do
+      before { builder.consumer_group(:orders_app) { config "consumer.session.timeout.ms" => 60_000 } }
+
+      it "raises" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          builder.bridge_group_configs(source, :consumer, "orders_app", "consumer.session.timeout.ms" => 1)
+        end
+      end
+    end
+  end
+
+  describe "#forget_group_configs" do
+    let(:source) { Object.new }
+
+    before do
+      builder.consumer_group(:orders_app) { config "consumer.session.timeout.ms" => 60_000 }
+      builder.bridge_group_configs(source, :consumer, "orders_app", "consumer.heartbeat.interval.ms" => 6_000)
+      builder.bridge_group_configs(source, :consumer, "routed_app", "consumer.heartbeat.interval.ms" => 6_000)
+      builder.bridge_group_configs(Object.new, :consumer, "other_app", "consumer.heartbeat.interval.ms" => 6_000)
+      builder.forget_group_configs(source)
+    end
+
+    it "removes the configs of the source and the groups only it declared" do
+      assert_equal %w[orders_app other_app], builder.groups.map(&:name)
+      assert_equal({ "consumer.session.timeout.ms": 60_000 }, builder.groups.first.details)
     end
   end
 

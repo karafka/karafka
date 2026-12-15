@@ -84,6 +84,28 @@ module Karafka
         @repository.groups
       end
 
+      # Declares group configs on behalf of a routing builder (routing `group_config`)
+      #
+      # @param source [Karafka::Routing::Builder] routing builder declaring them
+      # @param type [Symbol] `:consumer` or `:share`
+      # @param group_id [String] Kafka `group.id`
+      # @param entries [Hash] group configs
+      # @return [Karafka::Declaratives::Group] the declaration
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the declaration is invalid or
+      #   conflicts with an earlier declaration of the same `group.id`
+      def bridge_group_configs(source, type, group_id, entries)
+        group(group_id, type, source) { config(entries) }
+      end
+
+      # Removes the group configs declared by the given source and the groups only it declared
+      #
+      # @param source [Karafka::Routing::Builder] routing builder that declared them
+      def forget_group_configs(source)
+        @repository.groups.each do |declaration|
+          @repository.delete_group(declaration.name) if declaration.forget(source)
+        end
+      end
+
       # @return [Array<Karafka::Declaratives::Topic>] all active topic declarations
       def topics
         @repository.active
@@ -97,13 +119,17 @@ module Karafka
 
       private
 
+      # Builds the declaration on a copy and stores it only when it is valid, so a rejected
+      # declaration leaves the repository unchanged.
+      #
       # @param group_id [String, Symbol] Kafka `group.id`
       # @param type [Symbol] `:consumer` or `:share`
+      # @param source [Object] source of the declaration
       # @param block [Proc] optional block evaluated in the group's context
       # @return [Karafka::Declaratives::Group] the declaration
-      def group(group_id, type, &block)
-        declaration = @repository.find_or_create_group(group_id, type)
-        declaration.declare(type)
+      def group(group_id, type, source = Group::DEFAULT_SOURCE, &block)
+        declaration = @repository.find_group(group_id)&.dup || Group.new(group_id, type)
+        declaration.declare(type, source)
         declaration.instance_eval(&block) if block
 
         Contracts::Group.new.validate!(
@@ -111,7 +137,7 @@ module Karafka
           scope: ["declaratives", "groups", declaration.name]
         )
 
-        declaration
+        @repository.store_group(declaration)
       end
     end
   end

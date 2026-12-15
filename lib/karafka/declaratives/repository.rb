@@ -44,12 +44,21 @@ module Karafka
         @topics.empty?
       end
 
-      # Finds an existing group declaration or creates a new one for the given group id
       # @param group_id [String, Symbol] Kafka `group.id`
-      # @param type [Symbol] `:consumer` or `:share`
-      # @return [Karafka::Declaratives::Group] the declaration
-      def find_or_create_group(group_id, type)
-        @groups[group_id.to_s] ||= Group.new(group_id, type)
+      # @return [Karafka::Declaratives::Group, nil] the group declaration or nil
+      def find_group(group_id)
+        @groups[group_id.to_s]
+      end
+
+      # Stores the group declaration, replacing an earlier one of the same `group.id`
+      # @param group [Karafka::Declaratives::Group] the declaration
+      def store_group(group)
+        @groups[group.name] = group
+      end
+
+      # @param group_id [String, Symbol] Kafka `group.id`
+      def delete_group(group_id)
+        @groups.delete(group_id.to_s)
       end
 
       # @return [Array<Karafka::Declaratives::Group>] all group declarations
