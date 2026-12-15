@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:pool) do
+describe_current do
+  let(:pool) do
     pool = described_class.new
     pool.jobs_queue = jobs_queue
     pool.scale(concurrency)
@@ -11,14 +11,20 @@ RSpec.describe_current do
   let(:jobs_queue) { Karafka::Processing::ConsumerGroups::JobsQueue.new }
   let(:concurrency) { Karafka::App.config.concurrency }
   let(:started_workers) { [] }
+  let(:pushed) { [] }
 
   before do
-    allow(Karafka::Processing::Worker).to receive(:new).and_wrap_original do |original, *args|
-      original.call(*args).tap { |worker| started_workers << worker }
+    original_new = Karafka::Processing::Worker.method(:new)
+    started = started_workers
+
+    Karafka::Processing::Worker.define_singleton_method(:new) do |*args|
+      original_new.call(*args).tap { |worker| started << worker }
     end
   end
 
   after do
+    Karafka::Processing::Worker.singleton_class.remove_method(:new)
+
     # Join every worker the pool started, not only the ones still registered: a worker that
     # took a downscale sentinel deregisters before it instruments "worker.completed" in its
     # ensure, so joining the registered ones alone could leave that event to land in a later
@@ -29,7 +35,7 @@ RSpec.describe_current do
 
   describe "#size" do
     it "returns the configured concurrency" do
-      expect(pool.size).to eq(concurrency)
+      assert_equal concurrency, pool.size
     end
   end
 
@@ -51,67 +57,88 @@ RSpec.describe_current do
       down_events
     end
 
+    # Keeps the real JobsQueue#<< so the workers still get the downscale sentinels
+    def record_pushes
+      real_push = jobs_queue.method(:<<)
+
+      jobs_queue.stubs(:<<).with do |job|
+        pushed << job
+        real_push.call(job)
+        true
+      end
+    end
+
     it "grows when target is above current" do
       initial = pool.size
       pool.scale(initial + 3)
-      expect(pool.size).to eq(initial + 3)
+
+      assert_equal initial + 3, pool.size
     end
 
     it "emits worker.scaling.up event with correct payload" do
       initial = pool.size
       pool.scale(initial + 2)
       last_event = up_events.last
-      expect(last_event.payload[:from]).to eq(initial)
-      expect(last_event.payload[:to]).to eq(initial + 2)
-      expect(last_event.payload[:workers_pool]).to eq(pool)
+
+      assert_equal initial, last_event.payload[:from]
+      assert_equal initial + 2, last_event.payload[:to]
+      assert_equal pool, last_event.payload[:workers_pool]
     end
 
     it "shrinks when target is below current" do
       initial = pool.size
-      allow(jobs_queue).to receive(:<<).and_call_original
+      record_pushes
       pool.scale(initial - 2)
-      expect(jobs_queue).to have_received(:<<).with(nil).exactly(2).times
+
+      assert_equal 2, pushed.count(nil)
     end
 
     it "emits worker.scaling.down event with correct payload" do
       initial = pool.size
-      allow(jobs_queue).to receive(:<<).and_call_original
+      record_pushes
       pool.scale(initial - 2)
-      expect(down_events.size).to eq(1)
+
+      assert_equal 1, down_events.size
+
       event = down_events.first
-      expect(event.payload[:from]).to eq(initial)
-      expect(event.payload[:to]).to eq(initial - 2)
+
+      assert_equal initial, event.payload[:from]
+      assert_equal initial - 2, event.payload[:to]
     end
 
     it "does nothing when target equals current" do
       initial = pool.size
-      allow(jobs_queue).to receive(:<<).and_call_original
+      record_pushes
       pool.scale(initial)
-      expect(pool.size).to eq(initial)
+
+      assert_equal initial, pool.size
     end
 
     it "enforces minimum of 1" do
-      allow(jobs_queue).to receive(:<<).and_call_original
+      record_pushes
       initial = pool.size
       pool.scale(0)
-      expect(jobs_queue).to have_received(:<<).with(nil).exactly(initial - 1).times
+
+      assert_equal initial - 1, pushed.count(nil)
     end
 
     it "never shrinks below 1" do
       pool.scale(1)
       sleep(0.2)
-      expect(pool.size).to be >= 1
+
+      assert_operator pool.size, :>=, 1
 
       down_events.clear
       pool.scale(0)
+
       # Already at 1, shrink is a no-op
-      expect(down_events).to be_empty
+      assert_empty down_events
     end
 
     context "when downscale sentinels are still in flight (busy workers)" do
       # Swallow the sentinels so no worker ever picks them up - simulates a pool where all
       # workers are busy with long-running jobs and deregistration has not happened yet
-      before { allow(jobs_queue).to receive(:<<) }
+      before { jobs_queue.stubs(:<<).with { |job| pushed << job } }
 
       it "does not enqueue duplicate sentinels for repeated same-target requests" do
         initial = pool.size
@@ -119,14 +146,14 @@ RSpec.describe_current do
         pool.scale(1)
         pool.scale(1)
 
-        expect(jobs_queue).to have_received(:<<).with(nil).exactly(initial - 1).times
+        assert_equal initial - 1, pushed.count(nil)
       end
 
       it "emits only one scaling.down event for repeated same-target requests" do
         pool.scale(1)
         pool.scale(1)
 
-        expect(down_events.size).to eq(1)
+        assert_equal 1, down_events.size
       end
 
       it "reports the committed target in the scaling.down event payload" do
@@ -135,8 +162,8 @@ RSpec.describe_current do
         pool.scale(initial - 1)
         pool.scale(initial - 2)
 
-        expect(down_events.last.payload[:from]).to eq(initial)
-        expect(down_events.last.payload[:to]).to eq(initial - 2)
+        assert_equal initial, down_events.last.payload[:from]
+        assert_equal initial - 2, down_events.last.payload[:to]
       end
 
       it "scales up against the committed size, not the live thread count" do
@@ -147,7 +174,7 @@ RSpec.describe_current do
         # initial threads are still alive
         pool.scale(3)
 
-        expect(pool.size).to eq(initial + 2)
+        assert_equal initial + 2, pool.size
       end
     end
   end
@@ -157,7 +184,8 @@ RSpec.describe_current do
       worker = pool.alive.first
       initial = pool.size
       pool.deregister(worker)
-      expect(pool.size).to eq(initial - 1)
+
+      assert_equal initial - 1, pool.size
     end
 
     it "does not let shutdown deregistrations corrupt pending shrink accounting" do
@@ -165,17 +193,17 @@ RSpec.describe_current do
       # counter below zero, which would skew future committed-size computations
       pool.deregister(pool.alive.first)
 
-      allow(jobs_queue).to receive(:<<)
+      jobs_queue.stubs(:<<).with { |job| pushed << job }
       pool.scale(pool.size - 1)
 
-      expect(jobs_queue).to have_received(:<<).with(nil).once
+      assert_equal 1, pushed.count(nil)
     end
   end
 
   describe "#join" do
     it "waits for all workers to finish" do
       jobs_queue.close
-      expect { pool.join }.not_to raise_error
+      pool.join
     end
   end
 end

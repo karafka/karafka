@@ -1,14 +1,13 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:executor) { described_class.new(group_id, client, coordinator) }
-
+describe_current do
+  let(:executor) { described_class.new(group_id, client, coordinator) }
   let(:group_id) { rand.to_s }
-  let(:client) { instance_double(Karafka::Connection::ConsumerGroups::Client) }
+  let(:client) { stub.responds_like_instance_of(Karafka::Connection::ConsumerGroups::Client) }
   let(:coordinator) { build(:processing_coordinator) }
   let(:topic) { coordinator.topic }
   let(:messages) { [build(:messages_message)] }
-  let(:coordinator) { build(:processing_coordinator) }
+  let(:calls) { [] }
   let(:consumer) do
     ClassBuilder.inherit(topic.consumer) do
       def consume
@@ -16,261 +15,276 @@ RSpec.describe_current do
     end.new
   end
 
-  before { allow(topic.consumer).to receive(:new).and_return(consumer) }
+  before do
+    # The consumer class inherits from the stubbed one, so it has to be built first
+    built_consumer = consumer
+    topic.consumer.stubs(:new).returns(built_consumer)
+  end
 
   describe "#id" do
     let(:executor2) { described_class.new(group_id, client, topic) }
 
-    it { expect(executor.id).to be_a(String) }
+    it { assert_kind_of String, executor.id }
 
     it "expect not to be the same between executors" do
-      expect(executor.id).not_to eq(executor2.id)
+      refute_equal executor2.id, executor.id
     end
   end
 
   describe "#group_id" do
-    it { expect(executor.group_id).to eq(group_id) }
+    it { assert_equal group_id, executor.group_id }
   end
 
   describe "#before_schedule_consume" do
-    before { allow(consumer).to receive(:on_before_schedule_consume) }
+    before { consumer.stubs(:on_before_schedule_consume).with { |*args| calls << args } }
 
     it do
-      expect { executor.before_schedule_consume(messages) }.not_to raise_error
+      executor.before_schedule_consume(messages)
     end
 
     it "expect to build appropriate messages batch" do
       executor.before_schedule_consume(messages)
-      expect(consumer.messages.first.raw_payload).to eq(messages.first.raw_payload)
+
+      assert_equal messages.first.raw_payload, consumer.messages.first.raw_payload
     end
 
     it "expect to assign appropriate coordinator" do
       executor.before_schedule_consume(messages)
-      expect(consumer.coordinator).to eq(coordinator)
+
+      assert_equal coordinator, consumer.coordinator
     end
 
     it "expect to build metadata with proper details" do
       executor.before_schedule_consume(messages)
-      expect(consumer.messages.metadata.topic).to eq(topic.name)
+
+      assert_equal topic.name, consumer.messages.metadata.topic
     end
 
     it "expect to run consumer on_before_schedule_consume" do
       executor.before_schedule_consume(messages)
-      expect(consumer).to have_received(:on_before_schedule_consume).with(no_args)
+
+      assert_equal [[]], calls
     end
   end
 
   describe "#before_consume" do
     before do
-      allow(consumer).to receive(:on_before_consume)
+      consumer.stubs(:on_before_consume).with { |*args| calls << args }
       executor.before_consume
     end
 
     it "expect to run consumer#on_before_consume" do
-      expect(consumer).to have_received(:on_before_consume).with(no_args)
+      assert_equal [[]], calls
     end
   end
 
   describe "#consume" do
     before do
-      allow(consumer).to receive(:on_consume)
+      consumer.stubs(:on_consume).with { |*args| calls << args }
       executor.consume
     end
 
     it "expect to run consumer" do
-      expect(consumer).to have_received(:on_consume)
+      assert_equal 1, calls.size
     end
   end
 
   describe "#before_schedule_eofed" do
-    before { allow(consumer).to receive(:on_before_schedule_eofed) }
+    before { consumer.stubs(:on_before_schedule_eofed).with { |*args| calls << args } }
 
     context "when consumer is defined as it was in use" do
       before { executor.send(:consumer) }
 
       it do
-        expect { executor.before_schedule_eofed }.not_to raise_error
+        executor.before_schedule_eofed
       end
 
       it "expect to run consumer on_before_schedule" do
         executor.before_schedule_eofed
-        expect(consumer).to have_received(:on_before_schedule_eofed).with(no_args)
+
+        assert_equal [[]], calls
       end
     end
 
     context "when consumer is not defined as it was not in use" do
       it do
-        expect { executor.before_schedule_eofed }.not_to raise_error
+        executor.before_schedule_eofed
       end
 
       it "expect to run consumer on_before_schedule" do
         executor.before_schedule_eofed
-        expect(consumer).to have_received(:on_before_schedule_eofed).with(no_args)
+
+        assert_equal [[]], calls
       end
     end
   end
 
   describe "#eofed" do
-    before { allow(consumer).to receive(:on_eofed) }
+    before { consumer.stubs(:on_eofed).with { |*args| calls << args } }
 
     context "when the consumer was not yet used" do
       before { executor.eofed }
 
       it "expect to run consumer as it reached eof without any data" do
-        expect(consumer).to have_received(:on_eofed)
+        assert_equal 1, calls.size
       end
     end
 
     context "when the consumer was in use and exists" do
       before do
-        allow(consumer).to receive(:on_consume)
+        consumer.stubs(:on_consume)
         executor.consume
         executor.eofed
       end
 
       it "expect to run consumer" do
-        expect(consumer).to have_received(:on_eofed).with(no_args)
+        assert_equal [[]], calls
       end
     end
   end
 
   describe "#before_schedule_revoked" do
-    before { allow(consumer).to receive(:on_before_schedule_revoked) }
+    before { consumer.stubs(:on_before_schedule_revoked).with { |*args| calls << args } }
 
     context "when consumer is defined as it was in use" do
       before { executor.send(:consumer) }
 
       it do
-        expect { executor.before_schedule_revoked }.not_to raise_error
+        executor.before_schedule_revoked
       end
 
       it "expect to run consumer on_before_schedule" do
         executor.before_schedule_revoked
-        expect(consumer).to have_received(:on_before_schedule_revoked).with(no_args)
+
+        assert_equal [[]], calls
       end
     end
 
     context "when consumer is not defined as it was not in use" do
       it do
-        expect { executor.before_schedule_revoked }.not_to raise_error
+        executor.before_schedule_revoked
       end
 
       it "expect not to run consumer on_before_schedule" do
         executor.before_schedule_revoked
-        expect(consumer).not_to have_received(:on_before_schedule_revoked)
+
+        assert_empty calls
       end
     end
   end
 
   describe "#revoked" do
-    before { allow(consumer).to receive(:on_revoked) }
+    before { consumer.stubs(:on_revoked).with { |*args| calls << args } }
 
     context "when the consumer was not yet used" do
       before { executor.revoked }
 
       it "expect not to run consumer as it never received any messages" do
-        expect(consumer).not_to have_received(:on_revoked)
+        assert_empty calls
       end
     end
 
     context "when the consumer was in use and exists" do
       before do
-        allow(consumer).to receive(:on_consume)
+        consumer.stubs(:on_consume)
         executor.consume
         executor.revoked
       end
 
       it "expect to run consumer" do
-        expect(consumer).to have_received(:on_revoked).with(no_args)
+        assert_equal [[]], calls
       end
     end
   end
 
   describe "#after_consume" do
     before do
-      allow(consumer).to receive(:on_consume)
-      allow(consumer).to receive(:on_after_consume)
+      consumer.stubs(:on_consume)
+      consumer.stubs(:on_after_consume).with { |*args| calls << args }
       executor.consume
       executor.after_consume
     end
 
     it "expect to run consumer" do
-      expect(consumer).to have_received(:on_after_consume).with(no_args)
+      assert_equal [[]], calls
     end
   end
 
   describe "#before_schedule_idle" do
-    before { allow(consumer).to receive(:on_before_schedule_idle) }
+    before { consumer.stubs(:on_before_schedule_idle).with { |*args| calls << args } }
 
     it do
-      expect { executor.before_schedule_idle }.not_to raise_error
+      executor.before_schedule_idle
     end
 
     it "expect to run consumer on_before_schedule" do
       executor.before_schedule_idle
-      expect(consumer).to have_received(:on_before_schedule_idle).with(no_args)
+
+      assert_equal [[]], calls
     end
   end
 
   describe "#idle" do
     before do
-      allow(consumer).to receive(:on_idle)
+      consumer.stubs(:on_idle).with { |*args| calls << args }
       executor.idle
     end
 
     it "expect to run consumer on_idle" do
-      expect(consumer).to have_received(:on_idle).with(no_args)
+      assert_equal [[]], calls
     end
   end
 
   describe "#before_schedule_shutdown" do
-    before { allow(consumer).to receive(:on_before_schedule_shutdown) }
+    before { consumer.stubs(:on_before_schedule_shutdown).with { |*args| calls << args } }
 
     context "when consumer is defined as it was in use" do
       before { executor.send(:consumer) }
 
       it do
-        expect { executor.before_schedule_shutdown }.not_to raise_error
+        executor.before_schedule_shutdown
       end
 
       it "expect to run consumer on_before_schedule" do
         executor.before_schedule_shutdown
-        expect(consumer).to have_received(:on_before_schedule_shutdown).with(no_args)
+
+        assert_equal [[]], calls
       end
     end
 
     context "when consumer is not defined as it was not in use" do
       it do
-        expect { executor.before_schedule_shutdown }.not_to raise_error
+        executor.before_schedule_shutdown
       end
 
       it "expect not to run consumer on_before_schedule" do
         executor.before_schedule_shutdown
-        expect(consumer).not_to have_received(:on_before_schedule_shutdown)
+
+        assert_empty calls
       end
     end
   end
 
   describe "#shutdown" do
-    before { allow(consumer).to receive(:on_shutdown) }
+    before { consumer.stubs(:on_shutdown).with { |*args| calls << args } }
 
     context "when the consumer was not yet used" do
       before { executor.shutdown }
 
       it "expect not to run consumer as it never received any messages" do
-        expect(consumer).not_to have_received(:on_shutdown)
+        assert_empty calls
       end
     end
 
     context "when the consumer was in use and exists" do
       before do
-        allow(consumer).to receive(:on_consume)
+        consumer.stubs(:on_consume)
         executor.consume
         executor.shutdown
       end
 
       it "expect to run consumer" do
-        expect(consumer).to have_received(:on_shutdown).with(no_args)
+        assert_equal [[]], calls
       end
     end
   end

@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:queue) { described_class.new }
-
+describe_current do
+  let(:queue) { described_class.new }
   let(:job1) { job_n.call }
   let(:job2) { job_n.call }
   let(:internal_queue) { Queue.new }
@@ -10,7 +9,7 @@ RSpec.describe_current do
     -> { OpenStruct.new(group_id: 2, id: SecureRandom.uuid, call: true, non_blocking?: false) }
   end
 
-  let(:pool) { instance_double(Karafka::Processing::WorkersPool, size: 5) }
+  let(:pool) { stub(size: 5).responds_like_instance_of(Karafka::Processing::WorkersPool) }
 
   before do
     queue.pool = pool
@@ -26,13 +25,13 @@ RSpec.describe_current do
         queue << job1
       end
 
-      it { expect(queue.statistics).to eq(enqueued: 0, busy: 0) }
+      it { assert_equal({ enqueued: 0, busy: 0 }, queue.statistics) }
     end
 
     context "when the queue is not closed" do
       before { queue << job1 }
 
-      it { expect(queue.statistics).to eq(busy: 1, enqueued: 0) }
+      it { assert_equal({ busy: 1, enqueued: 0 }, queue.statistics) }
     end
 
     context "when we want to add a job from a group that is in processing" do
@@ -40,19 +39,19 @@ RSpec.describe_current do
 
       before { queue << job1 }
 
-      it { expect { queue << job1 }.to raise_error(expected_error) }
+      it { assert_raises(expected_error) { queue << job1 } }
     end
 
     context "when we want to add a job from a group that is not in processing" do
       before { queue << job1 }
 
-      it { expect { queue << job2 }.not_to raise_error }
-      it { expect(queue.statistics).to eq(busy: 1, enqueued: 0) }
+      it { queue << job2 }
+      it { assert_equal({ busy: 1, enqueued: 0 }, queue.statistics) }
 
       context "when all workers are busy" do
         before { 10.times { queue << job_n.call } }
 
-        it { expect(queue.statistics).to eq(busy: 5, enqueued: 6) }
+        it { assert_equal({ busy: 5, enqueued: 6 }, queue.statistics) }
       end
     end
   end
@@ -60,15 +59,16 @@ RSpec.describe_current do
   describe "<< with nil (pool downscaling)" do
     it "fast-tracks nil to the raw queue bypassing statistics" do
       queue << nil
-      expect(internal_queue.pop).to be_nil
-      expect(queue.statistics).to eq(busy: 0, enqueued: 0)
+
+      assert_nil internal_queue.pop
+      assert_equal({ busy: 0, enqueued: 0 }, queue.statistics)
     end
 
     context "when queue is closed" do
       before { queue.close }
 
       it "does not push anything" do
-        expect { queue << nil }.not_to raise_error
+        queue << nil
       end
     end
   end
@@ -76,8 +76,8 @@ RSpec.describe_current do
   describe "#pop" do
     before { queue << job1 }
 
-    it { expect(queue.pop).to eq(job1) }
-    it { expect(queue.statistics).to eq(busy: 1, enqueued: 0) }
+    it { assert_equal job1, queue.pop }
+    it { assert_equal({ busy: 1, enqueued: 0 }, queue.statistics) }
   end
 
   describe "#complete" do
@@ -89,7 +89,7 @@ RSpec.describe_current do
     context "when there is a job in the queue and we mark it as completed" do
       before { queue.complete(queue.pop) }
 
-      it { expect(queue.statistics).to eq(busy: 1, enqueued: 0) }
+      it { assert_equal({ busy: 1, enqueued: 0 }, queue.statistics) }
     end
 
     context "when there are more jobs than concurrency and we complete" do
@@ -99,7 +99,7 @@ RSpec.describe_current do
         queue.complete(queue.pop)
       end
 
-      it { expect(queue.statistics).to eq(busy: 5, enqueued: 4) }
+      it { assert_equal({ busy: 5, enqueued: 4 }, queue.statistics) }
     end
   end
 
@@ -110,7 +110,11 @@ RSpec.describe_current do
     end
 
     it "expect to clear a given group only" do
-      expect { queue.clear(job1.group_id) }.not_to change(queue, :statistics)
+      statistics = queue.statistics
+
+      queue.clear(job1.group_id)
+
+      assert_equal statistics, queue.statistics
     end
   end
 
@@ -118,22 +122,22 @@ RSpec.describe_current do
     context "when queues are closed already" do
       before { internal_queue.close }
 
-      it { expect { queue.close }.not_to raise_error }
+      it { queue.close }
 
       it "expect not to close internal queue again" do
-        allow(internal_queue).to receive(:close)
+        internal_queue.expects(:close).never
+
         queue.close
-        expect(internal_queue).not_to have_received(:close)
       end
     end
 
     context "when queue is not yet closed" do
-      it { expect { queue.close }.not_to raise_error }
+      it { queue.close }
 
       it "expect close internal queue" do
-        allow(internal_queue).to receive(:close)
+        internal_queue.expects(:close)
+
         queue.close
-        expect(internal_queue).to have_received(:close)
       end
     end
   end
@@ -200,7 +204,8 @@ RSpec.describe_current do
       # tick should not allow for wait skipping, it should just trigger a re-check
       it "expect not to pass until the queue is actually closed" do
         queue.wait(job1.group_id)
-        expect(Time.now.to_f - started_at).to be >= 1
+
+        assert_operator Time.now.to_f - started_at, :>=, 1
       end
     end
 
@@ -213,7 +218,7 @@ RSpec.describe_current do
     end
 
     context "when Karafka is stopping and the queue is empty" do
-      before { allow(Karafka::App).to receive(:stopping?).and_return(true) }
+      before { Karafka::App.stubs(:stopping?).returns(true) }
 
       it "expect not to wait" do
         queue.wait(job1.group_id)
@@ -230,7 +235,7 @@ RSpec.describe_current do
 
       before do
         thread
-        allow(Karafka::App).to receive(:stopping?).and_return(true)
+        Karafka::App.stubs(:stopping?).returns(true)
         queue << job1
       end
 
@@ -261,7 +266,7 @@ RSpec.describe_current do
       it "expect not to start tracking this group" do
         queue.wait(group_id)
 
-        expect(queue.in_processing).not_to have_key(group_id)
+        assert_same false, queue.in_processing.key?(group_id)
       end
     end
 
@@ -271,7 +276,7 @@ RSpec.describe_current do
       let(:blocked) { [] }
 
       before do
-        allow(job).to receive(:non_blocking?) do
+        job.stubs(:non_blocking?).with do
           reader = Thread.new { queue.statistics }
           readers << reader
 
@@ -284,7 +289,7 @@ RSpec.describe_current do
           blocked << (reader.status == "sleep")
 
           true
-        end
+        end.returns(true)
 
         queue << job
       end
@@ -294,14 +299,14 @@ RSpec.describe_current do
       it "expect the other thread to wait until the check is done" do
         queue.wait(job.group_id)
 
-        expect(blocked).to eq([true])
+        assert_equal [true], blocked
       end
     end
   end
 
   describe "#statistics" do
     context "when there are no jobs" do
-      it { expect(queue.statistics).to eq(busy: 0, enqueued: 0) }
+      it { assert_equal({ busy: 0, enqueued: 0 }, queue.statistics) }
     end
 
     context "when there are jobs from one group" do
@@ -313,7 +318,7 @@ RSpec.describe_current do
         queue << job2
       end
 
-      it { expect(queue.statistics).to eq(busy: 2, enqueued: 0) }
+      it { assert_equal({ busy: 2, enqueued: 0 }, queue.statistics) }
     end
 
     context "when there are jobs from multiple groups" do
@@ -322,7 +327,7 @@ RSpec.describe_current do
         queue << job2
       end
 
-      it { expect(queue.statistics).to eq(busy: 2, enqueued: 0) }
+      it { assert_equal({ busy: 2, enqueued: 0 }, queue.statistics) }
     end
   end
 
@@ -330,30 +335,31 @@ RSpec.describe_current do
     let(:job) { OpenStruct.new(group_id: 1, id: 1, call: true) }
 
     context "when there are no jobs at all" do
-      it { expect(queue.empty?(1)).to be(true) }
+      it { assert_same true, queue.empty?(1) }
     end
 
     context "when there are jobs from a different subscription group" do
       before { queue << job }
 
-      it { expect(queue.empty?(2)).to be(true) }
+      it { assert_same true, queue.empty?(2) }
     end
 
     context "when there are jobs from our subscription group" do
       before { queue << job }
 
-      it { expect(queue.empty?(job.group_id)).to be(false) }
+      it { assert_same false, queue.empty?(job.group_id) }
     end
   end
 
   describe "dynamic concurrency via pool" do
-    let(:pool) { instance_double(Karafka::Processing::WorkersPool, size: 2) }
+    let(:pool) { stub(size: 2).responds_like_instance_of(Karafka::Processing::WorkersPool) }
 
     before { queue.pool = pool }
 
     it "uses pool size for busy/enqueued tracking" do
       3.times { queue << job_n.call }
-      expect(queue.statistics).to eq(busy: 2, enqueued: 1)
+
+      assert_equal({ busy: 2, enqueued: 1 }, queue.statistics)
     end
   end
 end
