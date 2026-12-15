@@ -1037,43 +1037,43 @@ describe_current do
     context "when active is not a boolean" do
       before { parallel_config[:active] = "invalid" }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when concurrency is not an integer" do
       before { parallel_config[:concurrency] = "invalid" }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when concurrency is zero" do
       before { parallel_config[:concurrency] = 0 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when concurrency is negative" do
       before { parallel_config[:concurrency] = -1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when min_payloads is not an integer" do
       before { parallel_config[:min_payloads] = "invalid" }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when min_payloads is zero" do
       before { parallel_config[:min_payloads] = 0 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
 
     context "when min_payloads is negative" do
       before { parallel_config[:min_payloads] = -1 }
 
-      it { expect(contract.call(config)).not_to be_success }
+      it { refute_predicate contract.call(config), :success? }
     end
   end
 end
