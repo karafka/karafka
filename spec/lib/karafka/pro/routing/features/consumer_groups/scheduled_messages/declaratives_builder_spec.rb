@@ -30,9 +30,9 @@
 
 RSpec.describe_current do
   subject(:builder) do
-    Karafka::Declaratives::Builder.new.tap do |builder|
-      builder.singleton_class.prepend described_class
-    end
+    feature = described_class
+
+    Class.new(Karafka::Declaratives::Builder) { prepend feature }.new
   end
 
   let(:topic_name) { "messages" }

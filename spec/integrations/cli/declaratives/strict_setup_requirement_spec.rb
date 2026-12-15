@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
 # When we have strict_declarative_topics set to true, we should ensure all non-pattern definitions
-# of topics have their declarative references. Declarative definitions now live independently in the
-# declaratives repository, so a routed topic is "covered" only when it has an active declaration
-# there.
+# of topics have their declarative references. A routed topic is "covered" only when it has an
+# active declaration in the declaratives repository.
 
 setup_karafka do |config|
   config.strict_declarative_topics = true

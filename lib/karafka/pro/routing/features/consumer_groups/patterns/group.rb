@@ -71,8 +71,7 @@ module Karafka
                 virtual_topic.patterns(active: true, type: :matcher, pattern: pattern)
                 # Pattern subscriptions are never part of declarative topics definitions. Since
                 # they are subscribed by regular expressions, we do not know the target topic names
-                # and cannot manage them via declaratives. With declaratives now defined
-                # independently of routing, this simply means we do not declare them anywhere.
+                # and cannot manage them via declaratives, so we do not declare them anywhere.
                 pattern.topic = virtual_topic
                 @patterns << pattern
               end

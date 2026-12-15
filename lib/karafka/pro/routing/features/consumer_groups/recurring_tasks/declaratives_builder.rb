@@ -45,7 +45,7 @@ module Karafka
             # Only the functional configuration is declared. Infrastructure sizing
             # (`replication_factor`, and `partitions` beyond the single-partition default) is left
             # to the declaratives defaults (`Karafka::App.declaratives.defaults`) or to an explicit
-            # user override, so the feature no longer hardcodes environment-specific values.
+            # user override, as those values are environment-specific.
             module DeclarativesBuilder
               # Declares the recurring tasks topics structure.
               #
