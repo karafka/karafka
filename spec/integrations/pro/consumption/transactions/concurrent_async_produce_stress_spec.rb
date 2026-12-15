@@ -48,7 +48,7 @@ setup_karafka do |config|
   config.max_messages = 50
 end
 
-DT[:batches_processed] = 0
+DT[:batches_processed] = []
 DT[:messages_processed] = []
 DT[:target1] = []
 DT[:target2] = []
@@ -56,7 +56,7 @@ DT[:target3] = []
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    DT[:batches_processed] += 1
+    DT[:batches_processed] << true
 
     transaction do
       messages.each do |message|
@@ -147,4 +147,4 @@ DT[:target3].each { |msg| assert msg.start_with?("2_") }
 assert_equal message_count, fetch_next_offset
 
 # Verify multiple batches processed
-assert DT[:batches_processed] > 1
+assert DT[:batches_processed].size > 1

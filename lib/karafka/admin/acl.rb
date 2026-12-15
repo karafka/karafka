@@ -146,7 +146,11 @@ module Karafka
       # Creates (unless already present) a given ACL rule in Kafka
       # @param acl [Acl]
       # @return [Array<Acl>] created acls
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      #   or the host has a null byte
       def create(acl)
+        validate_acl_fields!(acl)
+
         with_admin_wait do |admin|
           admin.create_acl(**acl.to_native_hash)
         end
@@ -157,8 +161,15 @@ module Karafka
       # Removes acls matching provide acl pattern.
       # @param acl [Acl]
       # @return [Array<Acl>] deleted acls
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      #   or the host has a null byte
       # @note More than one Acl may be removed if rules match that way
+      # @note Entries with values librdkafka cannot decode (e.g. Kafka `USER` and
+      #   `DELEGATION_TOKEN` resources or `CREATE_TOKENS` and `DESCRIBE_TOKENS` operations) are
+      #   returned with `:unknown` fields.
       def delete(acl)
+        validate_acl_fields!(acl)
+
         result = with_admin_wait do |admin|
           admin.delete_acl(**acl.to_native_hash)
         end
@@ -171,7 +182,14 @@ module Karafka
       # Takes an Acl definition and describes all existing Acls matching its criteria
       # @param acl [Acl]
       # @return [Array<Acl>] described acls
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      #   or the host has a null byte
+      # @note Entries with values librdkafka cannot decode (e.g. Kafka `USER` and
+      #   `DELEGATION_TOKEN` resources or `CREATE_TOKENS` and `DESCRIBE_TOKENS` operations) are
+      #   returned with `:unknown` fields.
       def describe(acl)
+        validate_acl_fields!(acl)
+
         result = with_admin_wait do |admin|
           admin.describe_acl(**acl.to_native_hash)
         end
@@ -183,6 +201,9 @@ module Karafka
 
       # Returns all acls on a cluster level
       # @return [Array<Acl>] all acls
+      # @note Entries with values librdkafka cannot decode (e.g. Kafka `USER` and
+      #   `DELEGATION_TOKEN` resources or `CREATE_TOKENS` and `DESCRIBE_TOKENS` operations) are
+      #   returned with `:unknown` fields.
       def all
         describe(
           self.class.new(
@@ -293,22 +314,39 @@ module Karafka
         end
       end
 
+      # @param acl [Acl] the ACL rule whose string fields to validate
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      #   or the host has a null byte
+      def validate_acl_fields!(acl)
+        Contracts::AclFields.new.validate!(
+          {
+            resource_name: acl.resource_name,
+            principal: acl.principal,
+            host: acl.host
+          }
+        )
+      end
+
       # Takes a rdkafka Acl result and converts it into our local Acl representation. Since the
       # rdkafka Acl object is an integer based on on types, etc we remap it into our "more" Ruby
       # form.
       #
       # @param rdkafka_acl [Rdkafka::Admin::AclBindingResult]
-      # return [Acl] mapped acl
+      # @return [Acl] mapped acl
+      # @note Codes librdkafka cannot decode come back as `0`: `rd_kafka_DescribeAclsResponse_parse`
+      #   maps e.g. Kafka `USER` and `DELEGATION_TOKEN` resources or `CREATE_TOKENS` and
+      #   `DESCRIBE_TOKENS` operations to UNKNOWN. We return them as `:unknown`.
       def from_rdkafka(rdkafka_acl)
-        self.class.new(
-          resource_type: rdkafka_acl.matching_acl_resource_type,
-          resource_name: rdkafka_acl.matching_acl_resource_name,
-          resource_pattern_type: rdkafka_acl.matching_acl_pattern_type,
-          principal: rdkafka_acl.matching_acl_principal,
-          host: rdkafka_acl.matching_acl_host,
-          operation: rdkafka_acl.matching_acl_operation,
-          permission_type: rdkafka_acl.matching_acl_permission_type
-        )
+        self.class.allocate.tap { |acl| acl.restore(rdkafka_acl) }
+      end
+
+      # Maps a librdkafka numeric code to its symbol name using the given mapping.
+      #
+      # @param code [Integer] the librdkafka numeric code.
+      # @param mappings [Hash] The hash containing the mapping data.
+      # @return [Symbol] The mapped name or `:unknown` for a code we do not map.
+      def decode(code, mappings)
+        mappings.invert.fetch(code, :unknown)
       end
 
       # Maps the provided attribute based on the mapping hash and if not found returns the
@@ -348,6 +386,28 @@ module Karafka
         end
 
         raise Karafka::Errors::UnsupportedCaseError, attribute
+      end
+
+      protected
+
+      # Builds an Acl from a rdkafka result without going through the validation of `#initialize`:
+      # the read path must accept codes that user input has to reject.
+      #
+      # @param rdkafka_acl [Rdkafka::Admin::AclBindingResult]
+      # @return [self]
+      def restore(rdkafka_acl)
+        @resource_type = decode(rdkafka_acl.matching_acl_resource_type, RESOURCE_TYPES_MAP)
+        @resource_name = rdkafka_acl.matching_acl_resource_name
+        @resource_pattern_type = decode(
+          rdkafka_acl.matching_acl_pattern_type,
+          RESOURCE_PATTERNS_TYPE_MAP
+        )
+        @principal = rdkafka_acl.matching_acl_principal
+        @host = rdkafka_acl.matching_acl_host
+        @operation = decode(rdkafka_acl.matching_acl_operation, OPERATIONS_MAP)
+        @permission_type = decode(rdkafka_acl.matching_acl_permission_type, PERMISSION_TYPES_MAP)
+        initialize(kafka: {})
+        freeze
       end
     end
   end

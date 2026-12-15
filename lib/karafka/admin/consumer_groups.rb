@@ -164,6 +164,9 @@ module Karafka
       #
       # @return [true]
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      #   the topic names has a null byte
+      #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the consumer group has active
       #   members. Kafka accepts offset changes only for consumer groups without members, so this
       #   method should **not** be executed on a running consumer group.
@@ -189,6 +192,9 @@ module Karafka
       # @example Move offset of a single partition to latest
       #   Karafka::Admin::ConsumerGroups.seek('group-id', { 'topic' => { 1 => 'latest' } })
       def seek(group_id, topics_with_partitions_and_offsets)
+        validate_group_ids!([group_id])
+        validate_topic_names!(topics_with_partitions_and_offsets.keys)
+
         tpl_base = {}
 
         # Normalize the data so we always have all partitions and topics in the same format
@@ -240,15 +246,12 @@ module Karafka
         tpl_base.each do |topic, partitions_with_offsets|
           partitions_with_offsets.each do |partition, offset|
             target = offset.is_a?(Time) ? time_tpl : tpl
-            # We reverse and uniq to make sure that potentially duplicated references are removed
-            # in such a way that the newest stays
             target.to_h[topic] ||= []
             target.to_h[topic] << Rdkafka::Consumer::Partition.new(partition, offset)
-            target.to_h[topic].reverse!
-            target.to_h[topic].uniq!(&:partition)
-            target.to_h[topic].reverse!
           end
         end
+
+        deduplicate_partitions(tpl, time_tpl)
 
         # If we have any time based stuff to resolve, we need to do it prior to commits
         resolve_time_based_offsets(time_tpl, tpl) unless time_tpl.empty?
@@ -264,12 +267,17 @@ module Karafka
       #
       # @return [Boolean] true if anything was migrated, otherwise false
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
+      #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
       #   active members. Kafka accepts offset changes only for consumer groups without members,
       #   so this method should **not** be executed on a running consumer group.
       #
       # @note If new group exists, old offsets will be added to it.
       def copy(previous_name, new_name, topics)
+        validate_group_ids!([previous_name, new_name])
+
         remap = Hash.new { |h, k| h[k] = {} }
 
         old_lags = read_lags_with_offsets({ previous_name => topics })
@@ -306,6 +314,9 @@ module Karafka
       # @return [Boolean] true if rename (and optionally removal) was ok or false if there was
       #   nothing really to rename
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
+      #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
       #   active members. Kafka accepts offset changes only for consumer groups without members,
       #   so this method should **not** be executed on a running consumer group.
@@ -338,12 +349,17 @@ module Karafka
       #
       # @return [void]
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id has a null
+      #   byte
+      #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the consumer group has active
       #   members. Kafka removes only consumer groups without members, so this method should
       #   **not** be executed on a running consumer group.
       # @raise [Rdkafka::RdkafkaError] (`group_id_not_found`) when the consumer group does not
       #   exist.
       def delete(group_id)
+        validate_group_ids!([group_id])
+
         with_admin do |admin|
           handler = admin.delete_group(group_id)
           handler.wait(max_wait_timeout_ms: max_wait_time_ms)
@@ -364,6 +380,9 @@ module Karafka
       #
       # @return [true]
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      #   the topic names has a null byte
+      #
       # @raise [Karafka::Errors::ConsumerGroupSubscribedToTopicError] when the consumer group has
       #   active members subscribed to any of the topics. Kafka keeps the offsets of those topics,
       #   so offsets of a running consumer are never lost. Its message names the consumer group and
@@ -382,11 +401,15 @@ module Karafka
       # @example Delete offsets of partitions 0 and 1 of a topic
       #   Karafka::Admin::ConsumerGroups.delete_offsets('group-id', { 'topic' => [0, 1] })
       def delete_offsets(group_id, topics_with_partitions)
+        validate_group_ids!([group_id])
+
         tpl = Rdkafka::Consumer::TopicPartitionList.new
 
         if topics_with_partitions.is_a?(Hash)
+          validate_topic_names!(topics_with_partitions.keys)
           topics_with_partitions.each { |topic, partitions| tpl.add_topic(topic, partitions) }
         else
+          validate_topic_names!(topics_with_partitions)
           topics_with_partitions.each do |topic|
             tpl.add_topic(topic, topics_admin.info(topic)[:partition_count])
           end
@@ -505,6 +528,9 @@ module Karafka
       #   level keys are the groups and values are hashes with topics and inside
       #   partitions with lags and offsets
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      #   topic names has a null byte
+      #
       # @note For topics that do not exist, topic details will be set to an empty hash
       #
       # @note For topics that exist but were never consumed by a given group we set `-1` as lag
@@ -513,6 +539,9 @@ module Karafka
       # @note This lag reporting is for committed lags and is "Kafka-centric", meaning that this
       #   represents lags from Kafka perspective and not the consumer. They may differ.
       def read_lags_with_offsets(groups_with_topics = {}, active_topics_only: true)
+        validate_group_ids!(groups_with_topics.keys)
+        validate_topic_names!(groups_with_topics.values.flatten)
+
         # We first fetch all the topics with partitions count that exist in the cluster so we
         # do not query for topics that do not exist and so we can get partitions count for all
         # the topics we may need. The non-existent and not consumed will be filled at the end
@@ -594,6 +623,9 @@ module Karafka
       #   consumer group, topic name and partition, with consumer groups in the order of
       #   `group_ids`
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
+      #   a null byte
+      #
       # @note Only partitions with a committed offset are included, so a consumer group without
       #   any committed offsets (or one that does not exist) maps to an empty hash.
       #
@@ -612,6 +644,8 @@ module Karafka
       #   # => { 'billing' => { 'payments' => { 0 => 120, 1 => 98 } }, 'never-consumed' => {} }
       def read_committed_offsets(*group_ids)
         group_ids = group_ids.flatten.uniq
+        validate_group_ids!(group_ids)
+
         require_stable = isolation_level == IsolationLevels::READ_COMMITTED
         groups_offs = {}
 
@@ -704,7 +738,7 @@ module Karafka
       #   All the Strings in it are UTF-8.
       #
       # @raise [Karafka::Errors::InvalidConfigurationError] when any of the ids is not a String
-      #   with valid UTF-8 bytes. No consumer group is described then.
+      #   with valid UTF-8 bytes or has a null byte. No consumer group is described then.
       # @raise [Rdkafka::RdkafkaError] when any of the consumer groups could not be described
       #
       # @note Even if you request one consumer group, the result is always an array.
@@ -745,7 +779,7 @@ module Karafka
 
         return [] if group_ids.empty?
 
-        Contracts::ConsumerGroupIds.new.validate!({ group_ids: group_ids })
+        Contracts::ConsumerGroupIds.new.validate!({ group_ids: group_ids, utf8: true })
 
         start_time = self.class.monotonic_now
         described = {}
@@ -793,6 +827,21 @@ module Karafka
 
       private
 
+      # Removes potentially duplicated partition references from each topic partition list in
+      # such a way that the newest one stays. Done once per topic and not per each added
+      # partition, because re-deduplicating the whole list per partition is O(p^2) per topic.
+      #
+      # @param tpls [Array<Rdkafka::Consumer::TopicPartitionList>] partition lists to deduplicate
+      def deduplicate_partitions(*tpls)
+        tpls.each do |tpl|
+          tpl.to_h.each_value do |partitions|
+            partitions.reverse!
+            partitions.uniq!(&:partition)
+            partitions.reverse!
+          end
+        end
+      end
+
       # Resolves time based offsets into real offsets and adds them to the commit tpl
       #
       # @param time_tpl [Rdkafka::Consumer::TopicPartitionList] partitions with `Time` offsets
@@ -835,10 +884,9 @@ module Karafka
             # Since now we have proper offsets, we can add this to the final tpl for commit
             tpl.to_h[name] ||= []
             tpl.to_h[name] << Rdkafka::Consumer::Partition.new(partition, offset)
-            tpl.to_h[name].reverse!
-            tpl.to_h[name].uniq!(&:partition)
-            tpl.to_h[name].reverse!
           end
+
+          deduplicate_partitions(tpl)
         end
       end
 
@@ -998,6 +1046,12 @@ module Karafka
       # @return [String, nil] UTF-8 copy of the string or nil when there is none
       def utf8(string)
         string && String.new(string, encoding: Encoding::UTF_8)
+      end
+
+      # @param group_ids [Array<String>] consumer group ids to validate
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the ids has a null byte
+      def validate_group_ids!(group_ids)
+        Contracts::ConsumerGroupIds.new.validate!({ group_ids: group_ids })
       end
     end
   end

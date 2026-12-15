@@ -40,11 +40,13 @@ RSpec.describe_current do
     before do
       allow(client).to receive(:build_consumer).and_return(kafka)
       allow(kafka).to receive_messages(
-        start: nil, name: "test-consumer", unsubscribe: nil, close: nil
+        start: nil, name: "test-consumer", unsubscribe: nil, close: nil, events_poll: nil
       )
       allow(kafka).to receive(:assignment).and_return(full, none)
       allow(client).to receive(:ping)
       allow(client).to receive(:sleep)
+
+      client.events_poll
     end
 
     context "when the member id is cleared only after the assignment is empty" do
@@ -421,6 +423,134 @@ RSpec.describe_current do
         expect(kafka).to have_received(:poll).at_least(:twice)
       end
     end
+
+    context "when partitions get assigned" do
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic_name, [0, 1]) }
+      end
+
+      let(:messages) do
+        Array.new(3) do |index|
+          build(:kafka_fetched_message, topic: topic_name, partition: index % 2, offset: index + 5)
+        end
+      end
+
+      let(:assign_and_return) do
+        lambda do |result|
+          client.rebalance_manager.on_rebalance_partitions_assigned(
+            subscription_group_id: subscription_group.id,
+            tpl: tpl
+          )
+
+          result
+        end
+      end
+
+      let(:batch_sizes) { Array.new(3) { client.batch_poll.size } }
+
+      before { allow(subscription_group).to receive(:max_wait_time).and_return(1_000) }
+
+      context "when the batch with the assignment ended without messages" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(nil) },
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        it "expect to end only the next batch on its first message" do
+          expect(batch_sizes).to eq([0, 1, 2])
+        end
+      end
+
+      context "when the next batch gets no message within the first tick" do
+        let(:original_tick_interval) { Karafka::App.config.internal.tick_interval }
+
+        before do
+          original_tick_interval
+          Karafka::App.config.internal.tick_interval = 10
+
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(nil) },
+            lambda do |_|
+              sleep(0.02)
+
+              nil
+            end,
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        after { Karafka::App.config.internal.tick_interval = original_tick_interval }
+
+        it "expect to end it on its first message, not on the tick" do
+          expect(batch_sizes).to eq([0, 1, 2])
+        end
+      end
+
+      context "when the batch with the assignment got a message" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(messages[0]) },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        it "expect not to end the next batch on its first message" do
+          expect(batch_sizes).to eq([1, 2, 0])
+        end
+      end
+
+      context "when the batch ended without messages on a revocation only" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            lambda do |_|
+              client.rebalance_manager.on_rebalance_partitions_revoked(
+                subscription_group_id: subscription_group.id,
+                tpl: tpl
+              )
+
+              nil
+            end,
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) {}
+          )
+        end
+
+        it "expect not to end the next batch on its first message" do
+          expect(batch_sizes).to eq([0, 2, 0])
+        end
+      end
+
+      context "when the client is reset after the batch with the assignment ended without messages" do
+        before do
+          allow(kafka).to receive(:poll).and_invoke(
+            ->(_) { assign_and_return.call(nil) },
+            ->(_) { messages[0] },
+            ->(_) { messages[1] },
+            ->(_) { messages[2] },
+            ->(_) {}
+          )
+        end
+
+        it "expect not to end the first batch after the reset on its first message" do
+          expect(client.batch_poll.size).to eq(0)
+
+          client.reset
+
+          expect(client.batch_poll.size).to eq(3)
+        end
+      end
+    end
   end
 
   describe "#reset" do
@@ -482,16 +612,46 @@ RSpec.describe_current do
 
     before do
       allow(client).to receive(:build_consumer).and_return(kafka)
-      allow(kafka).to receive_messages(start: nil, unsubscribe: nil, close: nil, member_id: "")
+      allow(kafka).to receive_messages(
+        start: nil, unsubscribe: nil, close: nil, member_id: "", events_poll: nil
+      )
       allow(kafka).to receive(:assignment).and_return(assigned, unassigned, assigned, unassigned)
-    end
 
-    it "expect to unsubscribe again on a stop after the reset" do
+      client.events_poll
       client.stop
       client.reset
-      client.stop
+    end
 
-      expect(kafka).to have_received(:unsubscribe).twice
+    context "when the client was used again after the reset" do
+      it "expect to unsubscribe again on a stop" do
+        client.events_poll
+        client.stop
+
+        expect(kafka).to have_received(:unsubscribe).twice
+        expect(kafka).to have_received(:close).twice
+      end
+    end
+
+    context "when the client was not used after the reset" do
+      it "expect not to build a new consumer only to stop it" do
+        client.stop
+
+        expect(client).to have_received(:build_consumer).once
+        expect(kafka).to have_received(:unsubscribe).once
+        expect(kafka).to have_received(:close).once
+      end
+    end
+  end
+
+  describe "#stop without a consumer" do
+    before do
+      allow(client).to receive(:build_consumer)
+
+      client.stop
+    end
+
+    it "expect not to build a consumer" do
+      expect(client).not_to have_received(:build_consumer)
     end
   end
 

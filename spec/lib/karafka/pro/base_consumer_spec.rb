@@ -655,6 +655,34 @@ RSpec.describe Karafka::BaseConsumer, type: :pro do
     end
   end
 
+  describe "#on_idle with filtering" do
+    let(:strategy) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Ftr::Default }
+
+    before do
+      allow(coordinator).to receive(:decrement).and_call_original
+      coordinator.increment(:idle)
+    end
+
+    context "when the idle run went ok" do
+      before { consumer.on_idle }
+
+      it "expect to release the idle job" do
+        expect(coordinator).to have_received(:decrement).with(:idle)
+      end
+    end
+
+    context "when the idle run fails" do
+      before do
+        allow(coordinator.filter).to receive(:timeout).and_raise(StandardError)
+        consumer.on_idle
+      end
+
+      it "expect to release the idle job" do
+        expect(coordinator).to have_received(:decrement).with(:idle)
+      end
+    end
+  end
+
   describe "ownership result contracts" do
     let(:marking_message) { instance_double(Karafka::Messages::Message, offset: 200) }
 

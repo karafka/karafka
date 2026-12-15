@@ -7,23 +7,6 @@
 class DataCollector
   include Singleton
 
-  # Array whose public methods run under a reentrant lock, so specs can append to `DT[key]`
-  # from many threads (for example Virtual Partitions workers) without losing entries on JRuby
-  class SynchronizedArray < Array
-    # @param args [Array] arguments accepted by `Array.new`
-    # @param block [Proc] block accepted by `Array.new`
-    def initialize(*args, &block)
-      @monitor = Monitor.new
-      super
-    end
-
-    Array.public_instance_methods(false).each do |name|
-      define_method(name) do |*args, **kwargs, &block|
-        @monitor.synchronize { super(*args, **kwargs, &block) }
-      end
-    end
-  end
-
   # Mutex we use to ensure we don't have multi-threaded issues when collecting data
   MUTEX = Mutex.new
 
@@ -83,10 +66,10 @@ class DataCollector
     #
     # @param key [Object] anything we want to have as a key
     # @param value [Object] anything we want to store
-    # @note A plain Array is stored as a `SynchronizedArray` copy, so `DT[key] = []` stays safe
-    #   for appends from many threads
+    # @note A plain Array, Hash or Set is stored as its synchronized copy, so each call on
+    #   `DT[key]` is safe from many threads. A compound step such as `+=` or `||=` is two calls
     def []=(key, value)
-      value = SynchronizedArray.new(value) if value.instance_of?(Array)
+      value = DataCollector.build_synchronized_copy(value)
 
       MUTEX.synchronize do
         data[key] = value
@@ -129,6 +112,76 @@ class DataCollector
     # @return [Boolean] is there anything under given key
     def key?(key)
       instance.data.key?(key)
+    end
+
+    # @param value [Object] value we want to store
+    # @return [Object] synchronized copy of a plain Array, Hash or Set, other values as they are
+    # @note Hash values are converted as well, so `DT[key] = { 0 => [] }` is safe all the way down
+    def build_synchronized_copy(value)
+      if value.instance_of?(Array)
+        SynchronizedArray.new(value)
+      elsif value.instance_of?(Set)
+        SynchronizedSet.new(value)
+      elsif value.instance_of?(Hash)
+        hash = SynchronizedHash.new(&value.default_proc)
+        hash.default = value.default unless value.default_proc
+        value.each { |key, nested| hash[key] = nested }
+        hash
+      else
+        value
+      end
+    end
+
+    private
+
+    # Builds a subclass of a collection whose public methods run under a reentrant lock, so specs
+    # can change `DT[key]` values from many threads (for example Virtual Partitions workers)
+    # without losing entries on JRuby
+    #
+    # @param base [Class] collection class to synchronize
+    # @return [Class] synchronized subclass of the base
+    def build_synchronized_class(base)
+      Class.new(base) do
+        # @param args [Array] arguments accepted by the base `.new`
+        # @param kwargs [Hash] keyword arguments accepted by the base `.new`
+        # @param block [Proc] block accepted by the base `.new`
+        def initialize(*args, **kwargs, &block)
+          @monitor = Monitor.new
+          super
+        end
+
+        base.public_instance_methods(false).each do |name|
+          define_method(name) do |*args, **kwargs, &block|
+            @monitor.synchronize { super(*args, **kwargs, &block) }
+          end
+        end
+      end
+    end
+  end
+
+  # Array with every public method under a lock
+  SynchronizedArray = build_synchronized_class(Array)
+
+  # Set with every public method under a lock
+  SynchronizedSet = build_synchronized_class(Set)
+
+  # Hash with every public method under a lock. Assigned values are synchronized too. A default
+  # proc runs under the lock, so `Hash.new { |h, k| h[k] = [] }` creates each inner Array once,
+  # while two threads doing `DT[key][x] ||= []` on the same key may each store their own
+  class SynchronizedHash < build_synchronized_class(Hash)
+    %i[[]= store].each do |name|
+      define_method(name) do |key, value|
+        super(key, DataCollector.build_synchronized_copy(value))
+      end
+    end
+
+    # @param key [Object] key to read
+    # @return [Object] stored value, so a default proc result is the synchronized copy it stored
+    def [](key)
+      @monitor.synchronize do
+        value = super
+        key?(key) ? fetch(key) : value
+      end
     end
   end
 

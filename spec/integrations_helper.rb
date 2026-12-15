@@ -627,16 +627,33 @@ end
 
 AssertionFailedError = Class.new(StandardError)
 
+# How many characters of an inspected value an assertion failure shows. The runner reads a
+# failed spec's stderr only after it exits, so a message above the pipe buffer could block it
+ASSERTION_VALUE_LIMIT = 10_000
+
+# @param value [Object] value to show in an assertion failure
+# @return [String] the value inspected, cut to ASSERTION_VALUE_LIMIT characters
+def assertion_inspect(value)
+  inspected = value.inspect
+  return inspected if inspected.size <= ASSERTION_VALUE_LIMIT
+
+  "#{inspected[0, ASSERTION_VALUE_LIMIT]}... (#{inspected.size} characters)"
+end
+
 # Checks that what we've received and expected is equal
 #
 # @param expected [Object] what we expect
 # @param received [Object] what we've received
-# @param message [String] message we want to pass upon failure. If not present, the data
-#   collector data will be printed
+# @param message [Object] details to add upon failure, after the expected and received values.
+#   If not present, the data collector data will be printed
 def assert_equal(expected, received, message = DT)
   return if expected == received
 
-  raise AssertionFailedError, message || "#{received} does not equal to #{expected}"
+  raise AssertionFailedError, [
+    "expected: #{assertion_inspect(expected)}",
+    "received: #{assertion_inspect(received)}",
+    message
+  ].compact.join("\n")
 end
 
 # A shortcut to `assert_equal(true, value)` as often we check if something is true
@@ -654,7 +671,8 @@ end
 def assert_not_equal(not_expected, received)
   return if not_expected != received
 
-  raise AssertionFailedError, "#{received} equals to #{not_expected}"
+  raise AssertionFailedError,
+    "#{assertion_inspect(received)} equals to #{assertion_inspect(not_expected)}"
 end
 
 # Checks if two ranges do not overlap

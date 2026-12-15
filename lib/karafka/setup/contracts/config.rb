@@ -40,7 +40,7 @@ module Karafka
 
         required(:strict_topics_namespacing) { |val| [true, false].include?(val) }
         required(:shutdown_timeout) { |val| val.is_a?(Integer) && val.positive? }
-        required(:max_wait_time) { |val| val.is_a?(Integer) && val.positive? }
+        required(:max_wait_time) { |val| val.is_a?(Integer) && val >= 10 }
         required(:group_id) { |val| val.is_a?(String) && KAFKA_IDS_REGEXP.match?(val) }
         required(:kafka) { |val| val.is_a?(Hash) && !val.empty? }
         required(:strict_declarative_topics) { |val| [true, false].include?(val) }

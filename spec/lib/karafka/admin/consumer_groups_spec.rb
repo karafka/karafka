@@ -23,6 +23,31 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
     end
 
+    context "when the consumer group id has a null byte" do
+      let(:cg_id) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "raises without committing any offsets" do
+        expect { seeking }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(instance).not_to have_received(:with_admin)
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:offset) { 5 }
+      let(:map) { { "#{topic}\0x" => { partition => offset } } }
+
+      it "raises and keeps the committed offsets" do
+        expect { seeking }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(described_class.read_committed_offsets(cg_id)).to eq(cg_id => {})
+      end
+    end
+
     context "when seeking to an unknown target" do
       let(:offset) { "earliestt" }
 
@@ -82,11 +107,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       let(:instance) { described_class.new }
       let(:admin) { instance_double(Rdkafka::Admin) }
       let(:handle) { instance_double(Rdkafka::Admin::AlterConsumerGroupOffsetsHandle) }
-      let(:error) do
-        Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE).tap do |rdkafka_error|
-          allow(rdkafka_error).to receive(:code).and_return(:unknown_member_id)
-        end
-      end
+      let(:error) { Rdkafka::RdkafkaError.new(25) }
 
       before do
         allow(described_class).to receive(:new).and_return(instance)
@@ -135,11 +156,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
 
       context "when the coordinator is not ready yet and then becomes ready" do
-        let(:error) do
-          Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE).tap do |rdkafka_error|
-            allow(rdkafka_error).to receive(:code).and_return(:not_coordinator)
-          end
-        end
+        let(:error) { Rdkafka::RdkafkaError.new(16) }
 
         before do
           allow(described_class).to receive(:retry_backoff).and_return(1)
@@ -155,6 +172,101 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
           seeking
 
           expect(handle).to have_received(:wait).twice
+        end
+      end
+    end
+
+    context "when building the commit partition lists" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::AlterConsumerGroupOffsetsHandle) }
+      let(:map) { { topic => { 0 => 0, 1 => 1, 2 => 2 } } }
+      let(:reverse_bangs) { [0] }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:alter_consumer_group_offsets).and_return(handle)
+        allow(handle).to receive(:wait)
+
+        counter = reverse_bangs
+
+        counting_array = Class.new(Array) do
+          define_method(:reverse!) do
+            counter[0] += 1
+            super()
+          end
+        end
+
+        tracking_hash = Class.new(Hash) do
+          define_method(:[]=) do |key, value|
+            super(key, value.is_a?(Array) ? counting_array.new(value) : value)
+          end
+        end
+
+        tpl_class = Rdkafka::Consumer::TopicPartitionList
+        allow(tpl_class).to receive(:new).and_wrap_original do |original|
+          original.call(tracking_hash.new)
+        end
+      end
+
+      it "deduplicates each topic partition list once and not once per each added partition" do
+        seeking
+
+        expect(reverse_bangs[0]).to eq(2)
+      end
+
+      context "when the references are time based" do
+        let(:map) { { topic => { 0 => time, 1 => time, 2 => time } } }
+        let(:time) { Time.now - 60 }
+        let(:list_handle) { instance_double(Rdkafka::Admin::ListOffsetsHandle) }
+        let(:report) { instance_double(Rdkafka::Admin::ListOffsetsReport) }
+
+        before do
+          allow(admin).to receive(:list_offsets).and_return(list_handle)
+          allow(list_handle).to receive(:wait).and_return(report)
+          allow(report).to receive(:offsets).and_return(
+            [
+              { topic: topic, partition: 0, offset: 1 },
+              { topic: topic, partition: 1, offset: 2 },
+              { topic: topic, partition: 2, offset: 3 }
+            ]
+          )
+        end
+
+        it "deduplicates each topic partition list once and not once per each resolved partition" do
+          seeking
+
+          expect(reverse_bangs[0]).to eq(4)
+        end
+
+        context "when the resolved offsets contain a duplicated partition" do
+          let(:map) { { topic => { 0 => time, 1 => time } } }
+          let(:altered) { [] }
+
+          before do
+            allow(report).to receive(:offsets).and_return(
+              [
+                { topic: topic, partition: 0, offset: 1 },
+                { topic: topic, partition: 1, offset: 2 },
+                { topic: topic, partition: 0, offset: 9 }
+              ]
+            )
+            allow(admin).to receive(:alter_consumer_group_offsets) do |_group_id, tpl|
+              altered << tpl
+              handle
+            end
+          end
+
+          it "keeps the newest offset of the duplicated partition at the end of the list" do
+            seeking
+
+            expect(altered.size).to eq(1)
+            committed = altered.first.to_h[topic].map do |partition|
+              [partition.partition, partition.offset]
+            end
+            expect(committed).to eq([[1, 2], [0, 9]])
+          end
         end
       end
     end
@@ -189,6 +301,31 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       it { expect { copy }.not_to raise_error }
       it { expect(copy).to be(false) }
     end
+
+    %i[previous_name new_name].each do |id_name|
+      context "when the #{id_name} has a null byte" do
+        let(id_name) { "#{rand}\0x" }
+        let(:instance) { described_class.new }
+
+        before do
+          allow(described_class).to receive(:new).and_return(instance)
+          allow(instance).to receive(:read_lags_with_offsets)
+        end
+
+        it "raises before reading any offsets" do
+          expect { copy }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect(instance).not_to have_received(:read_lags_with_offsets)
+        end
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:topics) { ["#{rand}\0x"] }
+
+      it "raises" do
+        expect { copy }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+      end
+    end
   end
 
   describe "#rename" do
@@ -216,6 +353,44 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
       it { expect { rename }.not_to raise_error }
       it { expect(rename).to be(false) }
+    end
+
+    context "when a consumer group id has a null byte" do
+      let(:group_id) { SecureRandom.uuid }
+      let(:topics) { [name] }
+      let(:offsets) { described_class.read_committed_offsets(group_id) }
+
+      before do
+        Karafka::Admin::Topics.create(name, 1, 1)
+        described_class.seek(group_id, name => { 0 => 10 })
+      end
+
+      context "when it is the new name" do
+        let(:previous_name) { group_id }
+        let(:new_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "raises and keeps the previous consumer group with its offsets" do
+          expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect(offsets).to eq(group_id => { name => { 0 => 10 } })
+        end
+      end
+
+      context "when it is the previous name" do
+        let(:previous_name) { "#{group_id}\0x" }
+
+        it "raises and keeps the consumer group named by its part before the null byte" do
+          expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect(offsets).to eq(group_id => { name => { 0 => 10 } })
+        end
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:topics) { ["#{rand}\0x"] }
+
+      it "raises" do
+        expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+      end
     end
 
     context "when the previous consumer group has active members" do
@@ -253,6 +428,21 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
 
       it do
         expect { deletion }.to raise_error(Rdkafka::RdkafkaError)
+      end
+    end
+
+    context "when the consumer group id has a null byte" do
+      let(:cg_id) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "raises without deleting any consumer group" do
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(instance).not_to have_received(:with_admin)
       end
     end
 
@@ -332,6 +522,33 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       it "expect not to call Kafka" do
         expect(deletion).to be(true)
         expect(instance).not_to have_received(:with_admin)
+      end
+    end
+
+    context "when the consumer group id has a null byte" do
+      subject(:deletion) { described_class.delete_offsets("#{cg_id}\0x", { name => [0] }) }
+
+      it "raises and keeps the offsets of the consumer group named by its part before it" do
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      subject(:deletion) { described_class.delete_offsets(cg_id, ["#{name}\0x"]) }
+
+      it "raises and keeps the offsets of the requested topics" do
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
+      end
+    end
+
+    context "when a topic name has a null byte in the hash form" do
+      subject(:deletion) { described_class.delete_offsets(cg_id, { "#{name}\0x" => [0] }) }
+
+      it "raises and keeps the offsets of the requested topics" do
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
       end
     end
 
@@ -425,6 +642,18 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       let(:cgs_t) { { "doesnotexist" => ["doesnotexisttopic"] } }
 
       it { expect(results).to eq("doesnotexist" => { "doesnotexisttopic" => {} }) }
+    end
+
+    context "when a consumer group id has a null byte" do
+      let(:cgs_t) { { "doesnotexist" => [name], "doesnotexist\0x" => [name] } }
+
+      it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+    end
+
+    context "when a topic name has a null byte" do
+      let(:cgs_t) { { "doesnotexist" => ["doesnotexisttopic\0x"] } }
+
+      it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
     end
 
     context "when querying existing topic with a CG that never consumed it" do
@@ -545,6 +774,12 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       let(:group_ids) { [cg_id] }
 
       it { expect(results).to eq(cg_id => {}) }
+    end
+
+    context "when a consumer group id has a null byte" do
+      let(:group_ids) { [cg_id, "#{cg_id}\0x"] }
+
+      it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
     end
 
     context "when several consumer groups committed offsets" do
@@ -817,7 +1052,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
     let(:instance) { described_class.new }
     let(:admin) { instance_double(Rdkafka::Admin) }
     let(:coordinator) { { id: 1, host: "127.0.0.1", port: 9092, rack: nil } }
-    let(:not_ready_error) { Rdkafka::RdkafkaError.new(-1) }
+    let(:not_ready_error) { Rdkafka::RdkafkaError.new(16) }
 
     def group_report(*groups)
       report = instance_double(Rdkafka::Admin::DescribeConsumerGroupsReport, groups: groups)
@@ -843,7 +1078,6 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
     before do
       allow(described_class).to receive(:new).and_return(instance)
       allow(instance).to receive(:with_admin).and_yield(admin)
-      allow(not_ready_error).to receive(:code).and_return(:not_coordinator)
     end
 
     context "when no consumer groups are requested" do
@@ -899,7 +1133,9 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
     {
       "not valid UTF-8" => "zażółć".encode("ISO-8859-2"),
       "not valid UTF-8 and tagged as BINARY" => "\xFF".b,
-      "not a String" => :billing
+      "not a String" => :billing,
+      "with a null byte" => "billing\0x",
+      "encoded as UTF-16LE" => "billing".encode("UTF-16LE")
     }.each do |case_name, invalid_id|
       context "when a consumer group id is #{case_name}" do
         let(:group_ids) { [group_id, invalid_id] }
