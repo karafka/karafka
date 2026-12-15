@@ -84,6 +84,14 @@ class MemoryVisibilityConsumer < Karafka::BaseConsumer
 
   class << self
     attr_reader :memory_store
+
+    def reset_store
+      @memory_store.reset
+    end
+
+    def memory_logs
+      @memory_store.logs
+    end
   end
 
   def consume
@@ -163,14 +171,6 @@ class MemoryVisibilityConsumer < Karafka::BaseConsumer
         processed_at: Time.now.to_f
       }
     end
-  end
-
-  def self.reset_store
-    @memory_store.reset
-  end
-
-  def self.memory_logs
-    @memory_store.logs
   end
 end
 

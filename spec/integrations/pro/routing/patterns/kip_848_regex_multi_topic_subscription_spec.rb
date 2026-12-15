@@ -46,7 +46,6 @@ TOPIC1 = "#{DT.topic}-1"
 TOPIC2 = "#{DT.topic}-2"
 
 setup_karafka(consumer_group_protocol: true) do |config|
-  config.kafka[:"allow.auto.create.topics"] = true
   config.kafka[:"topic.metadata.refresh.interval.ms"] = 2_000
 end
 
@@ -71,6 +70,8 @@ start_karafka_and_wait_until do
   unless @created
     sleep(5)
 
+    Karafka::Admin.create_topic(TOPIC1, 1, 1)
+    Karafka::Admin.create_topic(TOPIC2, 1, 1)
     produce_many(TOPIC1, DT.uuids(5))
     produce_many(TOPIC2, DT.uuids(5))
     @created = true

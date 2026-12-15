@@ -95,6 +95,8 @@ module Karafka
                 coordinator.decrement(:revoked)
               end
 
+              private
+
               # Pauses the current topic partition and holds the pause tracker until the client
               # pause lands
               #

@@ -74,6 +74,26 @@ RSpec.describe_current do
     end
   end
 
+  context "when nodes array is empty" do
+    let(:nodes) { [] }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("non-empty")
+    end
+  end
+
+  context "when nodes hash is empty" do
+    let(:nodes) { {} }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("non-empty")
+    end
+  end
+
   context "when nodes hash contains non-integer nodes" do
     let(:nodes) { { "test" => [1] } }
 
@@ -110,8 +130,164 @@ RSpec.describe_current do
     it { expect(validation).to be_success }
   end
 
+  context "when nodes hash contains arrays of partitions ranges" do
+    let(:nodes) { { 0 => [0..2], 1 => [3..4] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("arrays of partition ids")
+    end
+  end
+
+  context "when nodes hash contains an array mixing partitions and ranges" do
+    let(:nodes) { { 0 => [0, 1..2] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash contains nested arrays of partitions" do
+    let(:nodes) { { 0 => [[0, 1]], 1 => [[2, 3]] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("arrays of partition ids")
+    end
+  end
+
+  context "when nodes hash contains an array with a nested array of partitions" do
+    let(:nodes) { { 0 => [0, [1, 2]] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash contains a beginless partitions range" do
+    let(:nodes) { { 0 => ..2 } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges of partitions")
+    end
+  end
+
+  context "when nodes hash contains an endless partitions range" do
+    let(:nodes) { { 0 => 3.. } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("closed ranges of partitions")
+    end
+  end
+
+  context "when nodes hash contains an infinite partitions range" do
+    let(:nodes) { { 0 => 0..Float::INFINITY } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash contains closed and open partitions ranges" do
+    let(:nodes) { { 0 => 0..2, 1 => 3.. } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash mixes arrays and ranges of partitions" do
+    let(:nodes) { { 0 => [0, 1], 1 => 2..3 } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports a nodes format error" do
+      expect(validation.errors[:"swarm.nodes"]).to include("all nodes use")
+    end
+  end
+
+  context "when nodes hash uses ranges of partitions and an empty array" do
+    let(:nodes) { { 0 => [], 1 => 0..4 } }
+
+    it { expect(validation).to be_success }
+  end
+
   context "when nodes hash contains unreachable node" do
     let(:nodes) { { 1_000 => [0, 1] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash mixes a reachable node with an unreachable one (arrays)" do
+    let(:nodes) { { 0 => [0, 1], 1_000 => [2, 3] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash mixes a reachable node with an unreachable one (ranges)" do
+    let(:nodes) { { 0 => 0..1, 1_000 => 2..3 } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash contains a negative node id with partitions" do
+    let(:nodes) { { -1 => [0, 1] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash contains a negative node id beside a reachable one" do
+    let(:nodes) { { -1 => [1], 0 => [0] } }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports unreachable nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "when nodes hash contains only a negative node id with no partitions" do
+    let(:nodes) { { -1 => [] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with no partitions (array)" do
+    let(:nodes) { { 0 => [0, 1, 2, 3], 1_000 => [] } }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "when nodes hash has only unreachable nodes with no partitions" do
+    let(:nodes) { { 1_000 => [] } }
+
+    it { expect(validation).not_to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with an empty range" do
+    let(:nodes) { { 0 => 0..3, 1_000 => 3..2 } }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with an empty exclusive range" do
+    let(:nodes) { { 0 => 0..3, 1_000 => 3...3 } }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "when nodes hash has an unreachable node with a one element range" do
+    let(:nodes) { { 0 => 0..1, 1_000 => 2..2 } }
 
     it { expect(validation).not_to be_success }
   end
@@ -137,6 +313,34 @@ RSpec.describe_current do
 
     it "passes validation" do
       expect(validation).to be_success
+    end
+  end
+
+  context "with a beginless range" do
+    let(:nodes) { ..1 }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "with a beginless range not matching any existing node" do
+    let(:nodes) { ..-1 }
+
+    it "fails validation due to non-existent nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
+    end
+  end
+
+  context "with an endless range" do
+    let(:nodes) { 1.. }
+
+    it { expect(validation).to be_success }
+  end
+
+  context "with an empty range" do
+    let(:nodes) { 3..1 }
+
+    it "fails validation due to non-existent nodes" do
+      expect(validation.errors[:swarm_nodes]).to include("unreachable")
     end
   end
 end

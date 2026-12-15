@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# OSS Karafka should not support `#enqueue_at`
+# OSS Karafka should raise `NotImplementedError` naming Karafka Pro on a future `#enqueue_at` outside
+# of a consumer
 
 setup_karafka(allow_errors: true)
 setup_active_job
@@ -20,8 +21,8 @@ failed = false
 
 begin
   Job.set(wait: 1.week).perform_later
-rescue NotImplementedError
-  failed = true
+rescue NotImplementedError => e
+  failed = e.message.include?("requires Karafka Pro")
 end
 
 assert failed

@@ -49,11 +49,39 @@ RSpec.describe_current do
       expect(cipher.decrypt("1", cipher.encrypt(content))).to eq(content)
     end
 
-    it "cannot encrypt payloads exceeding the RSA PKCS1 capacity" do
+    it "cannot encrypt payloads exceeding the RSA PKCS1 capacity", jruby_unsupported: :rsa_error do
       # Class-only assertion: the message and the exact class (RSAError vs PKeyError) differ
       # across OpenSSL 1.1/3.x builds
       expect { cipher.encrypt("a" * (direct_limit + 1)) }
         .to raise_error(OpenSSL::PKey::PKeyError)
+    end
+  end
+
+  describe "#decrypt" do
+    let(:modulus) { OpenSSL::PKey::RSA.new(fixture_file("rsa/public_key_1.pem")).n }
+
+    it "raises an RSA error for content of the modulus size not below the modulus" do
+      expect { cipher.decrypt("1", modulus.to_s(2)) }
+        .to raise_error(OpenSSL::PKey::RSAError, "data too large for modulus")
+    end
+
+    it "raises an RSA error for content longer than the modulus" do
+      expect { cipher.decrypt("1", "\x00".b * (modulus.num_bytes + 1)) }
+        .to raise_error(OpenSSL::PKey::RSAError, "data too large for modulus")
+    end
+  end
+
+  describe "#warmup" do
+    let(:ciphertext) { "x" * (direct_limit + 11) }
+
+    before do
+      ciphertext
+      cipher.warmup(Karafka::App.config.encryption)
+      allow_any_instance_of(OpenSSL::PKey::RSA).to receive(:n).and_raise(RuntimeError)
+    end
+
+    it "caches the key moduli, so the format check does not read the keys again" do
+      expect(cipher.owns?("1", ciphertext)).to be(true)
     end
   end
 

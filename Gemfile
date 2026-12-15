@@ -24,6 +24,8 @@ end
 
 group :test do
   gem "factory_bot"
+  gem "minitest"
+  gem "mocha"
   gem "ostruct"
   gem "simplecov"
 end

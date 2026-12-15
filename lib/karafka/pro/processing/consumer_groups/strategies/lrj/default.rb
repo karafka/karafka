@@ -101,6 +101,15 @@ module Karafka
                 coordinator.decrement(:revoked)
               end
 
+              # Allows for LRJ to synchronize its work. It may be needed because LRJ can run
+              # lifecycle events like revocation while the LRJ work is running and there may be a
+              # need for a critical section.
+              def synchronize(&)
+                coordinator.shared_mutex.synchronize(&)
+              end
+
+              private
+
               # Pauses the current topic partition and holds the pause tracker until the client
               # pause lands
               #
@@ -144,13 +153,6 @@ module Karafka
                   timeout: timeout,
                   attempt: attempt
                 )
-              end
-
-              # Allows for LRJ to synchronize its work. It may be needed because LRJ can run
-              # lifecycle events like revocation while the LRJ work is running and there may be a
-              # need for a critical section.
-              def synchronize(&)
-                coordinator.shared_mutex.synchronize(&)
               end
             end
           end

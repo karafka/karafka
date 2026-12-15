@@ -32,6 +32,124 @@ RSpec.describe_current do
 
       it { expect(topics).to include(name) }
     end
+
+    context "when only validating the topic creation" do
+      before { described_class.create(name, 2, 1, validate_only: true) }
+
+      it { expect(topics).not_to include(name) }
+    end
+
+    context "when only validating the creation of a topic that already exists" do
+      before { described_class.create(name, 1, 1) }
+
+      it do
+        expect { described_class.create(name, 2, 1, validate_only: true) }
+          .to raise_error(Rdkafka::RdkafkaError, /topic_already_exists/)
+      end
+    end
+
+    context "when only validating the creation of a topic with an invalid config" do
+      it do
+        expect { described_class.create(name, 1, 1, { "cleanup.policy" => "na" }, validate_only: true) }
+          .to raise_error(Rdkafka::RdkafkaError)
+      end
+
+      it "expect not to create it" do
+        expect { described_class.create(name, 1, 1, { "cleanup.policy" => "na" }, validate_only: true) }
+          .to raise_error(Rdkafka::RdkafkaError)
+
+        expect(topics).not_to include(name)
+      end
+    end
+
+    context "when creating topic with the admin timeouts" do
+      let(:rdkafka_calls) { [] }
+
+      before do
+        allow_any_instance_of(Rdkafka::Admin)
+          .to receive(:create_topic)
+          .and_wrap_original do |original, *args, **kwargs|
+            rdkafka_calls << [args, kwargs]
+            original.call(*args, **kwargs)
+          end
+
+        described_class.create(
+          name,
+          1,
+          1,
+          operation_timeout_ms: 10_000,
+          request_timeout_ms: 15_000
+        )
+      end
+
+      it { expect(topics).to include(name) }
+
+      it "expect to pass them to rdkafka" do
+        expect(rdkafka_calls).to eq(
+          [
+            [
+              [name, 1, 1, {}],
+              { validate_only: false, operation_timeout_ms: 10_000, request_timeout_ms: 15_000 }
+            ]
+          ]
+        )
+      end
+    end
+
+    context "when creating topic with a topic config given without braces" do
+      let(:cleanup_policy) do
+        resource = Karafka::Admin::Configs::Resource.new(type: :topic, name: name)
+
+        Karafka::Admin::Configs.describe(resource).first.configs.find do |config|
+          config.name == "cleanup.policy"
+        end.value
+      end
+
+      before { described_class.create(name, 1, 1, "cleanup.policy" => "compact") }
+
+      it { expect(topics).to include(name) }
+      it { expect(cleanup_policy).to eq("compact") }
+    end
+
+    context "when creating topic with a topic config given with and without braces" do
+      let(:configs) do
+        resource = Karafka::Admin::Configs::Resource.new(type: :topic, name: name)
+
+        Karafka::Admin::Configs.describe(resource).first.configs.to_h do |config|
+          [config.name, config.value]
+        end
+      end
+
+      before do
+        described_class.create(
+          name,
+          1,
+          1,
+          { "cleanup.policy" => "compact" },
+          "retention.ms" => "86400000"
+        )
+      end
+
+      it { expect(configs["cleanup.policy"]).to eq("compact") }
+      it { expect(configs["retention.ms"]).to eq("86400000") }
+    end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.create(null_name, 1, 1) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
+      end
+    end
   end
 
   describe "#delete and #cluster_info" do
@@ -41,6 +159,23 @@ RSpec.describe_current do
     end
 
     it { expect(topics).not_to include(name) }
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.delete(null_name) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
+      end
+    end
   end
 
   describe "#read" do
@@ -365,6 +500,23 @@ RSpec.describe_current do
       it { expect(reading.last.offset).to eq(19) }
       it { expect(reading.first.offset).to eq(0) }
     end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_consumer)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.read(null_name, 0, 1) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_consumer)
+      end
+    end
   end
 
   describe "#create_partitions and #cluster_info" do
@@ -405,6 +557,81 @@ RSpec.describe_current do
         expect(details[:partition_count]).to eq(7)
       end
     end
+
+    context "when only validating the partitions upscale" do
+      let(:details) { Karafka::Admin.cluster_info.topics.find { |tp| tp[:topic_name] == name } }
+
+      before do
+        described_class.create(name, 2, 1)
+        described_class.create_partitions(name, 7, validate_only: true)
+      end
+
+      it "expect not to create them" do
+        expect(details[:partition_count]).to eq(2)
+      end
+    end
+
+    context "when only validating the partitions downscale" do
+      before { described_class.create(name, 2, 1) }
+
+      it do
+        expect { described_class.create_partitions(name, 1, validate_only: true) }
+          .to raise_error(Rdkafka::RdkafkaError)
+      end
+    end
+
+    context "when upscaling partitions with the admin timeouts" do
+      let(:rdkafka_calls) { [] }
+      let(:details) { Karafka::Admin.cluster_info.topics.find { |tp| tp[:topic_name] == name } }
+
+      before do
+        described_class.create(name, 2, 1)
+
+        allow_any_instance_of(Rdkafka::Admin)
+          .to receive(:create_partitions)
+          .and_wrap_original do |original, *args, **kwargs|
+            rdkafka_calls << [args, kwargs]
+            original.call(*args, **kwargs)
+          end
+
+        described_class.create_partitions(
+          name,
+          3,
+          operation_timeout_ms: 10_000,
+          request_timeout_ms: 15_000
+        )
+      end
+
+      it { expect(details[:partition_count]).to eq(3) }
+
+      it "expect to pass them to rdkafka" do
+        expect(rdkafka_calls).to eq(
+          [
+            [
+              [name, 3],
+              { validate_only: false, operation_timeout_ms: 10_000, request_timeout_ms: 15_000 }
+            ]
+          ]
+        )
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.create_partitions(null_name, 2) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
+      end
+    end
   end
 
   describe "#info" do
@@ -419,6 +646,23 @@ RSpec.describe_current do
         info = described_class.info(name)
         expect(info[:partition_count]).to eq(2)
         expect(info[:topic_name]).to eq(name)
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.info(null_name) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
       end
     end
   end
@@ -459,6 +703,23 @@ RSpec.describe_current do
       it "returns them as symbols" do
         expect(topic[:authorized_operations]).to include(:read, :write)
         expect(topic[:authorized_operations]).to all(be_a(Symbol))
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.describe(name, null_name) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
       end
     end
   end
@@ -567,6 +828,23 @@ RSpec.describe_current do
         it { expect(result.find { |r| r[:topic] == name2 }[:offset]).to eq(3) }
       end
     end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.read_partition_offsets({ null_name => [{ partition: 0, offset: :latest }] }) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
+      end
+    end
   end
 
   describe "#delete_records" do
@@ -659,6 +937,23 @@ RSpec.describe_current do
         end
       end
     end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.delete_records(null_name => [{ partition: 0, offset: 1 }]) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
+      end
+    end
   end
 
   describe "#read_watermark_offsets" do
@@ -701,6 +996,23 @@ RSpec.describe_current do
 
       it { expect(offsets.first).to eq(0) }
       it { expect(offsets.last).to eq(10) }
+    end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.read_watermark_offsets(null_name, 0) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
+      end
     end
   end
 
@@ -803,6 +1115,23 @@ RSpec.describe_current do
         expect(result[name2][0]).to eq([0, 0])
         expect(result[name2][1]).to eq([0, 0])
         expect(result[name2][2]).to eq([0, 0])
+      end
+    end
+
+    context "when a topic name has a null byte" do
+      let(:null_name) { "#{SecureRandom.uuid}\0x" }
+      let(:instance) { described_class.new }
+
+      before do
+        allow(described_class).to receive(:new).and_return(instance)
+        allow(instance).to receive(:with_admin)
+      end
+
+      it "expect to raise without calling Kafka" do
+        expect { described_class.read_watermark_offsets({ null_name => [0] }) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(instance).not_to have_received(:with_admin)
       end
     end
   end

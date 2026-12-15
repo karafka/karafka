@@ -22,9 +22,32 @@ module Karafka
         # @param replication_factor [Integer] number of replicas
         # @param topic_config [Hash] topic config details as described in the
         #   `base topic configuration`))
+        # @param validate_only [Boolean] should the broker only validate the request
+        # @param operation_timeout_ms [Integer, nil] broker operation timeout
+        # @param request_timeout_ms [Integer, nil] request timeout
+        # @param braceless_topic_config [Hash] topic config details given without braces
+        # @option braceless_topic_config [String] any topic config name, e.g. `"cleanup.policy"`
         # @see #create
-        def create(topic_name, partition_count, replication_factor, topic_config = {})
-          new.create(topic_name, partition_count, replication_factor, topic_config)
+        def create(
+          topic_name,
+          partition_count,
+          replication_factor,
+          topic_config = {},
+          validate_only: false,
+          operation_timeout_ms: nil,
+          request_timeout_ms: nil,
+          **braceless_topic_config
+        )
+          new.create(
+            topic_name,
+            partition_count,
+            replication_factor,
+            topic_config,
+            validate_only: validate_only,
+            operation_timeout_ms: operation_timeout_ms,
+            request_timeout_ms: request_timeout_ms,
+            **braceless_topic_config
+          )
         end
 
         # @param topic_name [String] topic name
@@ -35,9 +58,24 @@ module Karafka
 
         # @param topic_name [String] topic name
         # @param partition_count [Integer] total number of partitions we expect to end up with
+        # @param validate_only [Boolean] should the broker only validate the request
+        # @param operation_timeout_ms [Integer, nil] broker operation timeout
+        # @param request_timeout_ms [Integer, nil] request timeout
         # @see #create_partitions
-        def create_partitions(topic_name, partition_count)
-          new.create_partitions(topic_name, partition_count)
+        def create_partitions(
+          topic_name,
+          partition_count,
+          validate_only: false,
+          operation_timeout_ms: nil,
+          request_timeout_ms: nil
+        )
+          new.create_partitions(
+            topic_name,
+            partition_count,
+            validate_only: validate_only,
+            operation_timeout_ms: operation_timeout_ms,
+            request_timeout_ms: request_timeout_ms
+          )
         end
 
         # @param name_or_hash [String, Symbol, Hash] topic name or hash with topics and partitions
@@ -87,7 +125,11 @@ module Karafka
       # @param settings [Hash] kafka extra settings (optional)
       #
       # @return [Array<Karafka::Messages::Message>] array with messages
+      #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
       def read(topic_name, partition, count, start_offset = -1, settings = {})
+        validate_topic_names!([topic_name])
+
         messages = []
         tpl = Rdkafka::Consumer::TopicPartitionList.new
         low_offset, high_offset = nil
@@ -174,11 +216,49 @@ module Karafka
       # @param replication_factor [Integer] number of replicas
       # @param topic_config [Hash] topic config details as described here:
       #   https://kafka.apache.org/documentation/#topicconfigs
+      # @param validate_only [Boolean] when true, the broker only validates the request and does
+      #   not create the topic
+      # @param operation_timeout_ms [Integer, nil] how long the broker waits for the topic creation
+      #   to complete before it responds (librdkafka default when nil)
+      # @param request_timeout_ms [Integer, nil] overall request timeout (librdkafka default when
+      #   nil)
+      # @param braceless_topic_config [Hash] topic config details given without braces, e.g.
+      #   `create("t", 1, 1, "cleanup.policy" => "compact")`, merged into `topic_config`
+      # @option braceless_topic_config [String] any topic config name, e.g. `"cleanup.policy"`
       #
       # @return [void]
-      def create(topic_name, partition_count, replication_factor, topic_config = {})
+      #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
+      #
+      # @example Check that a topic could be created without creating it
+      #   Karafka::Admin::Topics.create("events", 6, 3, validate_only: true)
+      def create(
+        topic_name,
+        partition_count,
+        replication_factor,
+        topic_config = {},
+        validate_only: false,
+        operation_timeout_ms: nil,
+        request_timeout_ms: nil,
+        **braceless_topic_config
+      )
+        validate_topic_names!([topic_name])
+
+        topic_config = topic_config.merge(braceless_topic_config) unless braceless_topic_config.empty?
+
         with_admin do |admin|
-          handler = admin.create_topic(topic_name, partition_count, replication_factor, topic_config)
+          handler = admin.create_topic(
+            topic_name,
+            partition_count,
+            replication_factor,
+            topic_config,
+            validate_only: validate_only,
+            operation_timeout_ms: operation_timeout_ms,
+            request_timeout_ms: request_timeout_ms
+          )
+
+          # A validated topic is never created, so there is no result to wait for
+          next handler.wait(max_wait_timeout_ms: max_wait_time_ms) if validate_only
 
           with_re_wait(
             -> { handler.wait(max_wait_timeout_ms: max_wait_time_ms) },
@@ -187,12 +267,16 @@ module Karafka
         end
       end
 
-      # Deleted a given topic
+      # Deletes a given topic
       #
       # @param topic_name [String] topic name
       #
       # @return [void]
+      #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
       def delete(topic_name)
+        validate_topic_names!([topic_name])
+
         with_admin do |admin|
           handler = admin.delete_topic(topic_name)
 
@@ -207,11 +291,36 @@ module Karafka
       #
       # @param topic_name [String] topic name
       # @param partition_count [Integer] total number of partitions we expect to end up with
+      # @param validate_only [Boolean] when true, the broker only validates the request and does
+      #   not add the partitions
+      # @param operation_timeout_ms [Integer, nil] how long the broker waits for the partitions to
+      #   be created before it responds (librdkafka default when nil)
+      # @param request_timeout_ms [Integer, nil] overall request timeout (librdkafka default when
+      #   nil)
       #
       # @return [void]
-      def create_partitions(topic_name, partition_count)
+      #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
+      def create_partitions(
+        topic_name,
+        partition_count,
+        validate_only: false,
+        operation_timeout_ms: nil,
+        request_timeout_ms: nil
+      )
+        validate_topic_names!([topic_name])
+
         with_admin do |admin|
-          handler = admin.create_partitions(topic_name, partition_count)
+          handler = admin.create_partitions(
+            topic_name,
+            partition_count,
+            validate_only: validate_only,
+            operation_timeout_ms: operation_timeout_ms,
+            request_timeout_ms: request_timeout_ms
+          )
+
+          # Validated partitions are never added, so there is no result to wait for
+          next handler.wait(max_wait_timeout_ms: max_wait_time_ms) if validate_only
 
           with_re_wait(
             -> { handler.wait(max_wait_timeout_ms: max_wait_time_ms) },
@@ -228,6 +337,8 @@ module Karafka
       #
       # @return [Array<Integer, Integer>, Hash] when querying single partition returns array with
       #   low and high watermark offsets, when querying multiple returns nested hash
+      #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
       #
       # @example Query single partition
       #   Karafka::Admin::Topics.read_watermark_offsets('events', 0)
@@ -249,6 +360,8 @@ module Karafka
       def read_watermark_offsets(name_or_hash, partition = nil)
         # Normalize input to hash format
         topics_with_partitions = partition ? { name_or_hash => [partition] } : name_or_hash
+
+        validate_topic_names!(topics_with_partitions.keys)
 
         low_specs = {}
         high_specs = {}
@@ -322,6 +435,7 @@ module Karafka
       #   - `:timestamp` [Integer] (-1 when not applicable)
       #   - `:leader_epoch` [Integer, nil]
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
       # @raise [Rdkafka::RdkafkaError] on per-partition errors or connection issues
       #
       # @note The specs must be passed as an explicit hash (in curly braces). Ruby parses a
@@ -354,6 +468,8 @@ module Karafka
       #     { 'events' => [{ partition: 0, offset: 1_700_000_000_000 }] }
       #   )
       def read_partition_offsets(topic_partition_offsets, isolation_level: nil)
+        validate_topic_names!(topic_partition_offsets.keys)
+
         with_admin do |admin|
           handle = admin.list_offsets(topic_partition_offsets, isolation_level: isolation_level)
           handle.wait(max_wait_timeout_ms: max_wait_time_ms).offsets
@@ -375,6 +491,7 @@ module Karafka
       #   - `:partition` [Integer]
       #   - `:offset` [Integer] the new low watermark offset of the partition
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
       # @raise [Rdkafka::RdkafkaTopicPartitionListError] on a per-partition error (e.g.
       #   `offset_out_of_range` when the offset is above the high watermark). Its message names
       #   the failed topic and partition and its `#topic_partition_list` holds the result (new
@@ -401,6 +518,8 @@ module Karafka
       #   #   { topic: 'events', partition: 1, offset: 250 }
       #   # ]
       def delete_records(topic_partition_offsets)
+        validate_topic_names!(topic_partition_offsets.keys)
+
         report = with_admin do |admin|
           admin
             .delete_records(topic_partition_offsets)
@@ -426,12 +545,15 @@ module Karafka
       #
       # @param topic_name [String] name of the topic we're interested in
       # @return [Hash] topic metadata info hash
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
       # @raise [Rdkafka::RdkafkaError] `unknown_topic_or_part` if requested topic is not found
       #
       # @note This query is much more efficient than doing a full `#cluster_info` + topic lookup
       #   because it does not have to query for all the topics data but just the topic we're
       #   interested in
       def info(topic_name)
+        validate_topic_names!([topic_name])
+
         with_admin do |admin|
           admin
             .metadata(topic_name)
@@ -465,6 +587,8 @@ module Karafka
       #
       # @note Even if you request one topic, the result is always an array.
       #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
+      #
       # @example Describe a topic
       #   Karafka::Admin::Topics.describe('events').first
       #   # => {
@@ -491,6 +615,8 @@ module Karafka
         topic_names = topic_names.flatten
 
         return [] if topic_names.empty?
+
+        validate_topic_names!(topic_names)
 
         report = with_admin do |admin|
           admin

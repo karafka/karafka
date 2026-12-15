@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Karafka::Admin.describe_consumer_groups should report a running consumer group as stable, with
-# its live member holding all the partitions and with the coordinator broker.
+# Karafka::Admin.describe_consumer_groups should report a running classic consumer group as stable,
+# with its live member holding all the partitions and with the coordinator broker.
 
 setup_karafka
 
@@ -32,6 +32,7 @@ live = DT[:live]
 
 assert_equal DT.group, live[:group_id]
 assert_equal :stable, live[:state]
+assert_equal :classic, live[:type]
 assert_equal 1, live[:members].size
 assert live[:coordinator][:id].is_a?(Integer), live[:coordinator]
 
@@ -39,4 +40,11 @@ member = live[:members].first
 
 assert member[:member_id].is_a?(String), member
 assert member[:host].is_a?(String), member
+assert_equal Encoding::UTF_8, live[:group_id].encoding
+assert_equal Encoding::UTF_8, live[:partition_assignor].encoding
+assert_equal Encoding::UTF_8, live[:coordinator][:host].encoding
+assert_equal Encoding::UTF_8, member[:member_id].encoding
+assert_equal Encoding::UTF_8, member[:client_id].encoding
+assert_equal Encoding::UTF_8, member[:host].encoding
+assert_equal [Encoding::UTF_8], member[:assignment].keys.map(&:encoding)
 assert_equal({ DT.topic => [0, 1] }, member[:assignment])

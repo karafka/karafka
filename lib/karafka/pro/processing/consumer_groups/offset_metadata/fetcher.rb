@@ -59,6 +59,7 @@ module Karafka
               @mutexes = {}
               @clients = {}
               @tpls = {}
+              @mutex = Mutex.new
             end
 
             # Registers a client of a given subscription group, so we can use it for queries later
@@ -66,11 +67,21 @@ module Karafka
             # @param client [Karafka::Connection::ConsumerGroups::Client]
             # @note Since we store the client reference and not the underlying rdkafka consumer
             #   instance, we do not have to deal with the recovery as it is abstracted away
+            # @note Listeners of many subscription groups register in parallel and workers read
+            #   these hashes without a lock, so we never mutate them in place. We publish new
+            #   copies instead. Without a GVL (JRuby) in-place writes can lose entries.
             def register(client)
-              @clients[client.subscription_group] = client
-              # We use one mutex per SG because independent SGs can query in parallel
-              @mutexes[client.subscription_group] = Mutex.new
-              @tpls[client.subscription_group] = {}
+              subscription_group = client.subscription_group
+
+              @mutex.synchronize do
+                @clients = @clients.merge(subscription_group => client)
+                # We use one mutex per SG because independent SGs can query in parallel. We keep
+                # the existing one, so a worker that holds it still excludes the others.
+                @mutexes = @mutexes.merge(
+                  subscription_group => @mutexes.fetch(subscription_group) { Mutex.new }
+                )
+                @tpls = @tpls.merge(subscription_group => {})
+              end
             end
 
             # Queries or retrieves from cache the given offset metadata for the selected partition
@@ -106,7 +117,7 @@ module Karafka
             #   that we want to clear.
             def clear(subscription_group)
               @mutexes.fetch(subscription_group).synchronize do
-                @tpls[subscription_group].clear
+                update_cache(subscription_group) { {} }
               end
             end
 
@@ -123,10 +134,12 @@ module Karafka
             # @param cache [Boolean] should we return cached data if present
             def fetch(topic, cache)
               subscription_group = topic.subscription_group
-              t_tpls = @tpls.fetch(subscription_group, false)
-              t_tpl = t_tpls[topic]
 
-              return t_tpl if t_tpl && cache
+              if cache
+                t_tpl = @tpls.fetch(subscription_group)[topic]
+
+                return t_tpl if t_tpl
+              end
 
               assigned_tpls = @clients.fetch(subscription_group).assignment
               t_tpl = assigned_tpls.to_h.fetch(topic.name, false)
@@ -141,7 +154,23 @@ module Karafka
                 # While in theory we could lost assignment while being here, this will work and will
                 # return us proper tpl, we do not deal with this case on this layer and report anyhow
                 # There will not be any exception and this will operate correctly
-                t_tpls[topic] = @clients.fetch(subscription_group).committed(rd_tpl).to_h
+                t_tpl = @clients.fetch(subscription_group).committed(rd_tpl).to_h
+
+                update_cache(subscription_group) { |t_tpls| t_tpls.merge(topic => t_tpl) }
+
+                t_tpl
+              end
+            end
+
+            # Publishes a new cache of a given subscription group without mutating the current one,
+            # so workers can read it without a lock
+            #
+            # @param subscription_group [Karafka::Routing::SubscriptionGroup]
+            # @yieldparam t_tpls [Hash] current cache of this subscription group
+            # @yieldreturn [Hash] new cache of this subscription group
+            def update_cache(subscription_group)
+              @mutex.synchronize do
+                @tpls = @tpls.merge(subscription_group => yield(@tpls.fetch(subscription_group)))
               end
             end
           end

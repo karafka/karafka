@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+set -e
+
+# Runs before bin/rspecs, which merges its coverage into this run's and checks the minimum
+rm -rf ./coverage
+
+SPECS_TYPE=regular bundle exec rake test
+
+SPECS_TYPE=pro bundle exec rake test
