@@ -91,6 +91,12 @@ describe Karafka::Declaratives::Builder do
       end
     end
 
+    it "raises on empty bootstrap servers" do
+      assert_raises(Karafka::Errors::InvalidConfigurationError) do
+        builder.topic(:orders) { bootstrap_servers "" }
+      end
+    end
+
     it "raises on invalid values coming from defaults" do
       builder.defaults { partitions 0 }
 

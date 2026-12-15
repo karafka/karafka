@@ -131,7 +131,8 @@ describe Karafka::Declaratives::Topic do
           active: true,
           partitions: 10,
           replication_factor: 3,
-          details: { "retention.ms": 604_800_000 }
+          details: { "retention.ms": 604_800_000 },
+          bootstrap_servers: nil
         },
         topic.to_h
       )

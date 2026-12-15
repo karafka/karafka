@@ -89,13 +89,14 @@ module Karafka
         @details.merge!(entries.transform_keys(&:to_sym))
       end
 
-      # @return [Hash] hash representation matching the old Config struct's to_h output
+      # @return [Hash] hash representation of the declaration
       def to_h
         {
           active: @active,
           partitions: @partitions,
           replication_factor: @replication_factor,
-          details: @details
+          details: @details,
+          bootstrap_servers: @bootstrap_servers
         }
       end
     end

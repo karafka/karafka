@@ -207,6 +207,7 @@ en:
         declaratives.active_format: needs to be either true or false
         declaratives.replication_factor_format: needs to be more or equal to 1
         declaratives.details_format: needs to be a hash with only symbol keys
+        declaratives.bootstrap_servers_format: needs to be nil or a non-empty string
 
     current_attributes:
       missing: needs to be present
