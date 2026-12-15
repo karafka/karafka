@@ -50,6 +50,9 @@ module Karafka
 
       # Creates needed number of forks, installs signals and starts supervision
       def run
+        # Checked here too, not only in the CLI, so a direct run fails before any work
+        Karafka::Swarm.ensure_supported!
+
         # Validate the CLI provided options the same way as we do for the regular server
         cli_contract.validate!(
           activity_manager.to_h,
@@ -94,8 +97,9 @@ module Karafka
           control
         end
 
-      # If the cli contract validation failed reraise immediately and stop the process
-      rescue Karafka::Errors::InvalidConfigurationError => e
+      # If swarm is not supported or the cli contract validation failed reraise immediately and
+      # stop the process
+      rescue Karafka::Errors::UnsupportedOptionError, Karafka::Errors::InvalidConfigurationError => e
         raise e
       # If anything went wrong during supervision, signal this and die
       # Supervisor is meant to be thin and not cause any issues. If you encounter this case
@@ -120,7 +124,19 @@ module Karafka
       # Keeps the lock on the queue so we control nodes only when it is needed
       # @note We convert to seconds since the queue timeout requires seconds
       def lock
-        @queue.pop(timeout: supervision_interval / 1_000.0)
+        @queue.pop(timeout: lock_timeout / 1_000.0)
+      end
+
+      # @return [Numeric] ms to wait for an event before the next control. Shorter than the
+      #   supervision interval when a dead node is due for a restart earlier, as no event wakes
+      #   us up for that.
+      def lock_timeout
+        @mutex.synchronize do
+          # Nodes are not restarted in those states
+          return supervision_interval if @quieting || @stopping
+
+          [supervision_interval, manager.restart_backoff].compact.min
+        end
       end
 
       # Frees the lock on events that could require nodes control

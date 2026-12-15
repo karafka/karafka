@@ -5,9 +5,18 @@
 
 setup_karafka
 
+DefaultsConsumer = Class.new(Karafka::BaseConsumer)
+TopicConsumer = Class.new(Karafka::BaseConsumer)
+
 draw_routes(create_topics: false) do
   defaults do
     manual_offset_management false
+    consumer DefaultsConsumer
+    max_messages 50
+    max_wait_time 500
+    initial_offset "latest"
+    consumer_persistence false
+    kafka("bootstrap.servers": "defaults:9092")
   end
 
   subscription_group do
@@ -21,11 +30,20 @@ draw_routes(create_topics: false) do
   topic "topic2" do
     consumer Class.new(Karafka::BaseConsumer)
   end
+
+  topic "topic3" do
+    consumer TopicConsumer
+    max_messages 7
+    max_wait_time 77
+    initial_offset "earliest"
+    consumer_persistence true
+    kafka("bootstrap.servers": "topic:9092")
+  end
+
+  topic "topic4"
 end
 
-t1 = Karafka::App.routes.first.topics.first
-t2 = Karafka::App.routes.first.topics.last
-t3 = Karafka::App.routes.last.topics.last
+t1, t2, t3, t4 = Karafka::App.routes.first.topics.to_a
 
 assert t1.dead_letter_queue?
 assert t1.manual_offset_management?
@@ -33,5 +51,18 @@ assert t1.manual_offset_management?
 assert !t2.dead_letter_queue?
 assert !t2.manual_offset_management?
 
-assert !t3.dead_letter_queue?
-assert !t3.manual_offset_management?
+assert_equal TopicConsumer, t3.consumer
+assert_equal 7, t3.max_messages
+assert_equal 77, t3.max_wait_time
+assert_equal "earliest", t3.initial_offset
+assert_equal true, t3.consumer_persistence
+assert_equal({ "bootstrap.servers": "topic:9092" }, t3.kafka)
+
+assert_equal DefaultsConsumer, t4.consumer
+assert_equal 50, t4.max_messages
+assert_equal 500, t4.max_wait_time
+assert_equal "latest", t4.initial_offset
+assert_equal false, t4.consumer_persistence
+assert_equal({ "bootstrap.servers": "defaults:9092" }, t4.kafka)
+assert !t4.dead_letter_queue?
+assert !t4.manual_offset_management?

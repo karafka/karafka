@@ -107,9 +107,14 @@ module Karafka
           #
           # @param consumer [Karafka::BaseConsumer] consumer that failed
           # @param error [StandardError] error from the failure
+          # @note Errors tracker is updated under the coordinator lock because with virtual
+          #   partitions many workers can fail at the same time and the tracker is not thread-safe
           def failure!(consumer, error)
-            super
-            @errors_tracker << error
+            synchronize do
+              super
+              @errors_tracker << error
+            end
+
             collapse_until!(@last_message.offset + 1)
           end
 
@@ -171,7 +176,7 @@ module Karafka
           def active_within?(interval)
             # its always active if there's any job related to this coordinator that is still
             # enqueued or running
-            return true if @running_jobs.values.any?(:positive?)
+            return true if @running_jobs.values.any?(&:positive?)
 
             # Otherwise we check last time any job of this coordinator was active
             @changed_at + interval > monotonic_now

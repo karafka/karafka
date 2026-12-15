@@ -3,35 +3,124 @@
 ## 2.6.2 (Unreleased)
 - **[Breaking]** Remove the routing `config(...)` topic DSL (the declaratives bridge). Declarative topic structure (partitions, replication factor, Kafka-level config) is now defined exclusively via the standalone declaratives DSL (`Karafka::App.declaratives.draw { topic(name) { partitions ...; replication_factor ...; config(...) } }`), fully independent from routing. Move any `config(...)` calls out of your `routes.draw` topic blocks into a `declaratives.draw` block. Declarative topics are now validated at declaration time inside `declaratives.draw`, and when `strict_declarative_topics` is enabled a routed topic counts as managed only when it has an active declaration in the declaratives repository.
 - **[Breaking]** [Pro] Stop declaring the recurring tasks and scheduled messages broker topics as a side effect of routing. Enabling the feature in routing (`recurring_tasks(true)` / `scheduled_messages(name)`) no longer auto-registers the feature's declarative topics; instead declare them explicitly in your declaratives block via the matching `recurring_tasks(true)` / `scheduled_messages(name)` calls (e.g. `Karafka::App.declaratives.draw { recurring_tasks(true) }`). The feature still ships the required functional topic configuration (compaction/retention and, for scheduled messages, the matched partition count), but no longer hardcodes the replication factor - it now falls back to `declaratives.defaults` (or an explicit per-topic override), so production replication is no longer silently set to 1. If you rely on `karafka topics` commands to manage these topics, add the declaratives call; runtime consumption is unaffected.
+- **[EOL]** Drop Ruby 3.2 support; require Ruby 3.3+.
+- **[EOL]** Drop Rails 7.0 and 7.1 compatibility; require Rails 7.2+.
 - **[Feature]** Add `Instrumentation::Vendors::NewRelic::MetricsListener` for publishing Karafka metrics to New Relic. Context is encoded in the metric name, as New Relic custom metrics do not support tags (svyatmuzyka).
 - **[Feature]** Add `karafka info --extended`, printing the routing tree, global app config and effective Kafka config, with sensitive values redacted.
 - **[Feature]** Add `Kubernetes::ReadinessListener`, serving a readiness probe that reports healthy once all subscription groups poll and not-ready on shutdown or quieting, so pods drain before exiting.
 - **[Feature]** Allow the `--include`/`--exclude` CLI server filters to accept wildcard patterns (e.g. `--exclude-consumer-groups app-a-*`), including topics discovered at runtime by Pro routing patterns.
-- **[Feature]** Add `Karafka::Admin.list_consumer_groups`, a read-only listing of every consumer group in the cluster with its cooked state (`:stable`, `:empty`, `:dead`, `:preparing_rebalance`, `:completing_rebalance`, `:unknown`). Requires karafka-rdkafka `>= 0.30.0`.
+- **[Feature]** Add `Karafka::Admin.list_consumer_groups` to list every consumer group in the cluster with its state, with UTF-8 ids. Requires karafka-rdkafka `>= 0.31.0`.
+- **[Feature]** Add `Karafka::Admin.describe_consumer_groups` to read consumer groups' state, protocol type (`:classic`, KIP-848 `:consumer` or `:unknown`), coordinator, assignor and members, with UTF-8 ids. A non-UTF-8 or null-byte id raises `Karafka::Errors::InvalidConfigurationError`. Requires karafka-rdkafka `>= 0.31.0`.
+- **[Feature]** Add `Karafka::Admin.describe_cluster` and `.describe_topics` to read the cluster id, controller, brokers with racks, topic ids, partition leaders and replicas, and optionally the authorized operations. Requires karafka-rdkafka `>= 0.31.0`.
+- **[Feature]** Add `Karafka::Admin.delete_records` to delete the messages of given partitions below a given offset (or all of them with `:end`) by moving their low watermark. It is destructive and irreversible.
+- **[Feature]** Add `Karafka::Admin.delete_consumer_group_offsets` to delete a consumer group's committed offsets for given topics or partitions, keeping the consumer group and its other offsets. Raises `Karafka::Errors::ConsumerGroupSubscribedToTopicError` for topics the consumer group is subscribed to.
+- **[Feature]** [Pro] Add Virtual Partitions Estimator, a console API that samples a topic and estimates how well Virtual Partitions would parallelize it. Results can be saved as a versioned JSON report (`target_file:`) and displayed with `karafka vps report`.
+- **[Feature]** Add `Admin::Configs::Config#source` (e.g. `:dynamic_topic_config`, `:dynamic_broker_config`, `:default_config`), also on synonyms, telling a value set on the topic from one inherited from the broker or a built-in default. Requires karafka-rdkafka `>= 0.32.1`.
+- **[Feature]** [Pro] Add `Karafka::Pro::Admin::DeadLetterQueues.copy` to replay DLQ messages (all, or given partitions and an offset range) back to their source topic and partition with their key and original headers, or to a given topic. Each copy increments a `replay_count` header.
+- **[Feature]** Add `Karafka::Admin.read_committed_offsets` to read all committed offsets of given consumer groups (`{ group_id => { topic => { partition => offset } } }`) without listing their topics.
+- **[Feature]** Add `validate_only:`, `operation_timeout_ms:` and `request_timeout_ms:` to `Karafka::Admin.create_topic` and `.create_partitions` (and their `Admin::Topics` counterparts). With `validate_only: true` the broker only validates the request. Requires karafka-rdkafka `>= 0.32.0`.
 - [Enhancement] Defer default log file creation until the first write and keep logging working (to stdout) when the log file cannot be created or written, e.g. on read-only filesystems (ydah).
-- [Enhancement] Build `Setup::DefaultsInjector` (and its Pro extension) on top of `Karafka::Core::Configurable::Injector` so the kafka defaults injection uses the shared ecosystem pattern. Behavior is unchanged. Requires karafka-core `>= 2.6.3`.
-- [Maintenance] Cover the `:max_timestamp` and Integer-timestamp `Admin#read_partition_offsets` offset modes with integration specs.
-- [Maintenance] Cover the untested New Relic `MetricsListener` paths with integration specs: revoked and shutdown metrics, overridden listener methods, and an empty metrics list.
-- [Maintenance] [Pro] Cover the `JobsQueue` per-group semaphore growth fix under LRJ and async-locking workloads with integration specs.
-- [Maintenance] Run the Rails 8.0 transactional ActiveJob integration spec against Rails `8.0.3`. It was pinned to Rails `7.2.2.1`, so it duplicated the 7.2 run.
+- [Enhancement] Stop allocating 6 objects per consumed message: build the default topic deserializers only once and read `max_messages` once per poll batch.
+- [Enhancement] Stop allocating a keyword `Hash` per consumed message when building its metadata.
+- [Enhancement] Log only the top two backtrace lines for `librdkafka.error` in the `LoggerListener`, so unreachable brokers no longer flood the logs.
+- [Enhancement] Include the topic, partition and offset from librdkafka error details (e.g. a message that failed to decompress) in `LoggerListener` error logs. Only librdkafka errors are used, and the consumer's own context takes precedence.
+- [Enhancement] Instrument `client.topics.unknown` and log it at the info level when a subscribed topic does not exist yet and `allow.auto.create.topics` is on, instead of ignoring it silently.
+- [Enhancement] Support the `:group` resource type (Kafka's `GROUP`) in `Karafka::Admin::Configs` to describe and alter consumer group configs, e.g. `consumer.session.timeout.ms` and `consumer.heartbeat.interval.ms`, which `group.protocol: "consumer"` (KIP-848) does not take from the client config.
+- [Enhancement] Instrument `filtering.expired` once per filtering run when Pro `expire_in` drops messages (count and first/last offset), and log it in the `LoggerListener`. Messages fetched again (e.g. after a retry) are reported again.
+- [Enhancement] Report librdkafka consumer errors for a partition (e.g. a message that cannot be built, `msg_size_too_large`) as `connection.client.poll.error` on `error.occurred`, with `topic`, `partition` and `offset` in the error `details`. Consumption does not change.
+- [Enhancement] Publish failed offset commits (also async ones) on `error.occurred` as `connection.client.commit_offsets.error`, and successful ones as `client.offsets.committed`. Results Karafka handles (`no_offset`, a commit after a lost assignment) are not reported. Requires karafka-rdkafka `>= 0.32.3`.
+- [Enhancement] Speed up `Admin::ConsumerGroups#seek` on topics with many partitions.
+- [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
+- [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
+- [Change] Require `karafka-rdkafka` `>=` `0.32.2`: lag and offset reads pass the partition list of `Admin#list_consumer_group_offsets` as the `topic_partition_list:` keyword, required since 0.32.1 (0.32.2 is the same code, released with Sigstore attestations).
+- [Change] Require `karafka-rdkafka` `>=` `0.32.0`. Report a failed consumer close (e.g. after a static membership conflict fenced the consumer) as `librdkafka.error` on `error.occurred` instead of dropping it. Polling usually reports the fatal error first, so it is reported twice: as `connection.client.poll.error` and on close.
+- [Change] Fail `karafka topics align` and `migrate` (exit 1) when an existing declarative topic has config keys the cluster does not know (e.g. a typo), naming them, instead of skipping them silently. `plan` lists such keys as unknown and fails too.
+- [Change] Raise `Karafka::Errors::ConsumerGroupNotEmptyError` when `Karafka::Admin` changes the offsets of a consumer group with active members, instead of silently leaving them unchanged. With an external consumer client, offsets are read and changed for the queried consumer group, not the client's own.
+- [Change] Apply the routing `defaults` block to consumer-group topics only. Share-group topics get no defaults, so consumer-group-only calls in it (e.g. `config(...)`, `dead_letter_queue`) no longer raise `NoMethodError` when a share group is drawn.
+- [Change] Require `karafka-core` `>=` `2.6.8`.
+- [Change] Apply `strict_declarative_topics` to share-group topics too: each one needs an active declaration in `declaratives.draw`, made before `routes.draw`.
+- [Change] Add `#dispatch_to_dead_letter_queue` and, in Pro, `#enhance_dead_letter_queue_message` as the preferred names of the consumer `#dispatch_to_dlq` and `#enhance_dlq_message`. The old names stay supported.
+- [Change] Reject a `nil` or empty `bootstrap.servers` (e.g. from an unset ENV variable) when drawing routes, instead of only checking that the key exists. Such a server used to boot and consume nothing. Apps that set it to `nil` in tests must set a placeholder string.
+- [Change] Name Kafka `GROUP` resources `group` in `Karafka::Admin`: `Admin::Acl` resource type `:consumer_group` is now `:group` (ACLs returned by `Acl.describe` and `Acl.all` have `:group` too), and `Admin::Configs::Config#source` returns `:group_config` instead of `:consumer_group_config`.
+- [Change] In OSS, start the `NotImplementedError` raised when scheduling a future Active Job by naming Karafka Pro, and, when it is raised while handling an error (e.g. Rails `retry_on` with a wait), name that error too.
+- [Change] Fail setup when the root `max_wait_time` is below 10, the minimum routing already requires, instead of failing later on every topic that inherits it.
 - [Maintenance] Foundational work for Kafka share groups (KIP-932) is in progress (routing layer, consumer class hierarchy, config seams). Not usable yet - share groups can be described in routing but cannot run.
-- [Maintenance] Move consumer-group-specific connection internals under a new `Connection::ConsumerGroups` namespace to prepare for KIP-932 share groups, leaving mode-agnostic plumbing at the `Connection` root. These are internal, non-public constants, so no aliases are kept at the old paths.
-- [Maintenance] Cover with an integration spec that a forceful shutdown does not reopen the clients of still running listeners.
+- [Maintenance] 2.6.2.alpha1 was published without a Sigstore attestation because signing failed in the release workflow.
+- [Maintenance] Stop the release when gem signing fails, instead of publishing the gem without a Sigstore attestation.
+- [Fix] [Pro] Do not let healthy KIP-848 (`group.protocol=consumer`) multiplexed listeners that never received an assignment (e.g. with more listeners than partitions) block dynamic scaling. They are now scaled down instead of kept alive.
 - [Fix] Stop `CoordinatorsBuffer#@coordinators` from growing unbounded across rebalances by dropping a topic entry on revoke once it tracks no partitions (mirrors `PausesManager#delete`).
-- [Fix] Use `::JSON.parse` instead of `::ActiveSupport::JSON.decode` in the ActiveJob deserializer, so consuming ActiveJob messages keeps working under the json gem `>= 3.0` (where `ActiveSupport::JSON.decode` passes a now-invalid second argument to `JSON.parse`).
-- [Fix] [Pro] Consumer-group lag compensation now honours the read_committed isolation level when refreshing end offsets (karafka-rdkafka `>= 0.30.0` fixes `Admin#list_offsets` to stop ignoring it), so an in-flight transaction on a paused partition no longer transiently overstates the compensated lag by the number of uncommitted messages.
-- [Fix] [Pro] Stabilize the `Karafka::Admin::Recovery` `read_committed_offsets` no-offsets integration spec against a fresh CI broker.
-- [Fix] Stabilize the `Karafka::Admin::Acl` `#create`/`#describe` specs against asynchronous ACL propagation on slow CI.
-- [Fix] Stabilize the empty-topic `read_watermark_offsets` specs against a broker leader-election race.
+- [Fix] Use `::JSON.parse` in the ActiveJob deserializer, so consuming ActiveJob messages works with the json gem `>= 3.0`.
+- [Fix] [Pro] Honour the read_committed isolation level in consumer-group lag compensation, so an in-flight transaction no longer overstates the lag (needs karafka-rdkafka `>= 0.30.0`).
+- [Fix] Run the `Karafka::Server.stop` sequence once when two stops are requested at the same time (e.g. TERM then INT on JRuby): the state check and the `stopping` transition are now one atomic step.
+- [Fix] Point the non-Rails `karafka.rb` install template comment to the `karafka install` command instead of the non-existent `karafka:install`.
+- [Fix] Make `karafka console` explain that the `irb` gem must be added to the Gemfile, instead of failing with a Bundler error, when irb is not in the bundle (non-Rails apps on Ruby 4.0+).
+- [Fix] Remove the subscription group error callback only after the consumer is closed, so errors reported while closing it (e.g. a failed close) are published via `error.occurred`.
+- [Fix] Set `Message#received_at` to the moment each message was polled, not the moment its batch was built, so it no longer trails by up to `max_wait_time` on low traffic topics (#2292).
+- [Fix] Stop the listener from failing with `NoMethodError` on JRuby when it checks a subscription group's jobs while workers complete them.
+- [Fix] Stop `#inline_insights` from returning no data on JRuby while another thread adds or evicts partition statistics.
+- [Fix] Restore `InlineInsights::Tracker.exists?`, which raised `NoMethodError` because its delegated `#exists?` was removed.
+- [Fix] Stop `Admin` operations from retrying forever when their result never becomes visible. They now raise `ResultNotVisibleError` after `admin.max_retries_duration`.
+- [Fix] Keep the Datadog `LoggerListener` job types cache consistent on JRuby when many workers fill it at once.
+- [Fix] Reset ActiveJob current attributes also when restoring them from the job payload fails part way, so they no longer stay on the worker thread. Attributes the consumer does not declare are now skipped and a non-Hash attributes payload raises `Karafka::Errors::InvalidConfigurationError`.
+- [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a consumer group id passed to the `Karafka::Admin` consumer group methods has a null byte, instead of acting on the consumer group named by the part before it (e.g. deleting it).
+- [Fix] [Pro] Stop an LRJ retry pause from staying paused forever when the listener resumed the partition before the client pause landed.
+- [Fix] [Pro] Validate all four schedule headers of scheduled messages. Only the cancel headers were checked, so a schedule missing `schedule_target_topic` passed and one missing `schedule_target_epoch` raised `KeyError`.
+- [Fix] Stop forceful shutdown from using a listener's client from two threads at once on JRuby. A listener still running after termination now keeps its client open and is reported via `connection.listener.shutdown.skipped`.
+- [Fix] [Pro] Stop Virtual Partitions on JRuby from raising `ConcurrencyError` in consumers and resetting the listener when several workers of one partition record processing times at once.
+- [Fix] Stop routing `defaults` from overwriting a topic's own `consumer`, `kafka`, `max_messages`, `max_wait_time`, `initial_offset` and `consumer_persistence`.
+- [Fix] Stop routing `kafka(inherit: true, ...)` from changing the given settings hash. A frozen hash raised `FrozenError` and a hash shared by many topics stopped inheriting the root `kafka` settings after the first topic.
+- [Fix] Fail `karafka topics` `plan`, `migrate`, `align`, `create`, `delete`, `repartition` and `reset` (exit 1) before any change when a declarative topic, also a missing or skipped one, has config keys unknown to the cluster. They now need `DescribeConfigs` on declared topics with config. With no topic to describe, new topics are checked only when `Create` is allowed on them.
+- [Fix] In independent DLQ, a message that failed after a recovered one in the same batch saw `#attempt` `0` and got one retry more than `max_retries`. In Pro, a custom DLQ `strategy:` also saw the errors of the recovered message.
+- [Fix] Make the Datadog `LoggerListener` finish its own job span, not the active one, also on job errors. With dd-trace-rb's Karafka integration active too (e.g. `datadog/auto_instrument`), jobs nested into one never-ending trace and memory grew without limit. It now warns once when both are active.
+- [Fix] Log `lag_compensation.refresher.error` in the Datadog `LoggerListener` through `Karafka.logger` at `warn` level, not to stderr via `Kernel#warn`.
+- [Fix] Treat `allow.auto.create.topics` as on only when it is `true` or `"true"`. Any other value (e.g. `"false"`) now reports a missing subscribed topic as an error instead of waiting with a "Waiting for it to be created" log. This includes values librdkafka reads as true, e.g. `1` and `"TRUE"`.
+- [Fix] State the real minimum (10) in the routing `max_wait_time` validation error. It said "bigger than 0" for values from 1 to 9 that the rule rejects.
+- [Fix] Remove the `**args` parameter and its documented `kafka:` option from the top-level routing `subscription_group`. They never worked: any keyword argument raised a generic `ArgumentError`. Keyword arguments now raise `ArgumentError: no keywords accepted`.
+- [Fix] Give each swarm node its own stable `transactional.id` (`<transactional.id>_<node id>`, as with `group.instance.id`), so nodes of a swarm with a transactional default producer no longer fence each other. A swarm with one node keeps the configured id.
+- [Fix] [Pro] Use the producer set in `swarm.node.after_fork` for scheduled messages and recurring tasks when they use the default producer, instead of the node producer it replaced.
+- [Fix] Reject topics whose names differ only by namespacing style (e.g. `a.b` and `a_b`) in one consumer group or share group also when other namespaced topics follow them. With `strict_topics_namespacing` on, a later namespaced topic without such a collision hid the error.
+- [Fix] Keep topics drawn without an explicit `subscription_group` in one default subscription group of their consumer group, also with a `subscription_group` block between them, so such routes get fewer subscription groups and Kafka connections. With Pro, those topics also keep the consumer-group-level `multiplexing` settings.
+- [Fix] [Pro] Keep a topic's own `pause(...)` over a routing `defaults` `pause(...)`. Before, the defaults replaced it, also on the Web UI reports topic, the Recurring Tasks schedules topic and Parallel Segments topic copies.
+- [Fix] Make routing and config validation stricter: reject topic, group and client id names spanning many lines, the `.` and `..` topic names, topic names over 249 characters, and topic consumers that are not a class or class name (e.g. an instance), at boot instead of later.
+- [Fix] Stop one idle or slow connection from blocking the Kubernetes liveness and readiness probe server until it closes: read the request line within `client_read_timeout` (new listener option, 5 seconds by default) and up to 8 KB, then close the connection, so later probes are answered again.
+- [Fix] [Pro] Report a `virtual_partitions` `partitioner` that does not respond to `#call` (e.g. `partitioner: :key`) as a validation error instead of failing with `KeyError`, and say that `delay_by` and `expire_in` need a positive integer (0 is rejected).
+- [Fix] [Pro] Report an empty swarm `nodes` (`swarm(nodes: [])` or `swarm(nodes: {})`) as a validation error instead of failing with `NoMethodError`.
+- [Fix] [Pro] Accept a beginless swarm `nodes` range (e.g. `swarm(nodes: ..2)`) as starting at node 0 instead of failing with `RangeError`, as endless ranges (`1..`) already are.
+- [Fix] [Pro] Report an open partitions range in swarm direct assignments (e.g. `swarm(nodes: { 0 => ..2 })` or `{ 0 => 3.. }`) as a validation error instead of raising `TypeError` or hanging when assignments are built.
+- [Fix] [Pro] Unsubscribe again before closing a dynamic multiplexing listener that was scaled down and then scaled up. Before, such a listener skipped the unsubscribe on each later stop.
+- [Fix] [Pro] Do not judge a dynamic multiplexing listener restarted by an upscale on the statistics of its previous consumer. Before, it could be scaled down again at once, before it got an assignment, and cycle between up and down.
+- [Fix] Raise `InvalidLicenseTokenError` on JRuby for a license token whose ciphertext is not below the public key modulus (e.g. one signed with another key). Before, a Java `DataLengthException` or `ArrayIndexOutOfBoundsException` was raised.
+- [Fix] Raise `Karafka::Errors::ConsumerGroupNotEmptyError` from `Karafka::Admin.delete_consumer_group` and `.rename_consumer_group` for a consumer group with active members. `rename_consumer_group` now fails before it copies any offsets.
+- [Fix] Restart a dead Swarm node once `node_restart_timeout` (5 s) passes. Before, the restart waited for the next supervision check, up to `supervision_interval` (30 s), leaving static membership partitions idle for that long.
+- [Fix] [Pro] Pass the topic and partition given to routing `filtering.filters` to the filter factories. Before, it called them with no arguments and raised `ArgumentError` for custom `->(topic, partition)` filters, required inline insights, parallel segments and `expire_in`.
+- [Fix] Leave the consumer group on a cooperative-sticky shutdown (classic protocol) also when the group coordinator is slow (about 50 ms or more). Before, the other members got the stopped consumer's partitions only after `session.timeout.ms`.
+- [Fix] [Pro] Stop a rare `can't add a new key into hash during iteration` error in `#consume` when it calls `subscription_groups_coordinator.pause`.
+- [Fix] Write the default logger lines (e.g. `Forceful Karafka server stop` with its blocking details) to stdout and `log/<env>.log` on a forceful shutdown. Before, the forceful exit lost them in `log/<env>.log`, and in stdout when it was a pipe or a file.
+- [Fix] [Pro] Raise `OpenSSL::PKey::RSAError` on JRuby when decrypting a direct mode payload that is not below the private key modulus. Before, a Java `DataLengthException` or `ArrayIndexOutOfBoundsException` was raised.
+- [Fix] [Pro] Stop `#offset_metadata` on JRuby from failing until restart when two or more subscription groups start at the same time. Affected subscription groups raised `KeyError` or `NoMethodError` on every rebalance.
+- [Fix] [Pro] Stop consumer pauses from raising `can't add a new key into hash during iteration` when lag compensation is on and the listener refreshes the lags of long-paused partitions at the same time. Such a pause was not applied and its batch was processed again.
+- [Fix] [Pro] Stop Virtual Partitions on JRuby from losing errors in `errors_tracker` (and rarely raising `ConcurrencyError` instead of the consumer error) when several virtual partitions fail at once, so custom DLQ strategies and collapsed runs that read it see every error.
+- [Fix] [Pro] Raise `Karafka::Errors::DependencyConstraintsError` with the engine (`jruby`) for encryption `mode: :envelope` on JRuby, where it cannot work, instead of asking for an openssl gem upgrade that cannot help.
+- [Fix] Raise fatal librdkafka poll errors (e.g. `fenced_instance_id`, or `unreleased_instance_id` with KIP-848) so the listener resets the client after `reset_backoff`, instead of retrying them and consuming nothing until restart. With two live processes sharing one `group.instance.id`, the reset repeats once per `reset_backoff`.
+- [Fix] Retry a retryable poll error (e.g. `max_poll_exceeded`) at least once, even with `max_wait_time` <= 100 ms or late in a batch, instead of resetting the client and waiting `reset_backoff`. The retry may run up to about 200 ms past `max_wait_time`.
+- [Fix] Instrument the registered `consumer.idle` event on idle runs (e.g. when Pro filtering removed all messages). Report errors raised in the idle flow on `error.occurred` as `consumer.idle.error` instead of `consumer.wrap.error`.
+- [Fix] End the listener reset backoff (`internal.connection.reset_backoff`, 60 seconds by default) after a fetch loop error as soon as Karafka quiets or stops, and stop the listener without joining the consumer group again, so a TERM in this time no longer ends in a forceful shutdown.
+- [Fix] [Pro] Report Arrays of partitions ranges or nested Arrays in swarm direct assignments (e.g. `swarm(nodes: { 0 => [0..2] })`) as a validation error instead of failing every node with `TypeError`.
+- [Fix] Stop waiting the full `max_wait_time` (1 second by default) for the first message of a new assignment when the batch that got the assignment ended before any message arrived.
+- [Fix] [Pro] Do not start a periodic job on a Long-Running Jobs topic partition while a `#tick` or `#consume` of it still runs, also with `during_pause: true`. A `#tick` slower than the interval no longer gets more `#tick` calls started on the same consumer in parallel.
+- [Fix] Raise `Karafka::Errors::InvalidConfigurationError` when a topic name or a `Karafka::Admin::Configs` or `Karafka::Admin::Acl` resource name, principal or host has a null byte, instead of acting on the topic, group or principal named by the part before it or raising `ArgumentError`.
+- [Fix] Return ACL entries that librdkafka cannot decode (e.g. Kafka `USER` and `DELEGATION_TOKEN` resources or `CREATE_TOKENS` operations) from `Karafka::Admin::Acl.all`, `.describe` and `.delete` with `:unknown` fields. One such entry no longer fails the whole read with `UnsupportedCaseError`.
+- [Fix] [Pro] Report a partition assigned to more than one swarm direct-assignment node as a validation error (e.g. `swarm(nodes: { 0 => 0..2, 1 => 2..4 })`).
+- [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
+- [Enhancement] Support named `Karafka::Constraints` verified at load time or during setup, so feature-specific environment requirements are checked in one place.
 - [Fix] [Pro] Add a missing comma in the filtering strategy's unsupported-action guard so it raises `Karafka::Errors::UnsupportedCaseError` instead of a `NoMethodError`.
 - [Fix] [Pro] Evict scheduled messages from the daily buffer per confirmed flush chunk, so a broker error mid-flush no longer re-dispatches already-produced chunks.
 - [Fix] Restore `shutdown_timeout` in the `Karafka::Server#stop` specs so a sub-second test value no longer leaks into unrelated specs.
 - [Fix] [Pro] Reject a `schedule_target_epoch` set implausibly far in the future (e.g. a milliseconds value passed as seconds) at publish time instead of silently dropping it on the consumer.
 - [Fix] [Pro] Raise `Karafka::Errors::UnsupportedCaseError` instead of `NameError` when a custom DLQ strategy returns an unsupported flow.
-- [Enhancement] Support named `Karafka::Constraints` verified at load time or during setup, so feature-specific environment requirements are checked in one place.
 - [Fix] Cache `nil` and `false` message `key` and `headers` deserialization results, so keyless messages no longer re-run the deserializer on every access.
 - [Fix] [Pro] Reset the `Pro::Iterator` stored-offsets latch between runs, removing a spurious no-op `commit_offsets` at the end of every subsequent `#each`.
 - [Fix] [Pro] Deduplicate runtime pattern discovery under multiplexing, which accumulated duplicate `Topic` objects in the shared consumer group.
@@ -39,8 +128,8 @@
 - [Fix] Remove the accidental shim for the pre-2.6.0 `config.internal.processing.*` paths; use `config.internal.processing.consumer_groups.*` instead. Requires `karafka-testing >= 2.6.2`.
 - [Fix] Stop `PausesManager#@pauses` from growing unbounded across rebalances; unpaused trackers are now removed on revocation (added `PausesManager#delete`).
 - [Fix] Allow-list a benign `TOPIC_ALREADY_EXISTS` broker warning in the unexpected patterns loop spec.
-- [Fix] [Pro] Fix unbounded memory growth from `Pro::Processing::JobsQueue`'s per-group semaphore accumulating unconsumed `#tick` signals under non-blocking/LRJ and async-locking workloads.
-- [Fix] [Pro] Stop `Pro::Processing::JobsQueue#unlock` from decrementing the `waiting` counter before confirming the job was tracked, which corrupted the counter after a group reset.
+- [Fix] [Pro] Fix unbounded memory growth in `Pro::Processing::JobsQueue` under non-blocking/LRJ and async-locking workloads.
+- [Fix] [Pro] Fix `Pro::Processing::JobsQueue#unlock` corrupting the `waiting` counter after a group reset.
 - [Fix] Stop `Swarm::Node#signal` from signaling the stale pid of an already-dead node, which the OS may have reassigned to another process.
 
 ## 2.6.0 (2026-08-05)
@@ -66,10 +155,10 @@
 - [Enhancement] Raise the swarm supervisor `SHUTDOWN_GRACE_PERIOD` from 1s to 15s so forked nodes have time to finish cleanup before forceful termination.
 - [Enhancement] Move consumer-group-specific internals under a `ConsumerGroups` namespace to prepare for KIP-932 share groups. User-provided classes are unaffected.
 - [Enhancement] Nest consumer-group-specific processing config under `config.internal.processing.consumer_groups`; shared settings stay at `config.internal.processing`.
+- [Change] Require `waterdrop` `>= 2.10.2` for fixes in statistics handling and polling defaults.
 - [Change] Require `karafka-rdkafka` `>= 0.28.0` for `list_offsets`-based batched lag reads.
 - [Change] Require `karafka-rdkafka` `>= 0.27.1` for the `poll_batch`/`poll_batch_nb` fix that caused `TopicNotFoundError` crashes on `partition_eof`.
 - [Change] Remove the public `custom_kafka` reader from `Karafka::Admin` (internal, unused by any public API).
-- [Refactor] Remove the unused `@mutex` from `Pro::Connection::Manager` (Pro).
 - [Maintenance] Split declarative topic configuration from routing in the integration suite (add a `draw_topics` helper).
 - [Maintenance] Enable non-experimental warning categories dynamically via `Warning.categories` in specs.
 - [Maintenance] Use namespaced topic naming in all integration specs.
@@ -86,7 +175,7 @@
 - [Fix] Evict a partition's `PerformanceTracker` samples on revoke (Pro). **Breaking (internal API):** `processing_time_p95` now takes the subscription group id first.
 - [Fix] Fall back to current offset metadata instead of raising `KeyError` in Virtual Partitions `VirtualOffsetManager#markable` under the `:exact` strategy (Pro).
 - [Fix] Leave tombstone records (nil payload) untouched on produce/consume instead of crashing in encryption, so they stay valid for log compaction (Pro).
-- [Fix] Recompute the `Pro::Processing::JobsQueue#clear` async-locking fast-path flag from the remaining groups' locks, so another group's active `lock_async` is no longer ignored (Pro).
+- [Fix] Fix `Pro::Processing::JobsQueue#clear` ignoring another group's active `lock_async` (Pro).
 - [Fix] Reset the per-partition retry attempt counter on revocation, so a message reclaimed after a rebalance is not dispatched to the DLQ early.
 - [Fix] Reset ActiveJob `CurrentAttributes` in an `ensure`, so a failed job's attributes don't leak into the next job on the same worker.
 - [Fix] Return `false` from `#mark_as_consumed`, `#mark_as_consumed!`, and `#commit_offsets!` when the partition was lost (previously could return `true`).
@@ -106,6 +195,7 @@
 - [Fix] Fix `DataCollector::SPEC_HASH` producing non-deterministic hashes for pristine and poro specs.
 - [Fix] Fix the swarm supervisor leaking reader pipe file descriptors on node restarts.
 - [Fix] Raise `InvalidLicenseTokenError` when a manually-defined `Karafka::License` is missing `#token` or `#version` instead of failing confusingly later in boot.
+- [Refactor] Remove the unused `@mutex` from `Pro::Connection::Manager` (Pro).
 
 ## 2.5.9 (2026-03-30)
 - [Enhancement] Validate that `statistics.interval.ms` is not zero when dynamic multiplexing is enabled (Pro).
@@ -130,8 +220,8 @@
 - [Fix] Preserve producer-specific kafka settings (e.g., `enable.idempotence`) when recreating the producer in swarm forks.
 
 ## 2.5.6 (2026-02-28)
-- **[Feature]** Add `karafka topics health` command to check Kafka topics for replication and durability issues, detecting no redundancy (RF=1), zero fault tolerance (RF≤min.insync), and low durability (min.insync=1) configurations with color-coded severity grouping and actionable recommendations (Pro).
-- [Enhancement] Optimize license loading process by reading license files directly from the gem directory instead of requiring the entire gem, reducing initialization overhead and adding support for user-defined License modules.
+- **[Feature]** Add the `karafka topics health` command to find topics with replication and durability risks (RF=1, RF≤min.insync, min.insync=1), with recommendations (Pro).
+- [Enhancement] Load license files directly from the gem directory instead of requiring the whole gem, for faster initialization, and support user-defined License modules.
 - [Change] Migrate Admin `AbstractHandle#wait` calls from deprecated `max_wait_timeout` (seconds) to `max_wait_timeout_ms` (milliseconds) to align with `karafka-rdkafka` `0.24.0`.
 - [Change] Require `karafka-rdkafka` `>=` `0.24.0` to support the new `max_wait_timeout_ms` API.
 - [Fix] Fix LRJ partition freeze when filter returns `applied? true` with `action :skip`, causing partition to remain paused for ~31,709 years instead of resuming after processing.
@@ -140,17 +230,17 @@
 - [Feature] Add multi-cluster Admin support via `Karafka::Admin.new(kafka: { ... })` allowing operations against different Kafka clusters while maintaining backward compatibility with existing class-method API.
 
 ## 2.5.4 (2025-12-28)
-- [Enhancement] Align Datadog logger listener error handling with the main logger listener by adding missing error types and replacing `UnsupportedCaseError` with generic error logging to support dynamic errors reporting.
+- [Enhancement] Align Datadog logger listener error handling with the main logger listener: log all error types, including dynamic ones, instead of raising `UnsupportedCaseError`.
 - [Enhancement] Align Appsignal metrics listener `USER_CONSUMER_ERROR_TYPES` with all consumer error types for complete error tracking.
 - [Enhancement] Reduce gem package size by excluding development files (spec, examples, CI configs, dev scripts) from the gem build.
 - [Fix] Multiple route draws don't seem to work.
-- [Fix] Fix internal code compatibility with external libraries that prepend modules to `Messages#each` method (e.g., DataDog tracing) by introducing `Messages#raw` for internal iteration that bypasses patched enumerable methods.
+- [Fix] Fix compatibility with libraries that prepend modules to `Messages#each` (e.g., DataDog tracing). Internal iteration now uses the new `Messages#raw`.
 - [Maintenance] Removed `base64` dependency.
 - [Maintenance] Add `ErrorTypesChecker` spec support module to programmatically verify listener error type coverage against source code definitions.
 
 ## 2.5.3 (2025-11-14)
 - [Enhancement] Dynamically support `librdkafka` fatal errors with correct reported details.
-- [Enhancement] Add `producer` block API to setup for simplified WaterDrop producer configuration without manual producer instance creation, using a transparent ConfigProxy during setup to avoid polluting the permanent config API.
+- [Enhancement] Add a `producer` block API to setup to configure the WaterDrop producer without creating the producer instance manually.
 - [Change] Require `waterdrop` `>=` `2.8.14` to support new features.
 - [Change] Require `karafka-rdkafka` `>=` `0.23.1` to support new rebalance protocol.
 
@@ -158,10 +248,10 @@
 - **[EOL]** Remove Rails 7.1 support according to EOL while not blocking Rails 7.1 usage.
 - [Enhancement] Retry on the KIP-848 `stale_member_epoch` error.
 - [Enhancement] Provide `Karafka::Admin.trigger_rebalance` API to programmatically trigger consumer group rebalances for operational purposes.
-- [Enhancement] Provide `Karafka::Admin.plan_topic_replication` API to generate partition reassignment plans for increasing topic replication factors with automatic broker distribution or manual placement, compatible with `kafka-reassign-partitions.sh` tool.
-- [Enhancement] Nest pause configuration under `config.pause.*` namespace (`config.pause.timeout`, `config.pause.max_timeout`, `config.pause.with_exponential_backoff`) while maintaining backwards compatibility with the old flat API (`config.pause_timeout`, etc.) via delegation methods that will be removed in Karafka 2.6.
+- [Enhancement] Provide `Karafka::Admin.plan_topic_replication` to generate partition reassignment plans for increasing a topic replication factor, compatible with `kafka-reassign-partitions.sh`.
+- [Enhancement] Nest pause settings under `config.pause.*` (`timeout`, `max_timeout`, `with_exponential_backoff`). The old flat API (`config.pause_timeout`, etc.) still works and will be removed in Karafka 2.6.
 - [Enhancement] Detect and track involuntary assignment loss during long-running processing that exceeds `max.poll.interval.ms` via `client.events_poll` event and automatically update `Karafka::App.assignments` to reflect reality.
-- [Enhancement] Extend `Karafka::Admin.read_watermark_offsets` to accept either a single topic with partition or a hash of multiple topics with partitions, using a single consumer instance for improved efficiency when querying multiple partitions.
+- [Enhancement] Allow `Karafka::Admin.read_watermark_offsets` to take a single topic with partition or a hash of topics with partitions, using one consumer instance for all of them.
 - [Enhancement] Add configurable `Karafka::ActiveJob::Deserializer` to support custom serialization formats (Avro, Protobuf, etc.) for ActiveJob payloads.
 - [Fix] Fix ActiveJob Continuation invalid class reference bug.
 
@@ -181,12 +271,12 @@
 - [Enhancement] Optimize the messages buffer array memory allocation pattern.
 - [Maintenance] Add basic direct DD integration spec via DD gem karafka monitoring feature.
 - [Maintenance] Add integration specs for WaterDrop connection pool usage from within consumers.
-- [Refactoring] Comprehensive Admin module refactoring: Extract topic operations into Admin::Topics class and consumer group operations into Admin::ConsumerGroups class with proper inheritance hierarchy, cross-class method usage optimization, and constants moved to appropriate locations where they are actually used.
-- [Refactoring] Move routing-related contracts from `Karafka::Contracts::` to `Karafka::Routing::Contracts::` namespace and reorganize error message structure in YAML files under `routing:` scope for better code organization and logical grouping.
-- [Refactoring] Move config-related contracts from `Karafka::Contracts::Config` to `Karafka::Setup::Contracts::Config` namespace and reorganize error message structure in YAML files under `setup:` scope for better code organization and logical grouping.
-- [Refactoring] Move CLI server contracts from `Karafka::Contracts::ServerCliOptions` to `Karafka::Cli::Contracts::Server` namespace and reorganize error message structure in YAML files under `cli:` scope for improved naming consistency and logical grouping.
-- [Refactoring] Replace execution mode symbol-based checks with dedicated `ExecutionMode` class providing cleaner API with query methods (`#swarm?`, `#embedded?`) and state change methods (`#swarm!`, `#embedded!`) for improved type safety and code clarity.
-- [Refactoring] Replace connection client mode symbol-based checks with dedicated `Connection::Mode` class providing cleaner API with query methods (`#subscribe?`, `#assign?`) and state change methods (`#subscribe!`, `#assign!`) for improved code clarity.
+- [Refactoring] Split the Admin module: topic operations move to `Admin::Topics` and consumer group operations to `Admin::ConsumerGroups`.
+- [Refactoring] Move routing-related contracts from `Karafka::Contracts::` to `Karafka::Routing::Contracts::` and their error messages under the `routing:` scope in the YAML files.
+- [Refactoring] Move config contracts from `Karafka::Contracts::Config` to `Karafka::Setup::Contracts::Config` and group their error messages under `setup:`.
+- [Refactoring] Move CLI server contracts from `Karafka::Contracts::ServerCliOptions` to `Karafka::Cli::Contracts::Server` and group their error messages under `cli:`.
+- [Refactoring] Replace execution mode symbols with an `ExecutionMode` class (`#swarm?`, `#embedded?`, `#swarm!`, `#embedded!`).
+- [Refactoring] Replace connection client mode symbols with a `Connection::Mode` class (`#subscribe?`, `#assign?`, `#subscribe!`, `#assign!`).
 - [Fix] Improve same timestamp dispatch in scheduled messages on Ruby 3.2.
 - [Fix] Fix incorrect (6 seconds vs 60 seconds) reset of connections on non-recoverable errors.
 - [Fix] Introduce mutex-safe and thread-safe `#inspect` where needed.
@@ -541,7 +631,7 @@ Available [here](https://karafka.io/docs/Upgrades-2.3/).
 - [Enhancement] Provide a `finished?` method to the jobs for advanced reference based job schedulers.
 - [Enhancement] Provide `client.reset` notification event.
 - [Enhancement] Remove all usage of concurrent-ruby from Karafka
-- [Change] Replace single #before_schedule with appropriate methods and events for scheduling various types of work. This is needed as we may run different framework logic on those and, second, for accurate job tracking with advanced schedulers.
+- [Change] Replace the single `#before_schedule` with separate methods and events per type of scheduled work, for accurate job tracking with advanced schedulers.
 - [Change] Rename `before_enqueue` to `before_schedule` to reflect what it does and when (internal).
 - [Change] Remove not needed error catchers for strategies code. This code if errors, should be considered critical and should not be silenced.
 - [Change] Remove not used notifications events.
@@ -554,7 +644,7 @@ Available [here](https://karafka.io/docs/Upgrades-2.3/).
 - [Enhancement] Provide `#synchronize` API same as in VPs for LRJs to allow for lifecycle events and consumption synchronization.
 
 ## 2.2.12 (2023-11-09)
-- [Enhancement] Rewrite the polling engine to update statistics and error callbacks despite longer non LRJ processing or long `max_wait_time` setups. This change provides stability to the statistics and background error emitting making them time-reliable.
+- [Enhancement] Rewrite the polling engine so statistics and error callbacks are emitted on time despite long non-LRJ processing or a long `max_wait_time`.
 - [Enhancement] Auto-update Inline Insights if new insights are present for all consumers and not only LRJ (OSS and Pro).
 - [Enhancement] Alias `#insights` with `#inline_insights` and `#insights?` with `#inline_insights?`
 
@@ -564,7 +654,7 @@ Available [here](https://karafka.io/docs/Upgrades-2.3/).
 - [Enhancement] Provide new alias to `karafka server`, that is: `karafka consumer`.
 
 ## 2.2.10 (2023-11-02)
-- [Enhancement] Allow for running `#pause` without specifying the offset (provide offset or `:consecutive`). This allows for pausing on the consecutive message (last received + 1), so after resume we will get last message received + 1 effectively not using `#seek` and not purging `librdafka` buffer preserving on networking. Please be mindful that this uses notion of last message passed from **librdkafka**, and not the last one available in the consumer (`messages.last`). While for regular cases they will be the same, when using things like DLQ, LRJs, VPs or Filtering API, those may not be the same.
+- [Enhancement] Allow `#pause` without an offset (or with `:consecutive`) to pause on the message after the last one received from **librdkafka**, without `#seek` or a buffer purge. With DLQ, LRJ, VPs or the Filtering API, this may differ from `messages.last`.
 - [Enhancement] **Drastically** improve network efficiency of operating with LRJ by using the `:consecutive` offset as default strategy for running LRJs without moving the offset in place and purging the data.
 - [Enhancement] Do not "seek in place". When pausing and/or seeking to the same location as the current position, do nothing not to purge buffers and not to move to the same place where we are.
 - [Fix] Pattern regexps should not be part of declaratives even when configured.
@@ -581,7 +671,7 @@ In the latest Karafka release, there are no breaking changes. However, please no
 - **[Feature]** Introduce Appsignal integration for errors and metrics tracking.
 - [Enhancement] Expose `#synchronize` for VPs to allow for locks when cross-VP consumers work is needed.
 - [Enhancement] Provide `#collapse_until!` direct consumer API to allow for collapsed virtual partitions consumer operations together with the Filtering API for advanced use-cases.
-- [Refactor] Reorganize how rebalance events are propagated from `librdkafka` to Karafka. Replace `connection.client.rebalance_callback` with `rebalance.partitions_assigned` and `rebalance.partitions_revoked`. Introduce two extra events: `rebalance.partitions_assign` and `rebalance.partitions_revoke` to handle pre-rebalance future work.
+- [Refactor] Replace `connection.client.rebalance_callback` with `rebalance.partitions_assigned` and `rebalance.partitions_revoked`, and add the pre-rebalance `rebalance.partitions_assign` and `rebalance.partitions_revoke` events.
 - [Refactor] Remove `thor` as a CLI layer and rely on Ruby `OptParser`
 
 ### Upgrade Notes
@@ -590,7 +680,7 @@ In the latest Karafka release, there are no breaking changes. However, please no
 2. None of the CLI commands should change but `thor` has been removed so please report if you find any bugs.
 
 ## 2.2.7 (2023-10-07)
-- **[Feature]** Introduce Inline Insights to both OSS and Pro. Inline Insights allow you to get the Kafka insights/metrics from the consumer instance and use them to alter the processing flow. In Pro, there's an extra filter flow allowing to ensure, that the insights exist during consumption.
+- **[Feature]** Introduce Inline Insights to both OSS and Pro to read Kafka metrics from the consumer instance and use them in the processing flow. Pro adds a filter that ensures the insights exist during consumption.
 - [Enhancement] Make sure, that subscription groups ids are unique by including their consumer group id in them similar to how topics ids are handled (not a breaking change).
 - [Enhancement] Expose `#attempt` method on a consumer to directly indicate number of attempt of processing given data.
 - [Enhancement] Support Rails 7.1.
@@ -599,7 +689,7 @@ In the latest Karafka release, there are no breaking changes. However, please no
 - [Enhancement] Retry `Karafka::Admin#read_watermark_offsets` fetching upon `not_leader_for_partition` that can occur mostly on newly created topics in KRaft and after crashes during leader selection.
 
 ## 2.2.5 (2023-09-25)
-- [Enhancement] Ensure, that when topic related operations end, the result is usable. There were few cases where admin operations on topics would finish successfully but internal Kafka caches would not report changes for a short period of time.
+- [Enhancement] Make sure topic admin operations finish only when the result is usable, as Kafka caches could briefly not report the change.
 - [Enhancement] Stabilize cooperative-sticky early shutdown procedure.
 - [Fix] use `#nil?` instead of `#present?` on `DataDog::Tracing::SpanOperation` (vitellochris)
 - [Maintenance] Align connection clearing API with Rails 7.1 deprecation warning.
@@ -632,11 +722,11 @@ As always, please make sure you have upgraded to the most recent version of `2.1
 
 If you are not using Kafka ACLs, there is no action you need to take.
 
-If you are using Kafka ACLs and you've set up permissions for `karafka_admin` group, please note that this name has now been changed and is subject to [Consumer Name Mapping](https://karafka.io/docs/Consumer-mappers/).
+If you are using Kafka ACLs and you've set up permissions for `karafka_admin` group, please note that this name has now been changed and is subject to [Consumer Name Mapping](https://karafka.io/docs/Upgrades-Karafka-2.4/#consumer-mapper-concept-removal).
 
 That means you must ensure that the new consumer group that by default equals `CLIENT_ID_karafka_admin` has appropriate permissions. Please note that the Web UI also uses this group.
 
-`Karafka::Admin` now has its own set of configuration options available, and you can find more details about that [here](https://karafka.io/docs/Topics-management-and-administration/#configuration).
+`Karafka::Admin` now has its own set of configuration options available, and you can find more details about that [here](https://karafka.io/docs/Infrastructure-Admin-API/#configuration).
 
 If you want to maintain the `2.1` behavior, that is `karafka_admin` admin group, we recommend introducing this case inside your consumer mapper. Assuming you use the default one, the code will look as follows:
 
@@ -686,7 +776,7 @@ If you want to maintain the `2.1` behavior, that is `karafka_admin` admin group,
 - [Change] Require `waterdrop` `>= 2.6.6` due to extra `LoggerListener` API.
 
 ## 2.1.8 (2023-07-29)
-- [Enhancement] Introduce `Karafka::BaseConsumer#used?` method to indicate, that at least one invocation of `#consume` took or will take place. This can be used as a replacement to the non-direct `messages.count` check for shutdown and revocation to ensure, that the consumption took place or is taking place (in case of running LRJ).
+- [Enhancement] Add `Karafka::BaseConsumer#used?` to check that `#consume` ran or will run (e.g. with LRJ). It replaces the indirect `messages.count` check on shutdown and revocation.
 - [Enhancement] Make `messages#to_a` return copy of the underlying array to prevent scenarios, where the mutation impacts offset management.
 - [Enhancement] Mitigate a librdkafka `cooperative-sticky` rebalance crash issue.
 - [Enhancement] Provide ability to overwrite `consumer_persistence` per subscribed topic. This is mostly useful for plugins and extensions developers.
@@ -774,7 +864,7 @@ If you want to maintain the `2.1` behavior, that is `karafka_admin` admin group,
 - [Enhancement] Prevent user originating errors related to statistics processing after listener loop crash from potentially crashing the listener loop and hanging Karafka process.
 
 ## 2.0.40 (2023-04-13)
-- [Enhancement] Introduce `Karafka::Messages::Messages#empty?` method to handle Idle related cases where shutdown or revocation would be called on an empty messages set. This method allows for checking if there are any messages in the messages batch.
+- [Enhancement] Introduce `Karafka::Messages::Messages#empty?` to check for an empty messages batch, as in Idle cases where shutdown or revocation runs without messages.
 - [Refactor] Require messages builder to accept partition and do not fetch it from messages.
 - [Refactor] Use empty messages set for internal APIs (Idle) (so there always is `Karafka::Messages::Messages`)
 - [Refactor] Allow for empty messages set initialization with -1001 and -1 on metadata (similar to `librdkafka`)
@@ -899,7 +989,7 @@ end
 
 ## 2.0.28 (2023-01-25)
 - **[Feature]** Provide the ability to use Dead Letter Queue with Virtual Partitions.
-- [Enhancement] Collapse Virtual Partitions upon retryable error to a single partition. This allows dead letter queue to operate and mitigate issues arising from work virtualization. This removes uncertainties upon errors that can be retried and processed. Affects given topic partition virtualization only for multi-topic and multi-partition parallelization. It also minimizes potential "flickering" where given data set has potentially many corrupted messages. The collapse will last until all the messages from the collective corrupted batch are processed. After that, virtualization will resume.
+- [Enhancement] Collapse Virtual Partitions to a single partition upon a retryable error, so the DLQ can work. Virtualization resumes after the failed batch is processed.
 - [Enhancement] Introduce `#collapsed?` consumer method available for consumers using Virtual Partitions.
 - [Enhancement] Allow for customization of DLQ dispatched message details in Pro (#1266) via the `#enhance_dlq_message` consumer method.
 - [Enhancement] Include `original_consumer_group` in the DLQ dispatched messages in Pro.
@@ -927,7 +1017,7 @@ class KarafkaApp < Karafka::App
 - [Enhancement] Early terminate on `read_topic` when reaching the last offset available on the request time.
 - [Enhancement] Introduce a `quiet` state that indicates that Karafka is not only moving to quiet mode but actually that it reached it and no work will happen anymore in any of the consumer groups.
 - [Enhancement] Use Karafka defined routes topics when possible for `read_topic` admin API.
-- [Enhancement] Introduce `client.pause` and `client.resume` instrumentation hooks for tracking client topic partition pausing and resuming. This is alongside of `consumer.consuming.pause` that can be used to track both manual and automatic pausing with more granular consumer related details. The `client.*` should be used for low level tracking.
+- [Enhancement] Add the `client.pause` and `client.resume` instrumentation hooks for low-level tracking of partition pausing and resuming. Use `consumer.consuming.pause` for consumer-level details.
 - [Enhancement] Replace `LoggerListener` pause notification with one based on `client.pause` instead of `consumer.consuming.pause`.
 - [Enhancement] Expand `LoggerListener` with `client.resume` notification.
 - [Enhancement] Replace random anonymous subscription groups ids with stable once.
@@ -976,7 +1066,7 @@ end
 ## 2.0.23 (2022-12-07)
 - [Maintenance] Align with `waterdrop` and `karafka-core`
 - [Enhancement] Provide `Admin#read_topic` API to get topic data without subscribing.
-- [Enhancement] Upon an end user `#pause`, do not commit the offset in automatic offset management mode. This will prevent from a scenario where pause is needed but during it a rebalance occurs and a different assigned process starts not from the pause location but from the automatic offset that may be different. This still allows for using the `#mark_as_consumed`.
+- [Enhancement] Do not commit the offset on a user `#pause` in automatic offset management mode, so a rebalance during the pause does not resume from a different offset. `#mark_as_consumed` still works.
 - [Fix] Fix a scenario where manual `#pause` would be overwritten by a resume initiated by the strategy.
 - [Fix] Fix a scenario where manual `#pause` in LRJ would cause infinite pause.
 
@@ -1008,7 +1098,7 @@ end
 - [Fix] Fix an issue where upon fast startup of multiple subscription groups from the same consumer group, a ghost queue would be created due to problems in `Concurrent::Hash`.
 
 ## 2.0.18 (2022-11-18)
-- **[Feature]** Support quiet mode via `TSTP` signal. When used, Karafka will finish processing current messages, run `shutdown` jobs, and switch to a quiet mode where no new work is being accepted. At the same time, it will keep the consumer group quiet, and thus no rebalance will be triggered. This can be particularly useful during deployments.
+- **[Feature]** Support quiet mode via the `TSTP` signal: Karafka finishes current work, runs `shutdown` jobs and accepts no new work, without triggering a rebalance. Useful during deployments.
 - [Enhancement] Trigger `#revoked` for jobs in case revocation would happen during shutdown when jobs are still running. This should ensure, we get a notion of revocation for Pro LRJ jobs even when revocation happening upon shutdown (#1150).
 - [Enhancement] Stabilize the shutdown procedure for consumer groups with many subscription groups that have non-aligned processing cost per batch.
 - [Enhancement] Remove double loading of Karafka via Rails railtie.
@@ -1217,7 +1307,7 @@ Karafka 2.0:
 - Introduces fully automatic integration end-to-end [test suite](https://github.com/karafka/karafka/tree/master/spec/integrations) that checks any case I could imagine.
 - Introduces [Virtual Partitions](https://github.com/karafka/karafka/wiki/Pro-Virtual-Partitions) for ability to parallelize work of a single partition.
 - Introduces [Long-Running Jobs](https://github.com/karafka/karafka/wiki/Pro-Long-Running-Jobs) to allow for work that would otherwise exceed the `max.poll.interval.ms`.
-- Introduces the [Enhanced Scheduler](https://github.com/karafka/karafka/wiki/Pro-Enhanced-Scheduler) that uses a non-preemptive LJF (Longest Job First) algorithm instead of a a FIFO (First-In, First-Out) one.
+- Introduces the [Enhanced Scheduler](https://karafka.io/docs/Pro-Consumer-Groups-Enhanced-Reliability/#enhanced-scheduler) that uses a non-preemptive LJF (Longest Job First) algorithm instead of a a FIFO (First-In, First-Out) one.
 - Introduces [Enhanced Active Job adapter](https://github.com/karafka/karafka/wiki/Pro-Enhanced-Active-Job) that is optimized and allows for strong ordering of jobs and more.
 - Introduces seamless [Ruby on Rails integration](https://github.com/karafka/karafka/wiki/Integrating-with-Ruby-on-Rails-and-other-frameworks) via `Rails::Railte` without need for any extra configuration.
 - Provides `#revoked` [method](https://github.com/karafka/karafka/wiki/Consuming-messages#shutdown-and-partition-revocation-handlers) for taking actions upon topic revocation.
@@ -1225,7 +1315,7 @@ Karafka 2.0:
 - Replaces `ruby-kafka` with `librdkafka` as an underlying driver.
 - Introduces official [EOL policies](https://github.com/karafka/karafka/wiki/Versions-Lifecycle-and-EOL).
 - Introduces [benchmarks](https://github.com/karafka/karafka/tree/master/spec/benchmarks) that can be used to profile Karafka.
-- Introduces a requirement that the end user code **needs** to be [thread-safe](https://github.com/karafka/karafka/wiki/FAQ#does-karafka-require-gems-to-be-thread-safe).
+- Introduces a requirement that the end user code **needs** to be [thread-safe](https://karafka.io/docs/Basics-FAQ-Configuration/#does-karafka-require-gems-to-be-thread-safe).
 - Introduces a [Pro subscription](https://github.com/karafka/karafka/wiki/Build-vs-Buy) with a [commercial license](https://github.com/karafka/karafka/blob/master/LICENSE-COMM) to fund further ecosystem development.
 
 ### Deletions
@@ -1240,7 +1330,7 @@ Karafka 2.0:
 - Removes support for using `sidekiq-backend` due to introduction of [multi-threading](https://github.com/karafka/karafka/wiki/Concurrency-and-multithreading).
 - Removes the `Responders` concept in favour of WaterDrop producer usage.
 - Removes completely all the callbacks in favour of finalizer method `#shutdown`.
-- Removes single message consumption mode in favour of [documentation](https://github.com/karafka/karafka/wiki/Consuming-messages#one-at-a-time) on how to do it easily by yourself.
+- Removes single message consumption mode in favour of [documentation](https://karafka.io/docs/Basics-Consuming-Messages/#consuming-messages-one-at-a-time) on how to do it easily by yourself.
 
 ### Changes
 
@@ -1263,7 +1353,7 @@ Karafka 2.0:
 - Renames `Karafka::Params::Metadata` to `Karafka::Messages::Metadata`.
 - Renames `Karafka::Fetcher` to `Karafka::Runner` and align notifications key names.
 - Renames `StdoutListener` to `LoggerListener`.
-- Reorganizes [monitoring and logging](https://github.com/karafka/karafka/wiki/Monitoring-and-logging) to match new concepts.
+- Reorganizes [monitoring and logging](https://karafka.io/docs/Infrastructure-Monitoring-and-Logging/) to match new concepts.
 - Notifies on fatal worker processing errors.
 - Contains updated install templates for Rails and no-non Rails.
 - Changes how the routing style (`0.5`) behaves. It now builds a single consumer group instead of one per topic.

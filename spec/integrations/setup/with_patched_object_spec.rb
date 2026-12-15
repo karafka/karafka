@@ -4,8 +4,10 @@
 # that raise errors
 
 class Object
-  def self.logger
-    raise
+  class << self
+    def logger
+      raise
+    end
   end
 
   def logger

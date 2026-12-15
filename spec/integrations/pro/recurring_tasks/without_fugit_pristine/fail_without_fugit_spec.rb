@@ -28,7 +28,7 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# Karafka+Pro should work with Rails 7 using the default setup
+# Karafka+Pro should refuse to enable recurring tasks when fugit is not installed
 
 # Load all the Railtie stuff like when `rails server`
 ENV["KARAFKA_CLI"] = "true"
@@ -42,12 +42,14 @@ FileUtils.touch(dummy_boot_file)
 ENV["KARAFKA_BOOT_FILE"] = dummy_boot_file
 
 mod = Module.new do
-  def self.token
-    ENV.fetch("KARAFKA_PRO_LICENSE_TOKEN")
-  end
+  class << self
+    def token
+      ENV.fetch("KARAFKA_PRO_LICENSE_TOKEN")
+    end
 
-  def self.version
-    "1.0.0"
+    def version
+      "1.0.0"
+    end
   end
 end
 

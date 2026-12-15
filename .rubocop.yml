@@ -15,7 +15,7 @@ inherit_gem:
 
 AllCops:
   NewCops: enable
-  TargetRubyVersion: 3.2
+  TargetRubyVersion: 3.3
   Exclude:
     - bin/**/*
     - db/schema.rb
@@ -315,6 +315,8 @@ RSpec/RemoveConst:
   Exclude:
     - spec/integrations/pro/scheduled_messages/older_multi_digit_schema_version_spec.rb
     - spec/integrations/pro/consumption/patterns/generations_tracker_bounded_spec.rb
+    - spec/integrations/pro/encryption/setup/envelope_on_jruby_spec.rb
+    - spec/integrations/pro/encryption/setup/envelope_openssl_constraint_spec.rb
 
 # ThreadSafety
 ThreadSafety/ClassAndModuleAttributes:

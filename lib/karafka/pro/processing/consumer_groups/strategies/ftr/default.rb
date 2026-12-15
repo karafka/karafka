@@ -45,7 +45,11 @@ module Karafka
 
               # Empty run when running on idle means we need to filter
               def handle_idle
-                handle_post_filtering
+                monitor.instrument("consumer.idle", caller: self) do
+                  handle_post_filtering
+                end
+              ensure
+                coordinator.decrement(:idle)
               end
 
               # Standard flow without any features

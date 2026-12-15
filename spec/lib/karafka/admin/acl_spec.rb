@@ -18,6 +18,23 @@ RSpec.describe_current do
     result
   end
 
+  # Builds a rdkafka AclBindingResult double with fully decodable codes. `overrides` replaces
+  # individual `matching_acl_*` codes, e.g. with 0 for a code librdkafka reports as UNKNOWN.
+  def acl_binding_result(overrides = {})
+    instance_double(
+      Rdkafka::Admin::AclBindingResult,
+      {
+        matching_acl_resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC,
+        matching_acl_resource_name: "it-known",
+        matching_acl_pattern_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL,
+        matching_acl_principal: "User:known",
+        matching_acl_host: "10.0.0.1",
+        matching_acl_operation: Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ,
+        matching_acl_permission_type: Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW
+      }.merge(overrides)
+    )
+  end
+
   let(:resource_type) { :topic }
   let(:resource_name) { generate_topic_name }
   let(:resource_pattern_type) { :literal }
@@ -38,11 +55,36 @@ RSpec.describe_current do
     }
   end
 
+  describe ".operation_names" do
+    it "maps librdkafka operation codes to the operation names" do
+      expect(
+        described_class.operation_names(
+          [
+            Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ,
+            Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_DESCRIBE_CONFIGS
+          ]
+        )
+      ).to eq(%i[read describe_configs])
+    end
+
+    it "maps a code it does not know to :unknown" do
+      expect(described_class.operation_names([999])).to eq(%i[unknown])
+    end
+  end
+
   describe "#new" do
     context "when trying to create with attribute that cannot be mapped" do
       let(:resource_type) { :nothing_useful }
 
       it { expect { acl }.to raise_error(Karafka::Errors::UnsupportedCaseError) }
+    end
+
+    %i[resource_type resource_pattern_type operation permission_type].each do |field|
+      context "when trying to create with :unknown #{field}" do
+        let(field) { :unknown }
+
+        it { expect { acl }.to raise_error(Karafka::Errors::UnsupportedCaseError) }
+      end
     end
   end
 
@@ -85,8 +127,8 @@ RSpec.describe_current do
       it { expect(creation.last.resource_type).to eq(resource_type) }
     end
 
-    context "when creating with valid arguments on consumer group" do
-      let(:resource_type) { :consumer_group }
+    context "when creating with valid arguments on group" do
+      let(:resource_type) { :group }
       let(:permission_type) { :allow }
 
       it { expect { creation }.not_to raise_error }
@@ -142,6 +184,71 @@ RSpec.describe_current do
       it { expect(creation.last.resource_name).to eq(resource_name) }
       it { expect(creation.last.resource_type).to eq(resource_type) }
     end
+
+    context "when the acl has :unknown values read from Kafka" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::DescribeAclHandle) }
+      let(:report) { instance_double(Rdkafka::Admin::DescribeAclReport) }
+
+      before do
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:create_acl)
+        allow(admin).to receive(:describe_acl).and_return(handle)
+        allow(handle).to receive(:wait).and_return(report)
+        allow(report).to receive(:acls).and_return(
+          [acl_binding_result(matching_acl_resource_type: 0, matching_acl_operation: 0)]
+        )
+      end
+
+      it "expect to raise without calling Kafka" do
+        read_acl = instance.describe(acl).first
+
+        expect { instance.create(read_acl) }
+          .to raise_error(Karafka::Errors::UnsupportedCaseError)
+
+        expect(admin).not_to have_received(:create_acl)
+      end
+    end
+
+    context "when the resource name, principal or host has a null byte" do
+      let(:instance) { described_class.new }
+
+      before { allow(instance).to receive(:with_admin_wait) }
+
+      context "when it is the resource name" do
+        let(:resource_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.create(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the principal" do
+        let(:principal) { "User:alice\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.create(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the host" do
+        let(:host) { "*\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.create(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+    end
   end
 
   describe "#delete" do
@@ -168,8 +275,8 @@ RSpec.describe_current do
       it { expect(deletion.size).to eq(1) }
     end
 
-    context "when deleting with valid acl created on a consumer group" do
-      let(:resource_type) { :consumer_group }
+    context "when deleting with valid acl created on a group" do
+      let(:resource_type) { :group }
       let(:permission_type) { :allow }
 
       before { described_class.create(acl) }
@@ -249,6 +356,72 @@ RSpec.describe_current do
       it { expect(deletion.last.resource_name).to eq(resource_name) }
       it { expect(deletion.last.resource_type).to eq(resource_type) }
       it { expect(deletion.size).to eq(2) }
+    end
+
+    context "when librdkafka returns codes it cannot decode" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::DeleteAclHandle) }
+      let(:report) { instance_double(Rdkafka::Admin::DeleteAclReport) }
+
+      before do
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:delete_acl).and_return(handle)
+        allow(handle).to receive(:wait).and_return(report)
+        allow(report).to receive(:deleted_acls).and_return(
+          [acl_binding_result(matching_acl_resource_type: 0, matching_acl_operation: 0)]
+        )
+      end
+
+      it "expect to return the deleted entry with :unknown fields" do
+        acls = instance.delete(acl)
+
+        expect(acls.size).to eq(1)
+        expect(acls.first.resource_type).to eq(:unknown)
+        expect(acls.first.operation).to eq(:unknown)
+        expect(acls.first.resource_pattern_type).to eq(:literal)
+        expect(acls.first.permission_type).to eq(:allow)
+        expect(acls.first.host).to eq("10.0.0.1")
+      end
+    end
+
+    context "when the resource name, principal or host has a null byte" do
+      let(:instance) { described_class.new }
+
+      before { allow(instance).to receive(:with_admin_wait) }
+
+      context "when it is the resource name" do
+        let(:resource_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.delete(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the principal" do
+        let(:principal) { "User:alice\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.delete(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the host" do
+        let(:host) { "*\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.delete(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
     end
   end
 
@@ -334,6 +507,72 @@ RSpec.describe_current do
       it { expect(describing(2).map(&:resource_type).uniq).to eq([:transactional_id]) }
       it { expect(describing(2).map(&:resource_name).uniq).to eq([resource_name]) }
     end
+
+    context "when librdkafka returns codes it cannot decode" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::DescribeAclHandle) }
+      let(:report) { instance_double(Rdkafka::Admin::DescribeAclReport) }
+
+      before do
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:describe_acl).and_return(handle)
+        allow(handle).to receive(:wait).and_return(report)
+        allow(report).to receive(:acls).and_return(
+          [acl_binding_result(matching_acl_resource_type: 0, matching_acl_operation: 0)]
+        )
+      end
+
+      it "expect to return the entry with :unknown fields" do
+        acls = instance.describe(acl)
+
+        expect(acls.size).to eq(1)
+        expect(acls.first.resource_type).to eq(:unknown)
+        expect(acls.first.operation).to eq(:unknown)
+        expect(acls.first.resource_pattern_type).to eq(:literal)
+        expect(acls.first.permission_type).to eq(:allow)
+        expect(acls.first.host).to eq("10.0.0.1")
+      end
+    end
+
+    context "when the resource name, principal or host has a null byte" do
+      let(:instance) { described_class.new }
+
+      before { allow(instance).to receive(:with_admin_wait) }
+
+      context "when it is the resource name" do
+        let(:resource_name) { "#{SecureRandom.uuid}\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.describe(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the principal" do
+        let(:principal) { "User:alice\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.describe(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+
+      context "when it is the host" do
+        let(:host) { "*\0x" }
+
+        it "expect to raise without calling Kafka" do
+          expect { instance.describe(acl) }
+            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+          expect(instance).not_to have_received(:with_admin_wait)
+        end
+      end
+    end
   end
 
   describe "#all" do
@@ -346,11 +585,13 @@ RSpec.describe_current do
 
     let(:permission_type) { :allow }
 
-    before { described_class.create(acl) }
+    context "when a rule was created on the cluster" do
+      before { described_class.create(acl) }
 
-    it { expect { all }.not_to raise_error }
-    it { expect(all).not_to be_empty }
-    it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
+      it { expect { all }.not_to raise_error }
+      it { expect(all).not_to be_empty }
+      it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
+    end
 
     context "when listing all acls including transactional id" do
       let(:resource_type) { :transactional_id }
@@ -362,6 +603,75 @@ RSpec.describe_current do
       it { expect(all).not_to be_empty }
       it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
       it { expect(all.map(&:resource_type)).to include(:transactional_id) }
+    end
+
+    context "when librdkafka returns codes it cannot decode" do
+      let(:instance) { described_class.new }
+      let(:admin) { instance_double(Rdkafka::Admin) }
+      let(:handle) { instance_double(Rdkafka::Admin::DescribeAclHandle) }
+      let(:report) { instance_double(Rdkafka::Admin::DescribeAclReport) }
+      let(:entries) do
+        [
+          acl_binding_result,
+          acl_binding_result(matching_acl_resource_type: 0, matching_acl_operation: 0)
+        ]
+      end
+
+      before do
+        allow(instance).to receive(:with_admin).and_yield(admin)
+        allow(admin).to receive(:describe_acl).and_return(handle)
+        allow(handle).to receive(:wait).and_return(report)
+        allow(report).to receive(:acls).and_return(entries)
+      end
+
+      it "expect to return all entries with unknown codes mapped to :unknown" do
+        acls = instance.all
+
+        expect(acls.size).to eq(2)
+
+        known, unknown = acls
+
+        expect(known.resource_type).to eq(:topic)
+        expect(known.resource_pattern_type).to eq(:literal)
+        expect(known.operation).to eq(:read)
+        expect(known.permission_type).to eq(:allow)
+        expect(known.host).to eq("10.0.0.1")
+
+        expect(unknown.resource_type).to eq(:unknown)
+        expect(unknown.resource_pattern_type).to eq(:literal)
+        expect(unknown.operation).to eq(:unknown)
+        expect(unknown.permission_type).to eq(:allow)
+        expect(unknown.resource_name).to eq("it-known")
+        expect(unknown.principal).to eq("User:known")
+        expect(unknown.host).to eq("10.0.0.1")
+      end
+
+      it "expect to return frozen Acl instances" do
+        acls = instance.all
+
+        expect(acls.size).to eq(2)
+        expect(acls.all?(described_class)).to be(true)
+        expect(acls.all?(&:frozen?)).to be(true)
+      end
+
+      {
+        resource_type: :matching_acl_resource_type,
+        resource_pattern_type: :matching_acl_pattern_type,
+        operation: :matching_acl_operation,
+        permission_type: :matching_acl_permission_type
+      }.each do |field, attribute|
+        context "when only the #{field} code is unknown" do
+          let(:entries) { [acl_binding_result(attribute => 0)] }
+
+          it "expect to map only this field to :unknown" do
+            entry = instance.all.first
+
+            expect(entry.public_send(field)).to eq(:unknown)
+            expect(entry.resource_name).to eq("it-known")
+            expect(entry.principal).to eq("User:known")
+          end
+        end
+      end
     end
   end
 end

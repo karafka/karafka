@@ -1,0 +1,47 @@
+# frozen_string_literal: true
+
+# karafka topics repartition should exit with 0 when there are already more or equal partitions
+# and detailed exit codes are turned on
+
+Consumer = Class.new(Karafka::BaseConsumer)
+
+setup_karafka
+
+draw_routes do
+  topic DT.topics[0] do
+    config(partitions: 5)
+    consumer Consumer
+  end
+
+  topic DT.topics[1] do
+    config(partitions: 5)
+    consumer Consumer
+  end
+end
+
+clear_app_draws
+
+draw_routes(create_topics: false) do
+  topic DT.topics[0] do
+    config(partitions: 5)
+    consumer Consumer
+  end
+
+  topic DT.topics[1] do
+    config(partitions: 1)
+    consumer Consumer
+  end
+end
+
+ARGV[0] = "topics"
+ARGV[1] = "repartition"
+ARGV[2] = "--detailed_exitcode"
+
+results = capture_stdout do
+  Karafka::Cli.start
+rescue SystemExit => e
+  DT[:status] = e.status
+end
+
+assert_equal 0, DT[:status]
+assert !results.include?("Created")

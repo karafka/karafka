@@ -113,6 +113,8 @@ module Karafka
         )
       end
 
+      private
+
       # Pauses processing on a given offset or consecutive offset for the current topic partition
       #
       # After given partition is resumed, it will continue processing from the given offset
@@ -255,8 +257,6 @@ module Karafka
           attempt: attempt
         )
       end
-
-      private
 
       # Method that will be executed when a given topic partition reaches eof without any new
       # incoming messages alongside

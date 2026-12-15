@@ -442,6 +442,62 @@ RSpec.describe Karafka::BaseConsumer, type: :pro do
     end
   end
 
+  describe "#pause" do
+    let(:pause_tracker) { coordinator.pause_tracker }
+    let(:pause_args) { [100] }
+    let(:working_class) do
+      args = pause_args
+
+      ClassBuilder.inherit(described_class) do
+        define_method(:consume) { pause(*args) }
+      end
+    end
+
+    before do
+      consumer.messages = messages
+      allow(pause_tracker).to receive_messages(pause: nil, hold: nil)
+    end
+
+    context "when not LRJ" do
+      before { consumer.on_consume }
+
+      it "expect not to hold the tracker" do
+        expect(pause_tracker).not_to have_received(:hold)
+        expect(pause_tracker).to have_received(:pause).with(no_args)
+      end
+    end
+
+    context "when LRJ and we pause without providing the timeout" do
+      let(:strategy) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Lrj::Default }
+
+      before do
+        topic.long_running_job true
+        consumer.on_consume
+      end
+
+      it "expect to hold the tracker until the client pause lands" do
+        expect(pause_tracker).to have_received(:hold).ordered
+        expect(client).to have_received(:pause).with(topic.name, 0, 100, 500).ordered
+        expect(pause_tracker).to have_received(:pause).with(500).ordered
+      end
+    end
+
+    context "when LRJ and we pause providing the timeout" do
+      let(:strategy) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Lrj::Default }
+      let(:pause_args) { [:consecutive, 2_000] }
+
+      before do
+        topic.long_running_job true
+        consumer.on_consume
+      end
+
+      it "expect to pause the client and the tracker with provided timeout" do
+        expect(client).to have_received(:pause).with(topic.name, 0, nil, 2_000)
+        expect(pause_tracker).to have_received(:pause).with(2_000)
+      end
+    end
+  end
+
   context "when revocation happens" do
     before { consumer.coordinator.decrement(:consume) }
 
@@ -595,6 +651,34 @@ RSpec.describe Karafka::BaseConsumer, type: :pro do
         end
 
         consumer.on_tick
+      end
+    end
+  end
+
+  describe "#on_idle with filtering" do
+    let(:strategy) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Ftr::Default }
+
+    before do
+      allow(coordinator).to receive(:decrement).and_call_original
+      coordinator.increment(:idle)
+    end
+
+    context "when the idle run went ok" do
+      before { consumer.on_idle }
+
+      it "expect to release the idle job" do
+        expect(coordinator).to have_received(:decrement).with(:idle)
+      end
+    end
+
+    context "when the idle run fails" do
+      before do
+        allow(coordinator.filter).to receive(:timeout).and_raise(StandardError)
+        consumer.on_idle
+      end
+
+      it "expect to release the idle job" do
+        expect(coordinator).to have_received(:decrement).with(:idle)
       end
     end
   end

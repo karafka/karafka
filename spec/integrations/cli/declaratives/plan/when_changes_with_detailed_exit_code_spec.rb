@@ -19,7 +19,6 @@ draw_topics(create_topics: false) do
     partitions 6
     config(
       "message.timestamp.after.max.ms": "9223372036854775802",
-      "test.introduced": "introduced",
       "retention.bytes": "1000000"
     )
   end

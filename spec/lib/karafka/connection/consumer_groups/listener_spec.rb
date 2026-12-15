@@ -102,6 +102,68 @@ RSpec.describe_current do
     end
   end
 
+  context "when the fetch loop fails and the listener keeps running" do
+    let(:connection_config) { Karafka::App.config.internal.connection }
+    let(:original_reset_backoff) { connection_config.reset_backoff }
+    let(:clock) { [0] }
+    let(:sleeps) { [] }
+    let(:polls) { [] }
+
+    before do
+      original_reset_backoff
+      connection_config.reset_backoff = 1_000
+
+      allow(client).to receive(:batch_poll) do
+        polls << true
+        raise StandardError if polls.size == 1
+
+        []
+      end
+      allow(status).to receive(:running?) { polls.size < 2 }
+      allow(client).to receive(:commit_offsets)
+      allow(client).to receive(:reset)
+      allow(listener).to receive(:monotonic_now) { clock.first }
+      allow(listener).to receive(:sleep) do |time|
+        sleeps << time
+        clock[0] += time * 1_000
+      end
+
+      listener.call
+    end
+
+    after { connection_config.reset_backoff = original_reset_backoff }
+
+    it "expect to wait the whole reset backoff in short steps before retrying" do
+      expect(sleeps.count(0.1)).to eq(10)
+      expect(client).to have_received(:batch_poll).twice
+    end
+  end
+
+  context "when the listener stops during the reset backoff" do
+    let(:sleeps) { [] }
+
+    before do
+      allow(client).to receive(:batch_poll).and_raise(StandardError)
+      allow(client).to receive(:events_poll).and_call_original
+      allow(client).to receive(:reset)
+      allow(status).to receive(:running?) { sleeps.size < 3 }
+      allow(listener).to receive(:sleep) { |time| sleeps << time }
+
+      listener.call
+    end
+
+    it "expect to end the backoff early" do
+      expect(sleeps.first(3)).to eq([0.1] * 3)
+      expect(sleeps.size).to eq(4)
+    end
+
+    it "expect to stop without retrying and without using the reset client again" do
+      expect(client).to have_received(:batch_poll).once
+      expect(client).to have_received(:events_poll).once
+      expect(listener).to be_stopped
+    end
+  end
+
   describe "#start!" do
     before do
       allow(listener).to receive(:stopped?).and_return(stopped)

@@ -89,13 +89,16 @@ module Karafka
         # options hash), available since the openssl gem 3.0. All supported Rubies bundle a
         # sufficient version as a default gem, but it can be pinned lower in a Gemfile, hence
         # this runtime constraint instead of a gemspec dependency that everyone would carry
-        # for a single opt-in feature.
+        # for a single opt-in feature. JRuby-OpenSSL has no such API and always reports an
+        # older version, so on JRuby no upgrade helps and the error names the engine instead.
         #
         # @param config [Karafka::Core::Configurable::Node] root node config
         def verify_envelope_requirements!(config)
           return unless config.encryption.active
           return unless config.encryption.mode == :envelope
           return if Gem::Version.new(OpenSSL::VERSION) >= Gem::Version.new("3.0.0")
+
+          raise(Karafka::Errors::DependencyConstraintsError, RUBY_ENGINE) if RUBY_ENGINE == "jruby"
 
           raise(
             Karafka::Errors::DependencyConstraintsError,

@@ -38,4 +38,21 @@ RSpec.describe_current do
       end.to raise_error(Karafka::Errors::InvalidConfigurationError)
     end
   end
+
+  describe "#post_setup" do
+    let(:original_logging) { Karafka::App.config.recurring_tasks.logging }
+
+    before do
+      original_logging
+      Karafka::App.config.recurring_tasks.logging = false
+    end
+
+    after { Karafka::App.config.recurring_tasks.logging = original_logging }
+
+    it "expect not to subscribe the executions listener" do
+      described_class.post_setup(Karafka::App.config)
+
+      expect(Karafka.monitor.listeners["recurring_tasks.task.executed"]).to be_empty
+    end
+  end
 end

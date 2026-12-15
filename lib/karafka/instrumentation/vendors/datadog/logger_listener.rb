@@ -24,6 +24,7 @@ module Karafka
           # Log levels that we use in this particular listener
           USED_LOG_LEVELS = %i[
             info
+            warn
             error
             fatal
           ].freeze
@@ -34,7 +35,11 @@ module Karafka
           def initialize(&block)
             configure
             setup(&block) if block
-            @job_types_cache = {}
+            @job_types_cache = {}.freeze
+            @job_types_mutex = Mutex.new
+            @span_key = :"karafka_datadog_logger_listener_span_#{object_id}"
+            @dd_patch_checked = false
+            @dd_patch_mutex = Mutex.new
           end
 
           # @note We define this alias to be consistent with `WaterDrop#setup`
@@ -46,7 +51,11 @@ module Karafka
           #
           # @param event [Karafka::Core::Monitoring::Event] event details including payload
           def on_worker_process(event)
+            check_dd_patch unless @dd_patch_checked
+
             current_span = client.trace("karafka.consumer", service: service_name)
+            # Worker runs one job at a time, so this span is the one to finish for this job
+            Thread.current[@span_key] = current_span
             push_tags
 
             job = event[:job]
@@ -74,9 +83,17 @@ module Karafka
 
             info "[#{job.id}] #{job_type} job for #{consumer} on #{topic} finished in #{time}ms"
 
-            client.active_span&.finish
+            finish_span
 
             pop_tags
+          end
+
+          # Finishes the job span also when `worker.processed` was not published, e.g. after an
+          # error rescued as `consumer.wrap.error` or `worker.process.error`
+          #
+          # @param _event [Karafka::Core::Monitoring::Event] event details including payload
+          def on_worker_completed(_event)
+            finish_span
           end
 
           # There are many types of errors that can occur in many places, but we provide a single
@@ -86,7 +103,7 @@ module Karafka
             push_tags
 
             error = event[:error]
-            client.active_span&.set_error(error)
+            (Thread.current[@span_key] || client.active_span)&.set_error(error)
 
             case event[:type]
             when "consumer.initialized.error"
@@ -138,6 +155,10 @@ module Karafka
               error "Rebalance callback error occurred: #{error}"
             when "connection.client.unsubscribe.error"
               error "Client unsubscribe error occurred: #{error}"
+            when "connection.client.commit_offsets.error"
+              error "Offsets commit error occurred: #{error}"
+            when "callbacks.offset_commit.error"
+              error "callbacks.offset_commit processing failed due to an error: #{error}"
             when "parallel_segments.reducer.error"
               error "Parallel segments reducer error occurred: #{error}"
             when "parallel_segments.partitioner.error"
@@ -179,14 +200,58 @@ module Karafka
 
           private
 
+          # Finishes the span opened for the current job of this worker thread, not the active one,
+          # which may belong to another integration (dd-trace-rb Karafka patch)
+          def finish_span
+            span = Thread.current[@span_key]
+
+            return unless span
+
+            Thread.current[@span_key] = nil
+            span.finish
+          end
+
+          # Warns once when the dd-trace-rb Karafka integration is active as well. It is checked on
+          # the first job because dd-trace-rb may patch Karafka late (e.g. from a Rails railtie).
+          def check_dd_patch
+            @dd_patch_mutex.synchronize do
+              return if @dd_patch_checked
+
+              @dd_patch_checked = true
+
+              return unless defined?(::Datadog::Tracing::Contrib::Karafka::Patcher)
+              # `patched?` is also true when the patch raised
+              return unless ::Datadog::Tracing::Contrib::Karafka::Patcher.patch_successful
+
+              warn(
+                "dd-trace-rb Karafka integration is active together with the Karafka Datadog " \
+                "LoggerListener. Both trace consumer jobs, which duplicates spans. " \
+                "Use only one of them."
+              )
+            end
+          end
+
           # Takes the job class and extracts the job type.
           # @param job_class [Class] job class
           # @return [String]
-          # @note It does not have to be thread-safe despite running in multiple threads because
-          #   the assignment race condition is irrelevant here since the same value will be
-          #   assigned.
+          # @note Workers call it concurrently. The cache is a frozen Hash replaced as a whole under
+          #   a mutex on a miss (copy-on-write), so lock-free reads always see a complete Hash, also
+          #   on Ruby engines without a GVL (JRuby). Misses happen once per job class.
           def fetch_job_type(job_class)
-            @job_types_cache[job_class] ||= job_class.to_s.split("::").last
+            @job_types_cache[job_class] || cache_job_type(job_class)
+          end
+
+          # Builds the job type and stores it in a new frozen copy of the cache
+          # @param job_class [Class] job class
+          # @return [String]
+          def cache_job_type(job_class)
+            @job_types_mutex.synchronize do
+              @job_types_cache[job_class] || begin
+                job_type = job_class.to_s.split("::").last
+                @job_types_cache = @job_types_cache.merge(job_class => job_type).freeze
+                job_type
+              end
+            end
           end
         end
       end

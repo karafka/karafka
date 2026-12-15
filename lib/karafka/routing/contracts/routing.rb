@@ -27,8 +27,8 @@ module Karafka
         end
 
         # Ensures, that when declarative topics strict requirement is on, all topics have
-        # declarative definition (including DLQ topics). It will ignore routing pattern topics
-        # because those topics are virtual
+        # declarative definition (including DLQ and share-group topics). It will ignore routing
+        # pattern topics because those topics are virtual
         virtual do |data, errors|
           next unless errors.empty?
           # Do not validate declaratives unless required and explicitly enabled
@@ -43,23 +43,18 @@ module Karafka
 
           data.each do |group|
             group[:topics].each do |topic|
-              dlq = topic[:dead_letter_queue]
-
-              # Share-group topics (KIP-932) do not support declarative management (nor DLQ), so
-              # they are not subject to the strict declarative check
-              next unless dlq
-
               pat = topic[:patterns]
               # Ignore pattern topics because they won't exist and should not be declarative managed
               topics << topic[:name] if !pat || !pat[:active]
 
-              topics << dlq[:topic] if dlq[:active]
+              # Share-group topics (KIP-932) have no DLQ
+              dlq = topic[:dead_letter_queue]
+              topics << dlq[:topic] if dlq && dlq[:active]
             end
           end
 
           missing_dec = topics.reject do |topic_name|
-            declaration = declaratives.find_topic(topic_name)
-            declaration && declaration.active?
+            declaratives.find_topic(topic_name)&.active?
           end
 
           next if missing_dec.empty?

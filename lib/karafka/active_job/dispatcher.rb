@@ -58,6 +58,9 @@ module Karafka
       #
       # @note Karafka Pro supports future jobs via the Scheduled Messages feature
       #
+      # @note When scheduled while an error is being handled, the error message names that error
+      #   and the error is also available via `#cause`
+      #
       # @note For ActiveJob Continuation to work without Pro, configure your continuable jobs:
       #   self.resume_options = { wait: 0 }
       #
@@ -70,20 +73,29 @@ module Karafka
           dispatch(job)
         else
           raise NotImplementedError, <<~ERROR_MESSAGE
-            This queueing backend does not support scheduling future jobs.
+            Scheduling jobs in the future requires Karafka Pro with Scheduled Messages.
 
             If you're using ActiveJob Continuation, configure your jobs with:
               self.resume_options = { wait: 0 }
 
             If you're using retry_on, configure with:
               retry_on SomeError, wait: 0, jitter: 0
-
-            For full support of delayed job execution, consider using Karafka Pro with Scheduled Messages.
+            #{handled_error_details}
           ERROR_MESSAGE
         end
       end
 
       private
+
+      # When a future job is scheduled while an error is being handled (e.g. Rails `#retry_on`
+      # with a wait), names that error, so it is visible without digging into `#cause`
+      #
+      # @return [String] details of the error being handled or an empty string
+      def handled_error_details
+        return "" unless $!
+
+        "\nThis job was being scheduled after: #{$!.class}: #{$!.message}"
+      end
 
       # Serializes a job using the configured deserializer
       # This method serves as an extension point and can be wrapped by modules like

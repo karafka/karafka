@@ -182,9 +182,12 @@ RSpec.describe_current do
         end
       end
 
+      let(:started_at) { Time.now.to_f }
+
       before do
         queue << job1
 
+        started_at
         thread1
         thread2
       end
@@ -196,9 +199,8 @@ RSpec.describe_current do
 
       # tick should not allow for wait skipping, it should just trigger a re-check
       it "expect not to pass until the queue is actually closed" do
-        before = Time.now.to_f
         queue.wait(job1.group_id)
-        expect(Time.now.to_f - before).to be >= 1
+        expect(Time.now.to_f - started_at).to be >= 1
       end
     end
 
@@ -254,6 +256,45 @@ RSpec.describe_current do
 
       it "expect not to wait" do
         queue.wait(group_id)
+      end
+
+      it "expect not to start tracking this group" do
+        queue.wait(group_id)
+
+        expect(queue.in_processing).not_to have_key(group_id)
+      end
+    end
+
+    context "when another thread uses the queue while wait checks the jobs" do
+      let(:job) { OpenStruct.new(group_id: 2, id: 1, call: true) }
+      let(:readers) { [] }
+      let(:blocked) { [] }
+
+      before do
+        allow(job).to receive(:non_blocking?) do
+          reader = Thread.new { queue.statistics }
+          readers << reader
+
+          100.times do
+            break if reader.status == "sleep" || !reader.alive?
+
+            sleep(0.01)
+          end
+
+          blocked << (reader.status == "sleep")
+
+          true
+        end
+
+        queue << job
+      end
+
+      after { readers.each(&:join) }
+
+      it "expect the other thread to wait until the check is done" do
+        queue.wait(job.group_id)
+
+        expect(blocked).to eq([true])
       end
     end
   end

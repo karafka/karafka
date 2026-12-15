@@ -208,6 +208,156 @@ RSpec.describe_current do
     end
   end
 
+  describe "concurrent access" do
+    let(:group_id) { SecureRandom.hex(6) }
+    let(:topic) { SecureRandom.hex(6) }
+    let(:metadata) { build(:messages_metadata, topic: topic, partition: 0) }
+    let(:messages) { instance_double(m_class, metadata: metadata, size: 1) }
+    let(:sub_group) { instance_double(Karafka::Routing::SubscriptionGroup, id: group_id) }
+    let(:c_topic) { instance_double(Karafka::Routing::Topic, subscription_group: sub_group) }
+    let(:consumer) { instance_double(c_class, messages: messages, topic: c_topic) }
+    let(:errors) { Queue.new }
+
+    context "when virtual partitions workers write one partition while it is read" do
+      before do
+        writers = Array.new(8) do
+          Thread.new do
+            5_000.times do |i|
+              event = Karafka::Core::Monitoring::Event.new(
+                "consumer.consumed",
+                { caller: consumer, time: i + 1 }
+              )
+              tracker.on_consumer_consumed(event)
+            rescue => e
+              errors << e
+            end
+          end
+        end
+
+        reader = Thread.new do
+          while writers.any?(&:alive?)
+            begin
+              tracker.processing_time_p95(group_id, topic, 0)
+            rescue => e
+              errors << e
+            end
+          end
+        end
+
+        writers.each(&:join)
+        reader.join
+      end
+
+      it "keeps the samples consistent and readable" do
+        expect(errors.size).to eq(0)
+        expect(tracker.processing_time_p95(group_id, topic, 0)).to be_a(Numeric)
+      end
+
+      it "keeps only the last 200 samples" do
+        200.times do
+          tracker.on_consumer_consumed(
+            Karafka::Core::Monitoring::Event.new(
+              "consumer.consumed",
+              { caller: consumer, time: 1 }
+            )
+          )
+        end
+
+        expect(tracker.processing_time_p95(group_id, topic, 0)).to eq(1)
+      end
+    end
+
+    context "when another thread calls a locked method from inside one" do
+      let(:group_id) { Object.new }
+      let(:probes) { [] }
+
+      let(:status_of_started) do
+        lambda do |&probe|
+          thread = Thread.new(&probe)
+          probes << thread
+          200.times do
+            break if thread.stop?
+
+            sleep(0.01)
+          end
+          thread.status
+        end
+      end
+
+      let(:consume) do
+        locked_tracker = tracker
+        event = Karafka::Core::Monitoring::Event.new(
+          "consumer.consumed",
+          { caller: consumer, time: 10 }
+        )
+
+        -> { locked_tracker.on_consumer_consumed(event) }
+      end
+
+      before { 2.times { consume.call } }
+
+      after { probes.each(&:join) }
+
+      it "blocks readers while samples are written" do
+        status = nil
+        read = -> { tracker.processing_time_p95(group_id, topic, 0) }
+        sized = instance_double(m_class, metadata: metadata)
+        allow(sized).to receive(:size) do
+          status ||= status_of_started.call(&read)
+          1
+        end
+        writer = instance_double(c_class, messages: sized, topic: c_topic)
+
+        tracker.on_consumer_consumed(
+          Karafka::Core::Monitoring::Event.new(
+            "consumer.consumed",
+            { caller: writer, time: 10 }
+          )
+        )
+
+        expect(status).to eq("sleep")
+      end
+
+      it "blocks writers while samples are read" do
+        status = nil
+        write = consume
+        start = status_of_started
+        armed = true
+        # The samples lookup hashes the group id inside the lock
+        group_id.define_singleton_method(:hash) do
+          if armed
+            armed = false
+            status = start.call(&write)
+          end
+
+          super()
+        end
+
+        tracker.processing_time_p95(group_id, topic, 0)
+
+        expect(status).to eq("sleep")
+      end
+
+      it "blocks writers while samples are evicted" do
+        status = nil
+        tpl = instance_double(Rdkafka::Consumer::TopicPartitionList)
+        allow(tpl).to receive(:to_h) do
+          status ||= status_of_started.call(&consume)
+          {}
+        end
+
+        tracker.on_rebalance_partitions_revoked(
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
+            { subscription_group_id: group_id, tpl: tpl }
+          )
+        )
+
+        expect(status).to eq("sleep")
+      end
+    end
+  end
+
   describe "events mapping" do
     it { expect(NotificationsChecker.valid?(tracker)).to be(true) }
   end

@@ -19,7 +19,7 @@ en:
         strict_topics_namespacing_format: needs to be either true or false
         strict_declarative_topics_format: needs to be either true or false
         shutdown_timeout_format: needs to be an integer bigger than 0
-        max_wait_time_format: needs to be an integer bigger than 0
+        max_wait_time_format: needs to be an integer bigger or equal to 10
         max_wait_time_max_wait_time_vs_swarm_node_report_timeout: >
           cannot be more than 80% of internal.swarm.node_report_timeout.
           Decrease max_wait_time or increase node_report_timeout
@@ -60,6 +60,7 @@ en:
         internal.supervision_sleep_format: needs to be an integer bigger than 0
         internal.forceful_exit_code_format: needs to be an integer bigger or equal to 0
         internal.forceful_shutdown_wait_format: needs to be an integer bigger or equal to 0
+        internal.forceful_flush_timeout_format: needs to be an integer bigger or equal to 0
 
         internal.routing.builder_format: needs to be present
         internal.routing.subscription_groups_builder_format: needs to be present
@@ -123,6 +124,24 @@ en:
         duplicate_brokers_for_partition: partition has duplicate brokers
         invalid_brokers_for_partition: partition references non-existent brokers
 
+      consumer_group_ids:
+        missing: needs to be present
+        group_ids_format: needs to be an array of ids without null bytes
+        group_ids_encoding: needs to be an array of strings with valid UTF-8 bytes
+
+      topic_names:
+        missing: needs to be present
+        topic_names_format: needs to be an array of names without null bytes
+
+      resource_names:
+        missing: needs to be present
+        resource_names_format: needs to be an array of names without null bytes
+
+      acl_fields:
+        resource_name_format: needs to be a name without a null byte
+        principal_format: needs to be a name without a null byte
+        host_format: needs to be a name without a null byte
+
     routing:
       without_declarative_definition: lacks explicit declarative topics definition
       groups_names_not_unique: group names must be unique across all group types (consumer and share groups)
@@ -132,13 +151,14 @@ en:
         kafka_format: needs to be a filled hash
         missing: needs to be present
         max_messages_format: 'needs to be an integer bigger than 0'
-        max_wait_time_format: 'needs to be an integer bigger than 0'
+        max_wait_time_format: 'needs to be an integer bigger or equal to 10'
         name_format: 'needs to be a string with a Kafka accepted format'
         name_regexp_subscription_not_supported: regexp/pattern topic subscriptions are not supported for share groups (KIP-932) - use an explicit topic name
         consumer_share_consumer_required: needs to be a share consumer inheriting from Karafka::ShareConsumer
         consumer_group_consumer_required: needs to be a consumer group consumer inheriting from Karafka::BaseConsumer
         deserializers_format: needs to be present
         consumer_format: needs to be present
+        consumer_class_required: needs to be a consumer class or its name as a String or Symbol
         id_format: 'needs to be a string with a Kafka accepted format'
         initial_offset_format: needs to be either earliest or latest
         subscription_group_details.name_format: must be a non-empty string
@@ -192,6 +212,10 @@ en:
         declaratives.active_format: needs to be either true or false
         declaratives.replication_factor_format: needs to be more or equal to 1
         declaratives.details_format: needs to be a hash with only symbol keys
+
+    current_attributes:
+      missing: needs to be present
+      attributes_format: needs to be a hash
 
     job_options:
       missing: needs to be present

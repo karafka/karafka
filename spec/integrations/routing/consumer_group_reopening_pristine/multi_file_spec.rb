@@ -24,12 +24,14 @@ unless defined?(DT)
 
     attr_reader :topics, :consumer_groups
 
-    def self.topics
-      instance.topics
-    end
+    class << self
+      def topics
+        instance.topics
+      end
 
-    def self.consumer_groups
-      instance.consumer_groups
+      def consumer_groups
+        instance.consumer_groups
+      end
     end
 
     def initialize
