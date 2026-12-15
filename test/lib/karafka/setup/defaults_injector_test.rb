@@ -60,6 +60,33 @@ describe_current do
     it "does not add the consumer-group only max.poll.interval.ms" do
       refute_includes share_kafka_config, :"max.poll.interval.ms"
     end
+
+    context "when not in production environment" do
+      let(:non_production_config) do
+        { "bootstrap.servers": "127.0.0.1:9092", "group.id": SecureRandom.hex(6) }
+      end
+
+      before do
+        Karafka::App.env.stubs(:production?).returns(false)
+        injector.share_group(non_production_config)
+      end
+
+      it "adds the non-production metadata refresh interval" do
+        assert_equal 5_000, non_production_config[:"topic.metadata.refresh.interval.ms"]
+      end
+
+      it "does not add allow.auto.create.topics" do
+        refute_includes non_production_config, :"allow.auto.create.topics"
+      end
+
+      it "expect librdkafka to build a share consumer with these defaults" do
+        consumer = Rdkafka::Config.new(non_production_config).share_consumer
+
+        assert_kind_of Rdkafka::ShareConsumer, consumer
+      ensure
+        consumer&.close
+      end
+    end
   end
 
   describe "#consumer" do
