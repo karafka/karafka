@@ -72,6 +72,42 @@ describe Karafka::Declaratives::Builder do
 
       assert_equal 10, builder.find_topic(:orders).partitions
     end
+
+    it "raises on invalid partitions" do
+      assert_raises(Karafka::Errors::InvalidConfigurationError) do
+        builder.topic(:orders) { partitions 0 }
+      end
+    end
+
+    it "raises on invalid replication factor" do
+      assert_raises(Karafka::Errors::InvalidConfigurationError) do
+        builder.topic(:orders) { replication_factor "3" }
+      end
+    end
+
+    it "raises on details with non-symbol keys" do
+      assert_raises(Karafka::Errors::InvalidConfigurationError) do
+        builder.topic(:orders) { self.details = { "retention.ms" => 1 } }
+      end
+    end
+
+    it "raises on invalid values coming from defaults" do
+      builder.defaults { partitions 0 }
+
+      assert_raises(Karafka::Errors::InvalidConfigurationError) { builder.topic(:orders) }
+    end
+
+    it "raises on invalid replication factor coming from defaults" do
+      builder.defaults { replication_factor 0 }
+
+      assert_raises(Karafka::Errors::InvalidConfigurationError) { builder.topic(:orders) }
+    end
+
+    it "raises on details with non-symbol keys coming from defaults" do
+      builder.defaults { self.details = { "retention.ms" => 1 } }
+
+      assert_raises(Karafka::Errors::InvalidConfigurationError) { builder.topic(:orders) }
+    end
   end
 
   describe "#topics" do

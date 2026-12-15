@@ -7,11 +7,7 @@ module Karafka
     # subscription groups.
     class Topic
       attr_reader :name, :details
-      attr_writer :active, :partitions, :replication_factor, :details
-
-      # Bootstrap servers for the Kafka cluster this topic belongs to.
-      # nil means the default cluster. The `karafka topics` commands skip topics of other clusters.
-      attr_accessor :bootstrap_servers
+      attr_writer :active, :partitions, :replication_factor, :details, :bootstrap_servers
 
       # @param topic_name [String, Symbol] topic name
       def initialize(topic_name)
@@ -72,6 +68,18 @@ module Karafka
           @replication_factor
         else
           @replication_factor = value
+        end
+      end
+
+      # Gets or sets the bootstrap servers of the Kafka cluster this topic belongs to.
+      # nil means the default cluster. The `karafka topics` commands skip topics of other clusters.
+      # @param value [Symbol, String, nil] when :not_set returns current value, otherwise sets it
+      # @return [String, nil] bootstrap servers
+      def bootstrap_servers(value = :not_set)
+        if value == :not_set
+          @bootstrap_servers
+        else
+          @bootstrap_servers = value
         end
       end
 

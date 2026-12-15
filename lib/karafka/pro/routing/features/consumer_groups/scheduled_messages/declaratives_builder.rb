@@ -99,7 +99,12 @@ module Karafka
                   )
                 end
 
-                yield(messages_topic, states_topic) if block
+                if block
+                  yield(messages_topic, states_topic)
+
+                  validate!(messages_topic)
+                  validate!(states_topic)
+                end
 
                 [messages_topic, states_topic]
               end

@@ -78,5 +78,25 @@ RSpec.describe_current do
       it { expect(messages.replication_factor).to eq(3) }
       it { expect(states.replication_factor).to eq(3) }
     end
+
+    context "when the block sets an invalid messages topic value" do
+      let(:call) do
+        builder.scheduled_messages(topic_name) do |messages_topic, _states_topic|
+          messages_topic.partitions "five"
+        end
+      end
+
+      it { expect { call }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+    end
+
+    context "when the block sets an invalid states topic value" do
+      let(:call) do
+        builder.scheduled_messages(topic_name) do |_messages_topic, states_topic|
+          states_topic.replication_factor 0
+        end
+      end
+
+      it { expect { call }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+    end
   end
 end

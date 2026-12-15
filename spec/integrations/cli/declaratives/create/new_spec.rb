@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# karafka topics create should create topics when defined in routing
+# karafka topics create should create topics when declared
 
 Consumer = Class.new(Karafka::BaseConsumer)
 

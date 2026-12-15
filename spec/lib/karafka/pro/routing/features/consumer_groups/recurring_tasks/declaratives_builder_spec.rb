@@ -100,5 +100,25 @@ RSpec.describe_current do
 
       it { expect(schedules.replication_factor).to eq(5) }
     end
+
+    context "when the block sets an invalid schedules topic value" do
+      let(:call) do
+        builder.recurring_tasks(true) do |schedules_topic, _logs_topic|
+          schedules_topic.replication_factor 0
+        end
+      end
+
+      it { expect { call }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+    end
+
+    context "when the block sets an invalid logs topic value" do
+      let(:call) do
+        builder.recurring_tasks(true) do |_schedules_topic, logs_topic|
+          logs_topic.partitions "five"
+        end
+      end
+
+      it { expect { call }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+    end
   end
 end

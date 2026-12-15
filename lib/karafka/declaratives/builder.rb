@@ -48,10 +48,7 @@ module Karafka
         declaration.instance_eval(&@defaults)
         declaration.instance_eval(&block) if block
 
-        Contracts::Topic.new.validate!(
-          { declaratives: declaration.to_h },
-          scope: ["declaratives", declaration.name]
-        )
+        validate!(declaration)
 
         declaration
       end
@@ -65,6 +62,17 @@ module Karafka
       # @return [Karafka::Declaratives::Topic, nil] specific topic declaration
       def find_topic(topic_name)
         @repository.find(topic_name)
+      end
+
+      private
+
+      # @param declaration [Karafka::Declaratives::Topic] declaration to validate
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the declaration is invalid
+      def validate!(declaration)
+        Contracts::Topic.new.validate!(
+          { declaratives: declaration.to_h },
+          scope: ["declaratives", declaration.name]
+        )
       end
     end
   end

@@ -78,7 +78,12 @@ module Karafka
                   )
                 end
 
-                yield(schedules_topic, logs_topic) if block
+                if block
+                  yield(schedules_topic, logs_topic)
+
+                  validate!(schedules_topic)
+                  validate!(logs_topic)
+                end
 
                 [schedules_topic, logs_topic]
               end
