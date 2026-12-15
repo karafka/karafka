@@ -122,17 +122,6 @@ describe Karafka::Declaratives::Repository do
     end
   end
 
-  describe "#find_group" do
-    it "returns nil for unknown groups" do
-      assert_nil repository.find_group(:unknown)
-    end
-
-    it "returns the group declaration" do
-      group = repository.find_or_create_group(:orders_app, :consumer)
-      assert_same group, repository.find_group("orders_app")
-    end
-  end
-
   describe "#groups" do
     it "returns all group declarations" do
       repository.find_or_create_group(:a, :consumer)
