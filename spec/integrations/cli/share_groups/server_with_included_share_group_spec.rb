@@ -35,6 +35,10 @@ payloads = DT.uuids(2)
 produce_many(DT.topics[1], DT.uuids(2))
 produce_many(DT.topics[2], payloads)
 
+Karafka.monitor.subscribe("connection.listener.before_fetch_loop") do |event|
+  DT[:groups] << event[:subscription_group].group.name
+end
+
 ARGV.replace(["server", "--share_groups", DT.groups[2]])
 
 Thread.new { wait_until { DT[DT.topics[2]].size >= 2 } }
@@ -44,4 +48,4 @@ Karafka::Cli.start
 ARGV.clear
 
 assert_equal payloads.sort, DT[DT.topics[2]].sort
-assert DT[DT.topics[1]].empty?
+assert_equal [DT.groups[2]], DT[:groups].uniq
