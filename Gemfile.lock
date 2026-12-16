@@ -2,7 +2,7 @@ PATH
   remote: .
   specs:
     karafka (2.6.2.alpha2)
-      karafka-core (>= 2.6.10, < 2.7.0)
+      karafka-core (>= 2.6.8, < 2.7.0)
       karafka-rdkafka (>= 0.32.3)
       waterdrop (>= 2.10.2, < 3.0.0)
       zeitwerk (~> 2.3)
@@ -56,7 +56,7 @@ GEM
     i18n (1.15.2)
       concurrent-ruby (~> 1.0)
     json (3.2.0)
-    karafka-core (2.6.10)
+    karafka-core (2.6.9)
       karafka-rdkafka (>= 0.20.0)
       logger (>= 1.6.0)
     karafka-rdkafka (0.32.3)
@@ -203,7 +203,7 @@ CHECKSUMS
   i18n (1.15.2) sha256=00f9eb62412fe593b2a65a97daa75300d37abb8f7202ec748e94b6d46a9dd1b5
   json (3.2.0) sha256=4a4e222a9ee6ffb296ab3171b6b39d85fec83afc4e7b57eee17edf68c74aec87
   karafka (2.6.2.alpha2)
-  karafka-core (2.6.10) sha256=77489f5c7a7d19d30850dfe05d43495b91891ea6d2df30a6639b40fb83a9e724
+  karafka-core (2.6.9) sha256=af621329eec711dbb6e6f1921e2c78a8e41ab34e33e299de4b9f2207557bed0c
   karafka-rdkafka (0.32.3) sha256=db76154e98ac830b89fc03868a434ced080a40367039b4d0aa66361c3da2ca9a
   karafka-rdkafka (0.32.3-aarch64-linux-gnu) sha256=cb54667c77b9db57ec2ddfd5c057318a050241b693aca514574b4ea5e37a060d
   karafka-rdkafka (0.32.3-aarch64-linux-musl) sha256=6341d32c5cf4d6177e542a35bfceac5a0f6f16c776ff062f3a50ae76c0282b4c
