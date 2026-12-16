@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:buffer) { described_class.new(topics) }
-
+describe_current do
+  let(:buffer) { described_class.new(topics) }
   let(:topics) { create(:routing_topics) }
   let(:topic) { topics.first }
   let(:topic_name) { topic.name }
@@ -10,7 +9,10 @@ RSpec.describe_current do
   describe "#find_or_create" do
     context "when coordinator did not exist" do
       it "expect to create one" do
-        expect(buffer.find_or_create(topic_name, 1)).to be_a(Karafka::Processing::ConsumerGroups::Coordinator)
+        assert_kind_of(
+          Karafka::Processing::ConsumerGroups::Coordinator,
+          buffer.find_or_create(topic_name, 1)
+        )
       end
     end
 
@@ -20,14 +22,19 @@ RSpec.describe_current do
       before { existing }
 
       it "expect to use instance we already have" do
-        expect(buffer.find_or_create(topic_name, 1)).to eq(existing)
+        assert_equal existing, buffer.find_or_create(topic_name, 1)
       end
     end
   end
 
   describe "#resume" do
     context "when nothing to resume" do
-      it { expect { |block| buffer.resume(&block) }.not_to yield_with_args }
+      it do
+        yields = []
+        buffer.resume { |*args| yields << args }
+
+        assert_empty yields
+      end
     end
 
     context "when partition to resume" do
@@ -39,7 +46,10 @@ RSpec.describe_current do
       end
 
       it "expect to delegate to pauses manager" do
-        expect { |block| buffer.resume(&block) }.to yield_with_args(topic, 1)
+        yields = []
+        buffer.resume { |*args| yields << args }
+
+        assert_equal [[topic, 1]], yields
       end
     end
   end
@@ -54,12 +64,13 @@ RSpec.describe_current do
       end
 
       it "expect to remove coordinator" do
-        expect(buffer.find_or_create(topic_name, 1)).not_to eq(existing)
+        refute_equal existing, buffer.find_or_create(topic_name, 1)
       end
 
       it "expect to drop the topic entry entirely" do
         coordinators = buffer.instance_variable_get(:@coordinators)
-        expect(coordinators).not_to have_key(topic_name)
+
+        assert_same false, coordinators.key?(topic_name)
       end
     end
 
@@ -74,7 +85,8 @@ RSpec.describe_current do
 
       it "expect to keep only the remaining partition under the topic" do
         coordinators = buffer.instance_variable_get(:@coordinators)
-        expect(coordinators[topic_name]).to eq(2 => other)
+
+        assert_equal({ 2 => other }, coordinators[topic_name])
       end
     end
 
@@ -83,7 +95,8 @@ RSpec.describe_current do
 
       it "expect not to create any entry for it" do
         coordinators = buffer.instance_variable_get(:@coordinators)
-        expect(coordinators).not_to have_key("unknown-topic")
+
+        assert_same false, coordinators.key?("unknown-topic")
       end
     end
 
@@ -95,7 +108,8 @@ RSpec.describe_current do
 
       it "expect to leave the existing partition untouched" do
         coordinators = buffer.instance_variable_get(:@coordinators)
-        expect(coordinators[topic_name]).to eq(1 => existing)
+
+        assert_equal({ 1 => existing }, coordinators[topic_name])
       end
     end
   end

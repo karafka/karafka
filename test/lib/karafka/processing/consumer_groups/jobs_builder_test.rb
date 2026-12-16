@@ -1,35 +1,38 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:builder) { described_class.new }
-
+describe_current do
+  let(:builder) { described_class.new }
   let(:executor) { build(:processing_executor) }
 
   describe "#consume" do
     it do
       job = builder.consume(executor, [])
-      expect(job).to be_a(Karafka::Processing::ConsumerGroups::Jobs::Consume)
+
+      assert_kind_of Karafka::Processing::ConsumerGroups::Jobs::Consume, job
     end
   end
 
   describe "#eofed" do
     it do
       job = builder.eofed(executor)
-      expect(job).to be_a(Karafka::Processing::ConsumerGroups::Jobs::Eofed)
+
+      assert_kind_of Karafka::Processing::ConsumerGroups::Jobs::Eofed, job
     end
   end
 
   describe "#revoked" do
     it do
       job = builder.revoked(executor)
-      expect(job).to be_a(Karafka::Processing::ConsumerGroups::Jobs::Revoked)
+
+      assert_kind_of Karafka::Processing::ConsumerGroups::Jobs::Revoked, job
     end
   end
 
   describe "#shutdown" do
     it do
       job = builder.shutdown(executor)
-      expect(job).to be_a(Karafka::Processing::ConsumerGroups::Jobs::Shutdown)
+
+      assert_kind_of Karafka::Processing::ConsumerGroups::Jobs::Shutdown, job
     end
   end
 end

@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
+describe_current do
   let(:tracker) { described_class.instance }
   let(:group_id) { group.id }
   let(:statistics_name) { "stat_name" }
-  let(:statistics) { { "name" => statistics_name } }
   let(:partition) { 5 }
   let(:group) { build(:routing_consumer_group) }
   let(:topic) { build(:routing_topic, name: "topic_name", group: group) }
@@ -25,13 +24,13 @@ RSpec.describe_current do
   end
 
   describe "#find" do
-    subject(:result) { tracker.find(topic, partition) }
+    let(:result) { tracker.find(topic, partition) }
 
     context "when statistics exist" do
       before { tracker.add(group_id, statistics) }
 
       it "returns the statistics for the given topic and partition" do
-        expect(result).to eq("some_key" => "some_value", "fetch_state" => "active")
+        assert_equal({ "some_key" => "some_value", "fetch_state" => "active" }, result)
       end
     end
 
@@ -42,26 +41,29 @@ RSpec.describe_current do
       end
 
       it "returns nothing" do
-        expect(result).to eq({})
+        assert_equal({}, result)
       end
     end
 
     context "when statistics do not exist" do
       it "returns an empty hash" do
-        expect(result).to eq({})
+        assert_equal({}, result)
       end
     end
   end
 
   describe "#add" do
-    subject(:result) { tracker.add(group_id, statistics) }
+    let(:result) { tracker.add(group_id, statistics) }
 
     it "adds the statistics to the tracker" do
-      expect { result }.to change { tracker.find(topic, partition) }.from({})
+      assert_equal({}, tracker.find(topic, partition))
+
+      result
+
+      refute_equal({}, tracker.find(topic, partition))
     end
 
     context "when tracked statistics expire" do
-      let(:now) { [0] }
       let(:next_statistics) do
         {
           "topics" => {
@@ -73,18 +75,21 @@ RSpec.describe_current do
       end
 
       before do
-        allow(tracker).to receive(:monotonic_now) { now.first }
+        tracker.stubs(:monotonic_now).returns(0)
         tracker.add(group_id, statistics)
-        now[0] = 5 * 60 * 1_000 + 1
+        tracker.stubs(:monotonic_now).returns(5 * 60 * 1_000 + 1)
         tracker.add(group_id, next_statistics)
       end
 
       it "evicts them on the next add" do
-        expect(tracker.find(topic, partition)).to eq({})
+        assert_equal({}, tracker.find(topic, partition))
       end
 
       it "keeps the statistics from the next add" do
-        expect(tracker.find(topic, 6)).to eq("some_key" => "other_value", "fetch_state" => "active")
+        assert_equal(
+          { "some_key" => "other_value", "fetch_state" => "active" },
+          tracker.find(topic, 6)
+        )
       end
     end
 
@@ -105,39 +110,48 @@ RSpec.describe_current do
       before do
         tracker.add(group_id, statistics)
 
-        allow(other_details).to receive(:fetch).and_wrap_original do |original, *args|
-          found_during_add << tracker.find(topic, partition)
-          original.call(*args)
+        original_fetch = other_details.method(:fetch)
+        found = found_during_add
+        tracked_tracker = tracker
+        tracked_topic = topic
+        tracked_partition = partition
+
+        other_details.define_singleton_method(:fetch) do |*args|
+          found << tracked_tracker.find(tracked_topic, tracked_partition)
+          original_fetch.call(*args)
         end
       end
 
       it "reads the previous complete snapshot" do
         tracker.add(group_id, next_statistics)
 
-        expect(found_during_add).to eq([{ "some_key" => "some_value", "fetch_state" => "active" }])
+        assert_equal(
+          [{ "some_key" => "some_value", "fetch_state" => "active" }],
+          found_during_add
+        )
       end
 
       it "reads the new snapshot once the add is done" do
         tracker.add(group_id, next_statistics)
 
-        expect(tracker.find(topic, partition)).to eq(next_details)
+        assert_equal next_details, tracker.find(topic, partition)
       end
     end
   end
 
   describe ".exists?" do
-    subject(:result) { described_class.exists?(topic, partition) }
+    let(:result) { described_class.exists?(topic, partition) }
 
     context "when statistics exist" do
       before { tracker.add(group_id, statistics) }
 
-      it { expect(result).to be(true) }
+      it { assert_same true, result }
     end
 
     context "when statistics do not exist" do
       before { tracker.clear }
 
-      it { expect(result).to be(false) }
+      it { assert_same false, result }
     end
   end
 
@@ -145,7 +159,11 @@ RSpec.describe_current do
     before { tracker.add(group_id, statistics) }
 
     it "removes all the statistics" do
-      expect { tracker.clear }.to change { tracker.find(topic, partition) }.to({})
+      refute_equal({}, tracker.find(topic, partition))
+
+      tracker.clear
+
+      assert_equal({}, tracker.find(topic, partition))
     end
   end
 end

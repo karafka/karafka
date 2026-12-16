@@ -1,24 +1,23 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:selected_strategy) { described_class.new.find(topic) }
-
+describe_current do
+  let(:selected_strategy) { described_class.new.find(topic) }
   let(:topic) { build(:routing_topic) }
 
   context "when no features enabled" do
-    it { expect(selected_strategy).to eq(Karafka::Processing::ConsumerGroups::Strategies::Default) }
+    it { assert_equal Karafka::Processing::ConsumerGroups::Strategies::Default, selected_strategy }
   end
 
   context "when manual offset management is on" do
     before { topic.manual_offset_management(true) }
 
-    it { expect(selected_strategy).to eq(Karafka::Processing::ConsumerGroups::Strategies::Mom) }
+    it { assert_equal Karafka::Processing::ConsumerGroups::Strategies::Mom, selected_strategy }
   end
 
   context "when dead letter queue is on" do
     before { topic.dead_letter_queue(topic: "dead") }
 
-    it { expect(selected_strategy).to eq(Karafka::Processing::ConsumerGroups::Strategies::Dlq) }
+    it { assert_equal Karafka::Processing::ConsumerGroups::Strategies::Dlq, selected_strategy }
   end
 
   context "when dead letter queue is on with mom" do
@@ -27,7 +26,7 @@ RSpec.describe_current do
       topic.manual_offset_management(true)
     end
 
-    it { expect(selected_strategy).to eq(Karafka::Processing::ConsumerGroups::Strategies::DlqMom) }
+    it { assert_equal Karafka::Processing::ConsumerGroups::Strategies::DlqMom, selected_strategy }
   end
 
   context "when dead letter queue is on with mom and aj" do
@@ -37,7 +36,7 @@ RSpec.describe_current do
       topic.manual_offset_management(true)
     end
 
-    it { expect(selected_strategy).to eq(Karafka::Processing::ConsumerGroups::Strategies::AjDlqMom) }
+    it { assert_equal Karafka::Processing::ConsumerGroups::Strategies::AjDlqMom, selected_strategy }
   end
 
   context "when mom is on with aj" do
@@ -46,7 +45,7 @@ RSpec.describe_current do
       topic.manual_offset_management(true)
     end
 
-    it { expect(selected_strategy).to eq(Karafka::Processing::ConsumerGroups::Strategies::AjMom) }
+    it { assert_equal Karafka::Processing::ConsumerGroups::Strategies::AjMom, selected_strategy }
   end
 
   # Those specs make sure, that every expected features combination has a matching strategy
@@ -55,7 +54,7 @@ RSpec.describe_current do
   #
   # We also need to prevent a case where a given combination would be defined twice by mistake, etc
   describe "strategies presence vs. features combinations" do
-    subject(:selector) { described_class.new }
+    let(:selector) { described_class.new }
 
     # Combinations that for any reason are not supported
     let(:not_used_combinations) do
@@ -90,7 +89,7 @@ RSpec.describe_current do
         next if not_used_combinations.any? { |not_used| not_used.sort == combination }
 
         # Each combination of features should always have one matching strategy
-        expect(matching_strategies.size).to eq(1)
+        assert_equal 1, matching_strategies.size
       end
     end
   end
