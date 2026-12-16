@@ -30,6 +30,13 @@ describe_current do
       oauth: {
         token_provider_listener: false
       },
+      deserializing: {
+        parallel: {
+          active: false,
+          concurrency: 4,
+          min_payloads: 50
+        }
+      },
       admin: {
         kafka: {},
         group_id: "karafka_admin",
@@ -1022,5 +1029,51 @@ describe_current do
     before { config[:oauth][:token_provider_listener] = listener.new }
 
     it { assert_predicate contract.call(config), :success? }
+  end
+
+  context "when validating deserializing.parallel settings" do
+    let(:parallel_config) { config[:deserializing][:parallel] }
+
+    context "when active is not a boolean" do
+      before { parallel_config[:active] = "invalid" }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
+
+    context "when concurrency is not an integer" do
+      before { parallel_config[:concurrency] = "invalid" }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
+
+    context "when concurrency is zero" do
+      before { parallel_config[:concurrency] = 0 }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
+
+    context "when concurrency is negative" do
+      before { parallel_config[:concurrency] = -1 }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
+
+    context "when min_payloads is not an integer" do
+      before { parallel_config[:min_payloads] = "invalid" }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
+
+    context "when min_payloads is zero" do
+      before { parallel_config[:min_payloads] = 0 }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
+
+    context "when min_payloads is negative" do
+      before { parallel_config[:min_payloads] = -1 }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
   end
 end

@@ -9,7 +9,8 @@ RSpec.describe_current do
         active: true,
         payload: payload_deserializer,
         headers: headers_deserializer,
-        key: key_deserializer
+        key: key_deserializer,
+        parallel: false
       }
     }
   end
@@ -44,5 +45,15 @@ RSpec.describe_current do
     before { config[:deserializers][:key] = "not_a_proc" }
 
     it { expect(validation).not_to be_success }
+  end
+
+  context "when parallel is not a boolean" do
+    before { config[:deserializers][:parallel] = "yes" }
+
+    it { expect(validation).not_to be_success }
+
+    it "reports the parallel format error" do
+      expect(validation.errors).to eq("deserializers.parallel": "needs to be either true or false")
+    end
   end
 end
