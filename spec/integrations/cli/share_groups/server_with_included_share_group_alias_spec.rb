@@ -1,43 +1,47 @@
 # frozen_string_literal: true
 
 # `karafka server --include_share_groups <name>` (the alias of `--share_groups`) should run only
-# the named share group, so it should fail with the share-groups-not-implemented error naming that
-# group, because share groups cannot be run yet.
+# the named one of the share groups: it consumes, while the other share group does not.
 
 setup_karafka
 
-draw_routes(create_topics: false) do
-  consumer_group DT.group do
-    topic DT.topic do
-      consumer Class.new(Karafka::BaseConsumer)
+class ShareConsumer < Karafka::ShareConsumer
+  def consume
+    messages.each do |message|
+      DT[topic.name] << message.raw_payload
+      mark_as_accepted(message)
     end
   end
+end
 
+draw_routes(create_topics: false) do
   share_group DT.groups[1] do
     topic DT.topics[1] do
-      consumer Class.new(Karafka::ShareConsumer)
+      consumer ShareConsumer
     end
   end
 
   share_group DT.groups[2] do
     topic DT.topics[2] do
-      consumer Class.new(Karafka::ShareConsumer)
+      consumer ShareConsumer
     end
   end
 end
 
+setup_share_group(DT.topics[1], DT.groups[1])
+setup_share_group(DT.topics[2], DT.groups[2])
+
+payloads = DT.uuids(2)
+produce_many(DT.topics[1], DT.uuids(2))
+produce_many(DT.topics[2], payloads)
+
 ARGV.replace(["server", "--include_share_groups", DT.groups[2]])
 
-guarded = []
+Thread.new { wait_until { DT[DT.topics[2]].size >= 2 } }
 
-begin
-  Karafka::Cli.start
-rescue Karafka::Errors::ShareGroupsNotImplementedError => e
-  assert e.message.include?("'#{DT.groups[2]}'"), e.message
-
-  guarded << true
-end
+Karafka::Cli.start
 
 ARGV.clear
 
-assert_equal 1, guarded.size
+assert_equal payloads.sort, DT[DT.topics[2]].sort
+assert DT[DT.topics[1]].empty?

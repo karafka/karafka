@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-# Share group (KIP-932) topics should use their own payload, key and headers deserializers over
-# the routing defaults ones.
+# Share group (KIP-932) topics should use their own payload, key and headers deserializers.
 
 setup_karafka
 
@@ -15,14 +14,6 @@ class Consumer < Karafka::ShareConsumer
 end
 
 draw_routes(create_topics: false) do
-  defaults do
-    deserializers(
-      payload: ->(_message) { 0 },
-      key: ->(_headers) { 1 },
-      headers: ->(_headers) { 2 }
-    )
-  end
-
   share_group DT.group do
     topic DT.topics[0] do
       consumer Consumer

@@ -26,20 +26,24 @@ def redraw(*args)
   AM.clear
 
   draw_routes(create_topics: false) do
-    defaults { consumer Class.new(Karafka::ShareConsumer) }
-
     share_group :s1 do
-      topic "t1"
+      topic "t1" do
+        consumer Class.new(Karafka::ShareConsumer)
+      end
     end
 
     share_group :s2 do
       subscription_group :sub1 do
-        topic "t2"
+        topic "t2" do
+          consumer Class.new(Karafka::ShareConsumer)
+        end
       end
     end
 
     share_group :s3 do
-      topic "t3"
+      topic "t3" do
+        consumer Class.new(Karafka::ShareConsumer)
+      end
     end
   end
 

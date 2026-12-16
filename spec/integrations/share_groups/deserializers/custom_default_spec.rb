@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Share group (KIP-932) topics should use a custom payload deserializer declared via the routing
-# defaults (legacy single `deserializer` API).
+# Share group (KIP-932) topics should use a custom payload deserializer declared on the topic
+# (legacy single `deserializer` API).
 
 class CustomDeserializer
   def call(message)
@@ -21,13 +21,10 @@ class Consumer < Karafka::ShareConsumer
 end
 
 draw_routes(create_topics: false) do
-  defaults do
-    deserializer CustomDeserializer.new
-  end
-
   share_group DT.group do
     topic DT.topic do
       consumer Consumer
+      deserializer CustomDeserializer.new
     end
   end
 end

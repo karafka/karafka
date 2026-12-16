@@ -62,6 +62,6 @@ assert_equal "dlq", cg_topic.dead_letter_queue.topic
 assert_equal true, cg_topic.dead_letter_queue.independent
 assert_equal STRATEGY, cg_topic.dead_letter_queue.strategy
 
-assert !sg_topic.respond_to?(:dead_letter_queue)
-assert !sg_topic.to_h.key?(:dead_letter_queue)
+assert !sg_topic.dead_letter_queue?
+assert_equal nil, sg_topic.dead_letter_queue.topic
 assert !Karafka::App.routes.share_groups.first.to_h.to_s.include?("dlq")

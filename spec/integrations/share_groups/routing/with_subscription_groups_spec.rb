@@ -44,11 +44,12 @@ end
 
 sgs = Karafka::App.routes.share_groups.first.subscription_groups
 
-assert_equal [%w[t0], %w[t1], %w[t2 t3], %w[t4], %w[t5]], sgs.map { |sg| sg.topics.map(&:name) }
+# Topics outside of subscription groups share the default one, also around subscription_group blocks
+assert_equal [%w[t0 t5], %w[t1], %w[t2 t3], %w[t4]], sgs.map { |sg| sg.topics.map(&:name) }
 assert_equal "symbol_based", sgs[1].name
 assert_equal "block_based", sgs[2].name
-# Nameless subscription groups and topics outside of subscription groups get generated names
-assert_equal 5, sgs.map(&:name).uniq.size
+# Nameless subscription groups and the default one get generated names
+assert_equal 4, sgs.map(&:name).uniq.size
 
 assert_equal 1, sgs.map { |sg| sg.kafka.fetch(:"group.id") }.uniq.size
 assert_equal "sg", sgs.first.kafka.fetch(:"group.id")

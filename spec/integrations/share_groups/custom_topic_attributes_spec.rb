@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Share group (KIP-932) topics should support custom routing features (declared via a
-# `ShareGroups::Topic` module), including routing defaults, and expose them in the consumer.
+# `ShareGroups::Topic` module) and expose them in the consumer.
 
 setup_karafka
 
@@ -35,14 +35,11 @@ class Consumer < Karafka::ShareConsumer
 end
 
 draw_routes(create_topics: false) do
-  defaults do
-    custom_attributes(mine: 1, yours: 2)
-  end
-
   share_group DT.groups[0] do
     topic DT.topics[0] do
       active true
       consumer Consumer
+      custom_attributes(mine: 1, yours: 2)
     end
   end
 
