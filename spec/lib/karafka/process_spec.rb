@@ -28,13 +28,6 @@ RSpec.describe_current do
     end
   end
 
-  describe "HANDLED_SIGNALS" do
-    it "lists only signals Ruby can trap" do
-      names = described_class::HANDLED_SIGNALS.map { |signal| signal.to_s.delete_prefix("SIG") }
-      expect(names - Signal.list.keys).to eq([])
-    end
-  end
-
   describe "#supervise" do
     before do
       described_class::HANDLED_SIGNALS.each do |signal|
@@ -88,22 +81,30 @@ RSpec.describe_current do
     end
   end
 
-  # The real Signal.trap is what rejects signal names Ruby does not know, so this example
-  # bypasses the stub the rest of the file uses.
+  # The real Signal.trap is what rejects signal names Ruby does not know and signals Ruby
+  # cannot trap, so this example bypasses the stub the rest of the file uses.
   describe "#supervise with a real Signal.trap" do
     # Signal.trap has no getter: installing a placeholder returns the handler that was in
     # place, so `after` can restore it.
-    let(:previous_handler) { Signal.trap("SIGUSR1") { nil } }
+    let(:saved_handlers) do
+      described_class::HANDLED_SIGNALS.to_h do |signal|
+        [signal, Signal.trap(signal.to_s) { nil }]
+      end
+    end
 
     before do
       allow(Signal).to receive(:trap).and_call_original
-      previous_handler
-      process.on_sigusr1 { nil }
+      saved_handlers
+      described_class::HANDLED_SIGNALS.each do |signal|
+        process.public_send(:"on_#{signal.to_s.downcase}") { nil }
+      end
     end
 
-    after { Signal.trap("SIGUSR1", previous_handler) }
+    after do
+      saved_handlers.each { |signal, handler| Signal.trap(signal.to_s, handler) }
+    end
 
-    it "supervises the on_sigusr1 callback without raising" do
+    it "supervises every handled signal without raising" do
       expect { process.supervise }.not_to raise_error
       expect(process.supervised?).to be(true)
     end
