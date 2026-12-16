@@ -111,7 +111,6 @@ module Karafka
           [
             Cleaner,
             Encryption,
-            Instrumentation::ConsumerGroups::FetchedPartitionsOnly,
             RecurringTasks,
             ScheduledMessages,
             Processing::ConsumerGroups::VirtualPartitions
