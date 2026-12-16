@@ -140,6 +140,8 @@ en:
         consumer_groups.virtual_partitions.estimator.score_weights.stability_format: needs to be an integer equal or bigger than 0
         consumer_groups.virtual_partitions.estimator.score_weights_sum: needs to sum up to 100
 
+        internal.statistics.consumer_groups.fetched_partitions_only_format: needs to be either true or false
+
         patterns.ttl_format: needs to be an integer bigger than 0
         patterns.ttl_missing: needs to be present
 
