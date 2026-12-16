@@ -37,7 +37,7 @@
 - [Change] Raise `Karafka::Errors::ConsumerGroupNotEmptyError` when `Karafka::Admin` changes the offsets of a consumer group with active members, instead of silently leaving them unchanged. With an external consumer client, offsets are read and changed for the queried consumer group, not the client's own.
 - [Change] Apply the routing `defaults` block to consumer-group topics only. Share-group topics get no defaults, so consumer-group-only calls in it (e.g. `config(...)`, `dead_letter_queue`) no longer raise `NoMethodError` when a share group is drawn.
 - [Change] Require `karafka-core` `>=` `2.6.8`.
-- [Change] Apply `strict_declarative_topics` to share-group topics too: each one needs an active declaration in `declaratives.draw`, made before `routes.draw`.
+- [Change] Apply `strict_declarative_topics` to share-group topics too: each one (and, in Pro, its DLQ topic) needs an active declaration in `declaratives.draw`, made before `routes.draw`.
 - [Change] Add `#dispatch_to_dead_letter_queue` and, in Pro, `#enhance_dead_letter_queue_message` as the preferred names of the consumer `#dispatch_to_dlq` and `#enhance_dlq_message`. The old names stay supported.
 - [Change] Reject a `nil` or empty `bootstrap.servers` (e.g. from an unset ENV variable) when drawing routes, instead of only checking that the key exists. Such a server used to boot and consume nothing. Apps that set it to `nil` in tests must set a placeholder string.
 - [Change] Name Kafka `GROUP` resources `group` in `Karafka::Admin`: `Admin::Acl` resource type `:consumer_group` is now `:group` (ACLs returned by `Acl.describe` and `Acl.all` have `:group` too), and `Admin::Configs::Config#source` returns `:group_config` instead of `:consumer_group_config`.

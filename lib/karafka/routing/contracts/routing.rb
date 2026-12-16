@@ -46,11 +46,20 @@ module Karafka
             group[:topics].each do |topic|
               dec = topic[:declaratives]
 
-              # Share-group topics (KIP-932) have no routing declaratives (nor DLQ), so they need
-              # an active declaration from `declaratives.draw`
+              # Share-group topics (KIP-932) and their DLQ targets (Pro) have no routing
+              # declaratives, so they need an active declaration from `declaratives.draw`
               unless dec
-                topics << topic[:name]
-                dec_topics << topic[:name] if repository.find(topic[:name])&.active?
+                share_dlq = topic[:dead_letter_queue]
+                share_topics = [topic[:name]]
+                # `topic: false` dispatches nothing, so there is no target to declare
+                if share_dlq && share_dlq[:active] && share_dlq[:topic].is_a?(String)
+                  share_topics << share_dlq[:topic]
+                end
+
+                share_topics.each do |share_topic|
+                  topics << share_topic
+                  dec_topics << share_topic if repository.find(share_topic)&.active?
+                end
 
                 next
               end
