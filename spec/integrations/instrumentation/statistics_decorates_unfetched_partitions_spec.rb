@@ -1,13 +1,12 @@
 # frozen_string_literal: true
 
-# With `fetched_partitions_only` on, the emitted statistics must not decorate the partitions
-# owned by another member of the consumer group. A second raw client joins the same group and
-# takes one of the two partitions, so the Karafka consumer sees one partition fetched and one
-# not.
+# The OSS consumer group statistics decorator decorates every partition of the subscribed topics,
+# including the ones this consumer does not fetch: the topic-level `-1` partition and the
+# partition owned by another member of the consumer group. A second raw client joins the same
+# group and takes one of the two partitions, so the Karafka consumer sees one partition fetched
+# and one not.
 
-setup_karafka do |config|
-  config.internal.statistics.consumer_groups.fetched_partitions_only = true
-end
+setup_karafka
 
 draw_routes do
   topic DT.topic do
@@ -58,4 +57,5 @@ unassigned = partitions.except("-1").values.reject { |state| state["fetch_state"
 assert_equal 1, active.size
 assert_equal 1, unassigned.size
 assert active.first.keys.any? { |key| key.end_with?("_d") }
-assert unassigned.first.keys.none? { |key| key.end_with?("_d") }
+assert unassigned.first.keys.any? { |key| key.end_with?("_d") }
+assert partitions["-1"].keys.any? { |key| key.end_with?("_d") }
