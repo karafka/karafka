@@ -1,19 +1,26 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:worker) do
+describe_current do
+  let(:worker) do
     described_class.new(queue, pool).tap do |worker|
       worker.async_call("spec.worker")
     end
   end
 
   let(:queue) { Karafka::Processing::ConsumerGroups::JobsQueue.new }
-  let(:pool) { instance_double(Karafka::Processing::WorkersPool, size: 5, deregister: nil) }
+  let(:deregistered) { [] }
+  let(:pool) do
+    pool = stub(size: 5).responds_like_instance_of(Karafka::Processing::WorkersPool)
+    pool.stubs(:deregister).with { |*args| deregistered << args }
+    pool
+  end
+  let(:calls) { Hash.new { |hash, name| hash[name] = [] } }
 
   # Since this worker has a background thread, we need to initialize the worker before running
   # any specs
   before do
     queue.pool = pool
+    calls
     worker
   end
 
@@ -28,36 +35,40 @@ RSpec.describe_current do
   describe "#join" do
     before { queue.close }
 
-    it { expect { worker.join }.not_to raise_error }
+    it { worker.join }
   end
 
   describe "#terminate" do
     it "expect to kill the underlying thread" do
-      expect(worker.alive?).to be(true)
+      assert_same true, worker.alive?
+
       worker.terminate
       worker.join
-      expect(worker.alive?).to be(false)
+
+      assert_same false, worker.alive?
     end
   end
 
   describe "#process" do
-    before { allow(queue).to receive(:complete) }
+    before do
+      queue.stubs(:complete).with { |*args| calls[:complete] << args }
+      queue.stubs(:tick).with { |*args| calls[:tick] << args }
+    end
 
     context "when the job is a queue closing operation" do
       before { queue.close }
 
-      it { expect(queue).not_to have_received(:complete) }
+      it { assert_empty calls[:complete] }
     end
 
     context "when it is a non-closing, blocking job" do
       let(:job) { OpenStruct.new(group_id: 1, id: 1, call: true, wrap: true) }
 
       before do
-        allow(job).to receive(:wrap).and_yield
-        allow(job).to receive(:before_call)
-        allow(job).to receive(:call)
-        allow(job).to receive(:after_call)
-        allow(queue).to receive(:tick)
+        job.stubs(:wrap).yields
+        job.stubs(:before_call).with { |*args| calls[:before_call] << args }
+        job.stubs(:call).with { |*args| calls[:call] << args }
+        job.stubs(:after_call).with { |*args| calls[:after_call] << args }
 
         queue << job
         # Force the background job work, so we can validate the expectation as the thread will
@@ -66,22 +77,21 @@ RSpec.describe_current do
         sleep(0.05)
       end
 
-      it { expect(queue).not_to have_received(:tick) }
-      it { expect(job).to have_received(:before_call).with(no_args) }
-      it { expect(job).to have_received(:call).with(no_args) }
-      it { expect(job).to have_received(:after_call).with(no_args) }
-      it { expect(queue).to have_received(:complete).with(job) }
+      it { assert_empty calls[:tick] }
+      it { assert_equal [[]], calls[:before_call] }
+      it { assert_equal [[]], calls[:call] }
+      it { assert_equal [[]], calls[:after_call] }
+      it { assert_equal [[job]], calls[:complete] }
     end
 
     context "when it is a non-closing, non-blocking job" do
       let(:job) { OpenStruct.new(group_id: 1, id: 1, call: true, non_blocking?: true) }
 
       before do
-        allow(job).to receive(:wrap).and_yield
-        allow(job).to receive(:before_call)
-        allow(job).to receive(:call)
-        allow(job).to receive(:after_call)
-        allow(queue).to receive(:tick)
+        job.stubs(:wrap).yields
+        job.stubs(:before_call).with { |*args| calls[:before_call] << args }
+        job.stubs(:call).with { |*args| calls[:call] << args }
+        job.stubs(:after_call).with { |*args| calls[:after_call] << args }
 
         queue << job
         # Force the background job work, so we can validate the expectation as the thread will
@@ -90,11 +100,11 @@ RSpec.describe_current do
         sleep(0.05)
       end
 
-      it { expect(queue).to have_received(:tick).with(job.group_id) }
-      it { expect(job).to have_received(:before_call).with(no_args) }
-      it { expect(job).to have_received(:call).with(no_args) }
-      it { expect(job).to have_received(:after_call).with(no_args) }
-      it { expect(queue).to have_received(:complete).with(job) }
+      it { assert_equal [[job.group_id]], calls[:tick] }
+      it { assert_equal [[]], calls[:before_call] }
+      it { assert_equal [[]], calls[:call] }
+      it { assert_equal [[]], calls[:after_call] }
+      it { assert_equal [[job]], calls[:complete] }
     end
 
     context "when the job wrap returns a falsy value" do
@@ -105,13 +115,10 @@ RSpec.describe_current do
         [job1, job2].each do |job|
           # Simulates a user #wrap that yields but returns nil (e.g. ends with an assignment or
           # a logger call) - a documented public API with no truthiness requirement
-          allow(job).to receive(:wrap) do |&block|
-            block.call
-            nil
-          end
-          allow(job).to receive(:before_call)
-          allow(job).to receive(:call)
-          allow(job).to receive(:after_call)
+          job.stubs(:wrap).yields.returns(nil)
+          job.stubs(:before_call)
+          job.stubs(:call).with { |*args| calls[job.id] << args }
+          job.stubs(:after_call)
         end
 
         queue << job1
@@ -120,19 +127,23 @@ RSpec.describe_current do
       end
 
       it "keeps the worker alive and processes subsequent jobs" do
-        expect(worker.alive?).to be(true)
+        assert_same true, worker.alive?
 
         queue << job2
         sleep(0.05)
 
-        expect(job2).to have_received(:call)
-        expect(pool).not_to have_received(:deregister)
+        assert_equal 1, calls[job2.id].size
+        assert_empty deregistered
       end
     end
 
     context "when nil is pushed to the queue (pool downscaling)" do
       let(:downscale_queue) { Karafka::Processing::ConsumerGroups::JobsQueue.new }
-      let(:downscale_pool) { instance_double(Karafka::Processing::WorkersPool, size: 5) }
+      let(:downscale_deregistered) { [] }
+      let(:downscale_completed) { [] }
+      let(:downscale_pool) do
+        stub(size: 5).responds_like_instance_of(Karafka::Processing::WorkersPool)
+      end
 
       let(:worker_with_pool) do
         described_class.new(downscale_queue, downscale_pool).tap do |w|
@@ -141,8 +152,8 @@ RSpec.describe_current do
       end
 
       before do
-        allow(downscale_pool).to receive(:deregister)
-        allow(downscale_queue).to receive(:complete)
+        downscale_pool.stubs(:deregister).with { |*args| downscale_deregistered << args }
+        downscale_queue.stubs(:complete).with { |*args| downscale_completed << args }
         downscale_queue.pool = downscale_pool
         worker_with_pool
       end
@@ -156,9 +167,9 @@ RSpec.describe_current do
         downscale_queue << nil
         sleep(0.1)
 
-        expect(downscale_pool).to have_received(:deregister).with(worker_with_pool)
-        expect(downscale_queue).not_to have_received(:complete)
-        expect(worker_with_pool.alive?).to be(false)
+        assert_equal [[worker_with_pool]], downscale_deregistered
+        assert_empty downscale_completed
+        assert_same false, worker_with_pool.alive?
       end
     end
 
@@ -178,8 +189,8 @@ RSpec.describe_current do
       end
 
       before do
-        allow(job).to receive(:wrap).and_yield
-        allow(job).to receive(:before_call).and_raise(StandardError)
+        job.stubs(:wrap).yields
+        job.stubs(:before_call).raises(StandardError)
 
         detected_errors
         completions
@@ -190,28 +201,28 @@ RSpec.describe_current do
       end
 
       it "expect to instrument on it" do
-        expect(detected_errors[0].id).to eq("error.occurred")
-        expect(detected_errors[0].payload[:type]).to eq("worker.process.error")
+        assert_equal "error.occurred", detected_errors[0].id
+        assert_equal "worker.process.error", detected_errors[0].payload[:type]
       end
 
       it "expect to publish completion even despite error" do
-        expect(completions[0].id).to eq("worker.completed")
+        assert_equal "worker.completed", completions[0].id
       end
 
       it "expect to keep the worker alive and processing subsequent jobs" do
-        expect(worker.alive?).to be(true)
+        assert_same true, worker.alive?
 
         ok_job = OpenStruct.new(group_id: 1, id: 2, call: true)
-        allow(ok_job).to receive(:wrap).and_yield
-        allow(ok_job).to receive(:before_call)
-        allow(ok_job).to receive(:call)
-        allow(ok_job).to receive(:after_call)
+        ok_job.stubs(:wrap).yields
+        ok_job.stubs(:before_call)
+        ok_job.stubs(:call).with { |*args| calls[:ok_call] << args }
+        ok_job.stubs(:after_call)
 
         queue << ok_job
         sleep(0.05)
 
-        expect(ok_job).to have_received(:call)
-        expect(pool).not_to have_received(:deregister)
+        assert_equal 1, calls[:ok_call].size
+        assert_empty deregistered
       end
     end
   end

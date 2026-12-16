@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
+describe_current do
   let(:consumer) { Class.new { include Karafka::Processing::ConsumerGroups::InlineInsights::Consumer }.new }
   let(:topic) { build(:routing_topic) }
   let(:partition) { 5 }
@@ -8,32 +8,32 @@ RSpec.describe_current do
   let(:insight_data) { { "key" => "value" } }
 
   before do
-    allow(consumer).to receive_messages(
+    consumer.stubs(
       topic: topic,
       partition: partition
     )
   end
 
   describe "#insights" do
-    subject(:insights) { consumer.insights }
+    let(:insights) { consumer.insights }
 
     context "when insights exist" do
       before do
-        allow(tracker).to receive(:find).with(topic, partition).and_return(insight_data)
+        tracker.stubs(:find).with(topic, partition).returns(insight_data)
       end
 
       it "returns the insights data" do
-        expect(insights).to eq(insight_data)
+        assert_equal insight_data, insights
       end
     end
 
     context "when insights do not exist" do
       before do
-        allow(tracker).to receive(:find).with(topic, partition).and_return({})
+        tracker.stubs(:find).with(topic, partition).returns({})
       end
 
       it "returns an empty hash" do
-        expect(insights).to eq({})
+        assert_equal({}, insights)
       end
     end
 
@@ -41,15 +41,15 @@ RSpec.describe_current do
       let(:new_insight_data) { { rand => rand } }
 
       before do
-        allow(tracker)
-          .to receive(:find)
+        tracker
+          .stubs(:find)
           .with(topic, partition)
-          .and_return(insight_data, new_insight_data)
+          .returns(insight_data, new_insight_data)
       end
 
       it "expect to refresh them and return new" do
-        expect(consumer.insights).to eq(insight_data)
-        expect(consumer.insights).to eq(new_insight_data)
+        assert_equal insight_data, consumer.insights
+        assert_equal new_insight_data, consumer.insights
       end
     end
 
@@ -58,15 +58,15 @@ RSpec.describe_current do
       let(:new_insight_data) { { rand => rand } }
 
       before do
-        allow(tracker)
-          .to receive(:find)
+        tracker
+          .stubs(:find)
           .with(topic, partition)
-          .and_return(insight_data, new_insight_data)
+          .returns(insight_data, new_insight_data)
       end
 
       it "expect to refresh them and return new" do
-        expect(consumer.insights).to eq(insight_data)
-        expect(consumer.insights).to eq(new_insight_data)
+        assert_equal insight_data, consumer.insights
+        assert_equal new_insight_data, consumer.insights
       end
     end
 
@@ -74,44 +74,42 @@ RSpec.describe_current do
       let(:new_insight_data) { {} }
 
       before do
-        allow(tracker)
-          .to receive(:find)
+        tracker
+          .stubs(:find)
           .with(topic, partition)
-          .and_return(insight_data, new_insight_data)
+          .returns(insight_data, new_insight_data)
       end
 
       it "expect not to replace with empty" do
-        expect(consumer.insights).to eq(insight_data)
-        expect(consumer.insights).to eq(insight_data)
+        assert_equal insight_data, consumer.insights
+        assert_equal insight_data, consumer.insights
       end
     end
   end
 
   describe "#insights?" do
-    subject { consumer.insights? }
-
     context "when insights exist" do
       before do
-        allow(tracker).to receive(:find).with(topic, partition).and_return(insight_data)
+        tracker.stubs(:find).with(topic, partition).returns(insight_data)
       end
 
-      it { is_expected.to be_truthy }
+      it { assert consumer.insights? }
     end
 
     context "when insights do not exist" do
-      it { is_expected.to be_falsey }
+      it { refute consumer.insights? }
     end
   end
 
   describe "#statistics" do
     it "is an alias for #insights" do
-      expect(consumer.method(:statistics)).to eq consumer.method(:insights)
+      assert_equal consumer.method(:insights), consumer.method(:statistics)
     end
   end
 
   describe "#statistics?" do
     it "is an alias for #insights?" do
-      expect(consumer.method(:statistics?)).to eq consumer.method(:insights?)
+      assert_equal consumer.method(:insights?), consumer.method(:statistics?)
     end
   end
 end

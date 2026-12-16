@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:buffer) { described_class.new(client, subscription_group) }
-
-  let(:client) { instance_double(Karafka::Connection::ConsumerGroups::Client) }
+describe_current do
+  let(:buffer) { described_class.new(client, subscription_group) }
+  let(:client) { stub.responds_like_instance_of(Karafka::Connection::ConsumerGroups::Client) }
   let(:group_id) { SecureRandom.hex(6) }
   let(:coordinator) { build(:processing_coordinator) }
   let(:topic_name) { "topic_name1" }
@@ -27,10 +26,10 @@ RSpec.describe_current do
 
   describe "#find_or_create" do
     context "when the executor is not in the buffer" do
-      it { expect(fetched_executor.group_id).to eq(subscription_group.id) }
+      it { assert_equal subscription_group.id, fetched_executor.group_id }
 
       it "expect to create a new one" do
-        expect(fetched_executor).to be_a(Karafka::Processing::ConsumerGroups::Executor)
+        assert_kind_of Karafka::Processing::ConsumerGroups::Executor, fetched_executor
       end
     end
 
@@ -41,10 +40,10 @@ RSpec.describe_current do
 
       before { existing_executor }
 
-      it { expect(fetched_executor.group_id).to eq(subscription_group.id) }
+      it { assert_equal subscription_group.id, fetched_executor.group_id }
 
       it "expect to re-use existing one" do
-        expect(fetched_executor).to eq(existing_executor)
+        assert_equal existing_executor, fetched_executor
       end
     end
   end
@@ -52,7 +51,10 @@ RSpec.describe_current do
   describe "#each" do
     context "when there are no executors" do
       it "expect not to yield anything" do
-        expect { |block| buffer.each(&block) }.not_to yield_control
+        yields = []
+        buffer.each { |*args| yields << args }
+
+        assert_empty yields
       end
     end
 
@@ -60,20 +62,23 @@ RSpec.describe_current do
       before { fetched_executor }
 
       it "expect to yield with executor from this topic partition" do
-        expect { |block| buffer.each(&block) }.to yield_with_args(fetched_executor)
+        yields = []
+        buffer.each { |*args| yields << args }
+
+        assert_equal [[fetched_executor]], yields
       end
     end
   end
 
   describe "#find_all" do
     context "when no executors present" do
-      it { expect(buffer.find_all(topic_name, partition_id)).to eq([]) }
+      it { assert_equal [], buffer.find_all(topic_name, partition_id) }
     end
 
     context "when executors are present" do
       before { fetched_executor }
 
-      it { expect(buffer.find_all(topic_name, partition_id)).to eq([fetched_executor]) }
+      it { assert_equal [fetched_executor], buffer.find_all(topic_name, partition_id) }
     end
   end
 
@@ -83,16 +88,16 @@ RSpec.describe_current do
     context "when executors are present" do
       before { fetched_executor }
 
-      it { expect(found).to eq([fetched_executor]) }
+      it { assert_equal [fetched_executor], found }
     end
 
     context "when no executors were present" do
       let(:fetched_executor) { nil }
 
-      it { expect(found.size).to eq(1) }
+      it { assert_equal 1, found.size }
 
       it "expect to build a new one" do
-        expect(found.first).to be_a(Karafka::Processing::ConsumerGroups::Executor)
+        assert_kind_of Karafka::Processing::ConsumerGroups::Executor, found.first
       end
     end
   end
@@ -103,7 +108,8 @@ RSpec.describe_current do
     it "expect to remove all executors from a given topic partition" do
       buffer.revoke(topic_name, partition_id)
       executor = buffer.find_or_create(topic_name, partition_id, parallel_key, coordinator)
-      expect(executor).not_to eq(fetched_executor)
+
+      refute_equal fetched_executor, executor
     end
   end
 
@@ -118,7 +124,7 @@ RSpec.describe_current do
     end
 
     it "expect to rebuild after clearing as clearing should empty the buffer" do
-      expect(fetched_executor).not_to eq(pre_cleaned_executor)
+      refute_equal pre_cleaned_executor, fetched_executor
     end
   end
 end
