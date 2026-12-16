@@ -605,6 +605,22 @@ RSpec.describe_current do
       it { expect(all.map(&:resource_type)).to include(:transactional_id) }
     end
 
+    context "when a rule was created for a specific host" do
+      let(:host) { "10.1.2.3" }
+
+      before { described_class.create(acl) }
+
+      after { described_class.delete(acl) }
+
+      it "expect to return the rule with its host" do
+        entries = await_acl_count(1) do
+          described_class.all.select { |entry| entry.resource_name == resource_name }
+        end
+
+        expect(entries.map(&:host)).to eq([host])
+      end
+    end
+
     context "when librdkafka returns codes it cannot decode" do
       let(:instance) { described_class.new }
       let(:admin) { instance_double(Rdkafka::Admin) }

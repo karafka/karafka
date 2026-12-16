@@ -213,7 +213,9 @@ module Karafka
             principal: nil,
             operation: :any,
             permission_type: :any,
-            host: "*"
+            # a nil host matches any host in the describe filter, while "*" matches only the rules
+            # literally bound to "*"
+            host: nil
           )
         )
       end
