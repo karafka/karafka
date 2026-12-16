@@ -242,8 +242,9 @@ module Karafka
       #   type.
       # @param principal [String, nil] Specifies the principal (user or client) for which the ACL
       #   is being defined. Can be nil if not applicable.
-      # @param host [String] (default: '*') Defines the host from which the principal can access
-      #   the resource. Defaults to '*' for all hosts.
+      # @param host [String, nil] (default: '*') Defines the host from which the principal can
+      #   access the resource. On a rule, '*' means all hosts. In a `describe` or `delete`
+      #   filter, nil matches any host while '*' matches only the rules bound to '*'.
       # @param operation [Symbol, Integer] Indicates the operation type allowed or denied by the
       #   ACL. Uses a symbol from OPERATIONS_MAP or a direct rdkafka numerical type.
       # @param permission_type [Symbol, Integer] Specifies whether to allow or deny the specified
