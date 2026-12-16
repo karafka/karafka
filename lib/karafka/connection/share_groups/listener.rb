@@ -192,9 +192,7 @@ module Karafka
           shutdown
 
           # This is on purpose - see the consumer-group listener for the rationale
-          # rubocop:disable Lint/RescueException
         rescue Exception => e
-          # rubocop:enable Lint/RescueException
           Karafka.monitor.instrument(
             "error.occurred",
             caller: self,
