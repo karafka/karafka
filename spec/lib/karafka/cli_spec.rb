@@ -7,6 +7,7 @@ RSpec.describe_current do
     let(:available_commands) do
       [
         Karafka::Cli::Console,
+        Karafka::Cli::Groups,
         Karafka::Cli::Info,
         Karafka::Cli::Install,
         Karafka::Cli::Server,
