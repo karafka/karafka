@@ -42,4 +42,4 @@ end
 
 scope_errors = DT[:errors].select { |error| error.is_a?(Karafka::Errors::UnsupportedCaseError) }
 
-assert_equal ["invalid"], scope_errors.map(&:message).uniq
+assert_equal [":invalid"], scope_errors.map(&:message).uniq

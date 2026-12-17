@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
 # An invalid `distribution_mode` makes the listener raise Karafka's own UnsupportedOptionError
-# (with the mode as the message) instead of ArgumentError. Histogram reporting runs on the
-# worker events, so the error is reported on `error.occurred` as `worker.process.error`.
+# (with the mode as the message) instead of ArgumentError. The first histogram reporting runs
+# on the listener fetch loop, so the error is reported on `error.occurred` as
+# `connection.listener.fetch_loop.error`.
 require "karafka/instrumentation/vendors/datadog/metrics_listener"
 require Karafka.gem_root.join("spec/support/vendors/datadog/statsd_dummy_client")
 
-setup_karafka(allow_errors: true)
+setup_karafka(allow_errors: %w[connection.listener.fetch_loop.error])
 
 class Consumer < Karafka::BaseConsumer
   def consume
@@ -35,4 +36,4 @@ end
 
 mode_errors = DT[:errors].select { |error| error.is_a?(Karafka::Errors::UnsupportedOptionError) }
 
-assert_equal ["invalid"], mode_errors.map(&:message).uniq
+assert_equal [":invalid"], mode_errors.map(&:message).uniq

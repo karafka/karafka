@@ -11,11 +11,7 @@ RSpec.describe_current do
 
   describe "#on_statistics_emitted" do
     context "when a metric scope is unknown" do
-      subject(:listener) do
-        described_class.new do |config|
-          config.rd_kafka_metrics = [described_class::RdKafkaMetric.new(:count, :invalid, "test", "test")]
-        end
-      end
+      let(:scope) { :invalid }
 
       let(:event) do
         Karafka::Core::Monitoring::Event.new(
@@ -24,20 +20,35 @@ RSpec.describe_current do
         )
       end
 
+      subject(:listener) do
+        described_class.new do |config|
+          config.rd_kafka_metrics = [described_class::RdKafkaMetric.new(:count, scope, "test", "test")]
+        end
+      end
+
       it "expect to raise UnsupportedCaseError with the scope" do
         expect { listener.on_statistics_emitted(event) }.to raise_error(
           Karafka::Errors::UnsupportedCaseError,
-          "invalid"
+          ":invalid"
         )
+      end
+
+      context "when the scope is a String" do
+        let(:scope) { "root" }
+
+        it "expect to raise UnsupportedCaseError with the quoted scope" do
+          expect { listener.on_statistics_emitted(event) }.to raise_error(
+            Karafka::Errors::UnsupportedCaseError,
+            '"root"'
+          )
+        end
       end
     end
   end
 
   describe "#on_worker_processed" do
     context "when distribution_mode is invalid" do
-      subject(:listener) do
-        described_class.new { |config| config.distribution_mode = :invalid }
-      end
+      let(:mode) { :invalid }
 
       let(:event) do
         jobs_queue = instance_double(
@@ -48,11 +59,37 @@ RSpec.describe_current do
         Karafka::Core::Monitoring::Event.new("worker.processed", { jobs_queue: jobs_queue })
       end
 
+      subject(:listener) do
+        described_class.new { |config| config.distribution_mode = mode }
+      end
+
       it "expect to raise UnsupportedOptionError with the mode" do
         expect { listener.on_worker_processed(event) }.to raise_error(
           Karafka::Errors::UnsupportedOptionError,
-          "invalid"
+          ":invalid"
         )
+      end
+
+      context "when distribution_mode is nil" do
+        let(:mode) { nil }
+
+        it "expect to raise UnsupportedOptionError with nil" do
+          expect { listener.on_worker_processed(event) }.to raise_error(
+            Karafka::Errors::UnsupportedOptionError,
+            "nil"
+          )
+        end
+      end
+
+      context "when distribution_mode is a String" do
+        let(:mode) { "distribution" }
+
+        it "expect to raise UnsupportedOptionError with the quoted mode" do
+          expect { listener.on_worker_processed(event) }.to raise_error(
+            Karafka::Errors::UnsupportedOptionError,
+            '"distribution"'
+          )
+        end
       end
     end
   end

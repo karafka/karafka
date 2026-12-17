@@ -20,11 +20,7 @@ RSpec.describe_current do
   end
 
   describe "#on_statistics_emitted" do
-    subject(:listener) do
-      described_class.new do |config|
-        config.rd_kafka_metrics = [described_class::RdKafkaMetric.new(:count, :invalid, "test", "test")]
-      end
-    end
+    let(:scope) { :invalid }
 
     let(:event) do
       Karafka::Core::Monitoring::Event.new(
@@ -33,11 +29,28 @@ RSpec.describe_current do
       )
     end
 
+    subject(:listener) do
+      described_class.new do |config|
+        config.rd_kafka_metrics = [described_class::RdKafkaMetric.new(:count, scope, "test", "test")]
+      end
+    end
+
     it "expect to raise UnsupportedCaseError with the scope" do
       expect { listener.on_statistics_emitted(event) }.to raise_error(
         Karafka::Errors::UnsupportedCaseError,
-        "invalid"
+        ":invalid"
       )
+    end
+
+    context "when the scope is a String" do
+      let(:scope) { "root" }
+
+      it "expect to raise UnsupportedCaseError with the quoted scope" do
+        expect { listener.on_statistics_emitted(event) }.to raise_error(
+          Karafka::Errors::UnsupportedCaseError,
+          '"root"'
+        )
+      end
     end
   end
 end

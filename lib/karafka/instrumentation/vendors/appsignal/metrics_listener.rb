@@ -224,7 +224,7 @@ module Karafka
                 end
               end
             else
-              raise Errors::UnsupportedCaseError, metric.scope
+              raise Errors::UnsupportedCaseError, metric.scope.inspect
             end
           end
 
