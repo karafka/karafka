@@ -17,6 +17,7 @@
 - **[Feature]** [Pro] Add `Karafka::Pro::Admin::DeadLetterQueues.copy` to replay DLQ messages (all, or given partitions and an offset range) back to their source topic and partition with their key and original headers, or to a given topic. Each copy increments a `replay_count` header.
 - **[Feature]** Add `Karafka::Admin.read_committed_offsets` to read all committed offsets of given consumer groups (`{ group_id => { topic => { partition => offset } } }`) without listing their topics.
 - **[Feature]** Add `validate_only:`, `operation_timeout_ms:` and `request_timeout_ms:` to `Karafka::Admin.create_topic` and `.create_partitions` (and their `Admin::Topics` counterparts). With `validate_only: true` the broker only validates the request. Requires karafka-rdkafka `>= 0.32.0`.
+- **[Feature]** [Pro] Add `karafka query`, a read-only CLI that prints one JSON envelope with consumer lags (also of consumer groups not in the routing), topics, a topic, raw messages of a partition, the cluster or the routing. `--fields` limits the output fields. Sensitive configs are redacted.
 - [Enhancement] Defer default log file creation until the first write and keep logging working (to stdout) when the log file cannot be created or written, e.g. on read-only filesystems (ydah).
 - [Enhancement] Stop allocating 6 objects per consumed message: build the default topic deserializers only once and read `max_messages` once per poll batch.
 - [Enhancement] Stop allocating a keyword `Hash` per consumed message when building its metadata.
@@ -28,6 +29,7 @@
 - [Enhancement] Report librdkafka consumer errors for a partition (e.g. a message that cannot be built, `msg_size_too_large`) as `connection.client.poll.error` on `error.occurred`, with `topic`, `partition` and `offset` in the error `details`. Consumption does not change.
 - [Enhancement] Publish failed offset commits (also async ones) on `error.occurred` as `connection.client.commit_offsets.error`, and successful ones as `client.offsets.committed`. Results Karafka handles (`no_offset`, a commit after a lost assignment) are not reported. Requires karafka-rdkafka `>= 0.32.3`.
 - [Enhancement] Speed up `Admin::ConsumerGroups#seek` on topics with many partitions.
+- [Enhancement] Add `Karafka::Admin.isolation_level` and `Karafka::Admin::ConsumerGroups.isolation_level` (also on instances): the isolation level consumer group lag and committed offset reads use.
 - [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.2`: lag and offset reads pass the partition list of `Admin#list_consumer_group_offsets` as the `topic_partition_list:` keyword, required since 0.32.1 (0.32.2 is the same code, released with Sigstore attestations).

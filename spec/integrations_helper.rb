@@ -719,3 +719,42 @@ def capture_stdout
 ensure
   $stdout = original_stdout
 end
+
+# Runs `karafka query` with given arguments
+#
+# @param args [Array<String>] command line arguments after `query`
+# @return [Array(Hash, Integer)] parsed JSON envelope and the exit status
+# @note `Cli::Query` reopens the process stdout, so we capture it in a file, not a `StringIO`
+def karafka_query(*args)
+  ARGV.replace(["query", *args])
+  status = 0
+
+  Tempfile.create("query") do |output|
+    output.sync = true
+    $stdout = output
+
+    begin
+      Karafka::Cli.start
+    rescue SystemExit => e
+      status = e.status
+    ensure
+      $stdout = STDOUT
+    end
+
+    [JSON.parse(File.read(output.path)), status]
+  end
+end
+
+# Runs a paginated `karafka query` action and collects the rows of all its pages. Other specs
+# share the cluster, so the rows we look for may not be on the first page
+#
+# @param args [Array<String>] command line arguments after `query`
+# @return [Array<Hash>] rows of all the pages
+def karafka_query_all(*args)
+  (1..).each_with_object([]) do |page, rows|
+    result, = karafka_query(*args, "--page", page.to_s, "--per_page", "1000")
+    rows.concat(result["data"])
+
+    break rows unless result["meta"]["has_more"]
+  end
+end
