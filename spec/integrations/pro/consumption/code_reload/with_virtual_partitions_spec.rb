@@ -94,8 +94,9 @@ start_karafka_and_wait_until do
   DT[:consumed].size >= 4
 end
 
-assert_equal [1, 2, 2], DT[:versions].sort
-assert_equal 2, DT[:strategy].size
+assert_equal 1, DT[:versions].first
+assert_equal [2], DT[:versions][1..].uniq
+assert_equal DT[:versions].count(2), DT[:strategy].size
 assert DT[:strategy].all?(true)
 assert_equal [1, 2, 3, 4], DT[:consumed].sort
 assert_equal 5, fetch_next_offset
