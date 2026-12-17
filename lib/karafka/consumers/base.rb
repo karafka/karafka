@@ -102,8 +102,8 @@ module Karafka
       #   strategies set during scheduling lives in the coordinator, shared by both instances.
       def on_reloaded(previous)
         self.messages = previous.messages
-        # The previous instance was marked as used when this batch was scheduled. This instance
-        # takes over that batch, so it is the used one from now on.
+        # The previous instance was marked as used when scheduling this batch. Since this
+        # instance takes the batch over, it is the used one.
         @used = true
       end
 
