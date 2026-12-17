@@ -11,8 +11,8 @@ Karafka::Admin.create_topic(
   2,
   1,
   validate_only: true,
-  operation_timeout_ms: 10_000,
-  request_timeout_ms: 15_000
+  operation_timeout: 10_000,
+  request_timeout: 15_000
 )
 
 assert !Karafka::Admin.cluster_info.topics.map { |topic| topic[:topic_name] }.include?(DT.topic)
