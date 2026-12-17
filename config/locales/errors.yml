@@ -213,6 +213,16 @@ en:
         declaratives.replication_factor_format: needs to be more or equal to 1
         declaratives.details_format: needs to be a hash with only symbol keys
 
+      group:
+        name_format: 'needs to be a string with a Kafka accepted format'
+        type_format: needs to be either :consumer or :share
+        details_format: needs to be a hash with only symbol keys
+        conflicts_format: needs to be an array
+        type_conflict: is declared both as a consumer group and as a share group
+        streams_not_supported: Kafka Streams group configs are not supported
+        not_supported: is not a config of this group type
+        conflict: is declared more than once with different values
+
     current_attributes:
       missing: needs to be present
       attributes_format: needs to be a hash

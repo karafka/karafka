@@ -56,6 +56,8 @@ module Karafka
             scope: %w[routes]
           )
 
+          App.declaratives.forget_group_configs(self)
+
           each do |group|
             # Validate group settings. Contracts mirror the routing namespaces: consumer groups use
             # `ConsumerGroups::Contracts::{Group,Topic}`, share groups `ShareGroups::Contracts::*`,
@@ -79,6 +81,8 @@ module Karafka
 
             # Initialize subscription groups after all the routing is done
             group.subscription_groups
+
+            declare_group_configs(group)
           end
         end
       end
@@ -121,6 +125,7 @@ module Karafka
           @defaults = EMPTY_DEFAULTS
           @draws.clear
           array_clear
+          App.declaratives.forget_group_configs(self)
         end
       end
 
@@ -140,6 +145,24 @@ module Karafka
       end
 
       private
+
+      # Declares the group configs of a routing group for each Kafka `group.id` its subscription
+      # groups use, as a topic `kafka` setting can change the `group.id`
+      #
+      # @param group [Karafka::Routing::Groups::Base] routing group
+      def declare_group_configs(group)
+        return if group.group_configs.empty?
+
+        type = group.share_group? ? :share : :consumer
+
+        group.subscription_groups.uniq(&:group_id).each do |subscription_group|
+          declaration = App.declaratives.bridge_group_configs(
+            self, type, subscription_group.group_id, group.group_configs
+          )
+
+          declaration.bootstrap_servers ||= subscription_group.kafka[:"bootstrap.servers"]
+        end
+      end
 
       # Builds and saves given consumer group
       # @param group_id [String, Symbol] name for consumer group
