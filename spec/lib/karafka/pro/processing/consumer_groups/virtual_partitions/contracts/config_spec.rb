@@ -108,7 +108,7 @@ RSpec.describe_current do
 
     it do
       expect(errors[:"consumer_groups.virtual_partitions.estimator.maybe_threshold"])
-        .to eq("needs to be equal or lower than recommended_threshold")
+        .to eq("must be equal or lower than recommended_threshold")
     end
   end
 
@@ -125,7 +125,7 @@ RSpec.describe_current do
 
     it do
       expect(errors[:"consumer_groups.virtual_partitions.estimator.score_weights"])
-        .to eq("needs to sum up to 100")
+        .to eq("must sum up to 100")
     end
   end
 end

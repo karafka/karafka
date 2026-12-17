@@ -28,7 +28,7 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# A zero ttl should fail validation with a message saying that it needs to be positive
+# A zero ttl should fail validation with a message saying that it must be positive
 
 setup_karafka
 
@@ -46,4 +46,4 @@ rescue Karafka::Errors::InvalidConfigurationError => e
 end
 
 assert error.include?("expiring.ttl")
-assert error.include?("needs to be a positive integer")
+assert error.include?("must be a positive integer")

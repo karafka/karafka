@@ -89,7 +89,7 @@ RSpec.describe_current do
 
     it "explains the error" do
       expect(contract.call(config).errors)
-        .to eq(partitioner: "needs to respond to #call when given")
+        .to eq(partitioner: "must respond to #call when given")
     end
   end
 
@@ -99,7 +99,7 @@ RSpec.describe_current do
     it { expect(contract.call(config)).not_to be_success }
 
     it "explains the error" do
-      expect(contract.call(config).errors).to eq(reducer: "needs to respond to #call when given")
+      expect(contract.call(config).errors).to eq(reducer: "must respond to #call when given")
     end
   end
 
