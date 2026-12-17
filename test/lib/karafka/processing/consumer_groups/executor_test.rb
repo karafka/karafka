@@ -151,6 +151,21 @@ describe_current do
         assert_same client, reloaded.client
         assert_same coordinator, reloaded.coordinator
       end
+
+      it "expect the rebuilt consumer to include the same strategy and expansions" do
+        # Mocha prepends its own module to the stubbed instances' singleton classes, so only
+        # the named modules are compared
+        included = lambda do |instance, klass|
+          (instance.singleton_class.ancestors - klass.ancestors).select do |mod|
+            mod.name.to_s.start_with?("Karafka::")
+          end
+        end
+
+        rebuilt = included.call(reloaded, reloaded_class)
+
+        refute_empty rebuilt
+        assert_equal included.call(consumer, consumer.class), rebuilt
+      end
     end
   end
 
