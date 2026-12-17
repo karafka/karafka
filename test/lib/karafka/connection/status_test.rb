@@ -1,19 +1,19 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:status_manager) { described_class.new }
+describe_current do
+  let(:status_manager) { described_class.new }
 
   let(:initial_status) { :pending }
 
   describe "initial state" do
-    it { expect(status_manager.pending?).to be(true) }
-    it { expect(status_manager.starting?).to be(false) }
-    it { expect(status_manager.running?).to be(false) }
-    it { expect(status_manager.quieting?).to be(false) }
-    it { expect(status_manager.quiet?).to be(false) }
-    it { expect(status_manager.stopping?).to be(false) }
-    it { expect(status_manager.stopped?).to be(false) }
-    it { expect(status_manager.active?).to be(false) }
+    it { assert_same true, status_manager.pending? }
+    it { assert_same false, status_manager.starting? }
+    it { assert_same false, status_manager.running? }
+    it { assert_same false, status_manager.quieting? }
+    it { assert_same false, status_manager.quiet? }
+    it { assert_same false, status_manager.stopping? }
+    it { assert_same false, status_manager.stopped? }
+    it { assert_same false, status_manager.active? }
   end
 
   Karafka::Connection::Status::STATES.each do |state, transition|
@@ -24,7 +24,7 @@ RSpec.describe_current do
       context "when transitioning to #{state}" do
         before { status_manager.public_send(transition) }
 
-        it { expect(status_manager.public_send("#{state}?")).to be(true) }
+        it { assert_same true, status_manager.public_send("#{state}?") }
       end
     end
   end
@@ -36,8 +36,8 @@ RSpec.describe_current do
         status_manager.stop!
       end
 
-      it { expect(status_manager.stopped?).to be(true) }
-      it { expect(status_manager.active?).to be(false) }
+      it { assert_same true, status_manager.stopped? }
+      it { assert_same false, status_manager.active? }
     end
 
     context "when in running state" do
@@ -46,8 +46,8 @@ RSpec.describe_current do
         status_manager.stop!
       end
 
-      it { expect(status_manager.stopping?).to be(true) }
-      it { expect(status_manager.active?).to be(true) }
+      it { assert_same true, status_manager.stopping? }
+      it { assert_same true, status_manager.active? }
     end
 
     context "when already stopped" do
@@ -56,8 +56,8 @@ RSpec.describe_current do
         status_manager.stop!
       end
 
-      it { expect(status_manager.stopped?).to be(true) }
-      it { expect(status_manager.active?).to be(false) }
+      it { assert_same true, status_manager.stopped? }
+      it { assert_same false, status_manager.active? }
     end
   end
 
@@ -65,20 +65,24 @@ RSpec.describe_current do
     context "when status is pending or stopped" do
       it "returns false" do
         status_manager.pending!
-        expect(status_manager.active?).to be(false)
+
+        assert_same false, status_manager.active?
 
         status_manager.stopped!
-        expect(status_manager.active?).to be(false)
+
+        assert_same false, status_manager.active?
       end
     end
 
     context "when status is neither pending nor stopped" do
       it "returns true" do
         status_manager.start!
-        expect(status_manager.active?).to be(true)
+
+        assert_same true, status_manager.active?
 
         status_manager.running!
-        expect(status_manager.active?).to be(true)
+
+        assert_same true, status_manager.active?
       end
     end
   end
@@ -88,7 +92,10 @@ RSpec.describe_current do
       before { status_manager.running! }
 
       it "expect not to change" do
-        expect { status_manager.reset! }.not_to change(status_manager, :running?)
+        before = status_manager.running?
+        status_manager.reset!
+
+        assert_equal before, status_manager.running?
       end
     end
 
@@ -96,7 +103,11 @@ RSpec.describe_current do
       before { status_manager.stopped! }
 
       it "expect to change" do
-        expect { status_manager.reset! }.to change(status_manager, :pending?).from(false).to(true)
+        assert_same false, status_manager.pending?
+
+        status_manager.reset!
+
+        assert_same true, status_manager.pending?
       end
     end
   end

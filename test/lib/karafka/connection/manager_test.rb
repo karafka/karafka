@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:manager) { described_class.new }
+describe_current do
+  let(:manager) { described_class.new }
 
   let(:listener_class) { Karafka::Connection::ConsumerGroups::Listener }
   let(:listener_g11) { listener_class.new(subscription_group1, jobs_queue, scheduler) }
@@ -17,23 +17,27 @@ RSpec.describe_current do
   let(:jobs_queue) { Karafka::Processing::ConsumerGroups::JobsQueue.new }
   let(:scheduler) { Karafka::Processing::Schedulers::Default.new(jobs_queue) }
   let(:app) { Karafka::App }
+  let(:calls) { Hash.new { |hash, name| hash[name] = [] } }
 
   before do
-    Karafka::Connection::Status::STATES.each_value do |transition|
-      listeners.each do |listener|
-        allow(listener).to receive(transition).and_call_original
-        allow(listener).to receive(:"#{transition}?").and_call_original
+    listeners.each do |listener|
+      listener.stubs(:start!).with { |*args| calls[:start!] << [listener, args] }
+
+      # Keeps the real transition, so the listener state still changes
+      stop = listener.method(:stop!)
+      stops = calls[:stop!]
+      listener.define_singleton_method(:stop!) do |*args|
+        stops << [listener, args]
+        stop.call(*args)
       end
     end
-
-    listeners.each { |listener| allow(listener).to receive(:start!) }
   end
 
   describe "#register" do
     it "expect to start all listeners" do
       manager.register(listeners)
 
-      expect(listeners).to all have_received(:start!)
+      assert_equal(listeners, calls[:start!].map(&:first))
     end
   end
 
@@ -43,11 +47,11 @@ RSpec.describe_current do
     context "when all listeners are done" do
       before { listeners.each(&:stopped!) }
 
-      it { expect(manager.done?).to be(true) }
+      it { assert_same true, manager.done? }
     end
 
     context "when some listeners are not done" do
-      it { expect(manager.done?).to be(false) }
+      it { assert_same false, manager.done? }
     end
   end
 
@@ -56,18 +60,15 @@ RSpec.describe_current do
 
     context "when under quiet" do
       before do
-        allow(app).to receive_messages(
-          done?: true,
-          quieting?: true,
-          quieted!: true
-        )
+        app.stubs(done?: true, quieting?: true)
+        app.stubs(:quieted!).with { |*args| calls[:quieted!] << args }.returns(true)
       end
 
       context "when it just started" do
         it "expect to switch listeners to quieting" do
           manager.control
 
-          expect(listeners.all?(&:quieting?)).to be(true)
+          assert_same true, listeners.all?(&:quieting?)
         end
       end
 
@@ -75,13 +76,13 @@ RSpec.describe_current do
         it "expect not to switch process to quiet" do
           manager.control
 
-          expect(app).not_to have_received(:quieted!)
+          assert_empty calls[:quieted!]
         end
       end
 
       context "when all listeners are quieted" do
         before do
-          allow(app).to receive(:quiet?).and_return(true)
+          app.stubs(:quiet?).returns(true)
 
           manager.control
           listeners.each(&:quieted!)
@@ -89,26 +90,24 @@ RSpec.describe_current do
         end
 
         it "expect to switch whole process to quieting" do
-          expect(app).to have_received(:quieted!)
+          refute_empty calls[:quieted!]
         end
 
         it "expect not to move them forward to stopping" do
-          listeners.each do |listener|
-            expect(listener).not_to have_received(:stop!)
-          end
+          assert_empty calls[:stop!]
         end
       end
     end
 
     context "when under shutdown" do
-      before { allow(app).to receive(:done?).and_return(true) }
+      before { app.stubs(:done?).returns(true) }
 
       context "when shutdown is happening" do
         context "when it just started" do
           it "expect to switch listeners to quieting" do
             manager.control
 
-            expect(listeners.all?(&:quieting?)).to be(true)
+            assert_same true, listeners.all?(&:quieting?)
           end
         end
 
@@ -116,19 +115,20 @@ RSpec.describe_current do
           before { 10.times { manager.control } }
 
           it "expect not to change state from quieting" do
-            expect(listeners.all?(&:quieting?)).to be(true)
+            assert_same true, listeners.all?(&:quieting?)
           end
         end
 
         context "when all listeners are quiet" do
           before do
             manager.control
-            listeners.each { |listener| allow(listener).to receive(:quiet?).and_return(true) }
+            listeners.each { |listener| listener.stubs(:quiet?).returns(true) }
           end
 
           it "expect to request all of them to stop" do
             manager.control
-            expect(listeners.all?(&:stopping?)).to be(true)
+
+            assert_same true, listeners.all?(&:stopping?)
           end
         end
       end
@@ -137,8 +137,10 @@ RSpec.describe_current do
     context "when not under shutdown" do
       it "expect to do nothing" do
         manager.control
+        quieting = listeners.all?(&:quieting?)
+        listeners
 
-        expect { listeners }.not_to(change { listeners.all?(&:quieting?) })
+        assert_equal quieting, listeners.all?(&:quieting?)
       end
     end
   end

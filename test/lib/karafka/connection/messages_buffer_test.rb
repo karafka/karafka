@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:buffer) { described_class.new(subscription_group) }
+describe_current do
+  let(:buffer) { described_class.new(subscription_group) }
 
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:topic_name) { subscription_group.topics.first.name }
@@ -11,12 +11,15 @@ RSpec.describe_current do
 
   describe "#size, #empty?, #each and #present?" do
     context "when there are no messages" do
-      it { expect(buffer.size).to eq(0) }
-      it { expect(buffer.empty?).to be(true) }
-      it { expect(buffer.present?(topic_name, 0)).to be(false) }
+      it { assert_equal 0, buffer.size }
+      it { assert_same true, buffer.empty? }
+      it { assert_same false, buffer.present?(topic_name, 0) }
 
       it "expect not to yield anything" do
-        expect { |block| buffer.each(&block) }.not_to yield_control
+        yielded = []
+        buffer.each { |*args| yielded << args }
+
+        assert_empty yielded
       end
     end
 
@@ -34,14 +37,14 @@ RSpec.describe_current do
 
       before { buffer_messages }
 
-      it { expect(buffer.size).to eq(2) }
-      it { expect(buffer.empty?).to be(false) }
-      it { expect(buffer_messages[0][0]).to eq(topic_name) }
-      it { expect(buffer_messages[0][1]).to eq(0) }
-      it { expect(buffer_messages[0][2][0]).to be_a(Karafka::Messages::Message) }
-      it { expect(buffer_messages[0][2][1]).to be_a(Karafka::Messages::Message) }
-      it { expect(buffer.present?(topic_name, 0)).to be(true) }
-      it { expect(buffer.present?(topic_name, 10)).to be(false) }
+      it { assert_equal 2, buffer.size }
+      it { assert_same false, buffer.empty? }
+      it { assert_equal topic_name, buffer_messages[0][0] }
+      it { assert_equal 0, buffer_messages[0][1] }
+      it { assert_kind_of Karafka::Messages::Message, buffer_messages[0][2][0] }
+      it { assert_kind_of Karafka::Messages::Message, buffer_messages[0][2][1] }
+      it { assert_same true, buffer.present?(topic_name, 0) }
+      it { assert_same false, buffer.present?(topic_name, 10) }
     end
   end
 
@@ -53,7 +56,11 @@ RSpec.describe_current do
       end
 
       it "expect to add data to the buffer" do
-        expect { buffer.remap(raw_messages_buffer) }.to change(buffer, :size).from(0).to(2)
+        assert_equal 0, buffer.size
+
+        buffer.remap(raw_messages_buffer)
+
+        assert_equal 2, buffer.size
       end
     end
 
@@ -70,7 +77,7 @@ RSpec.describe_current do
         buffer.remap(raw_messages_buffer)
 
         buffer.each do |_, _, messages, _, _|
-          expect(messages.map(&:received_at)).to eq(received_times)
+          assert_equal received_times, messages.map(&:received_at)
         end
       end
 
@@ -80,7 +87,7 @@ RSpec.describe_current do
         buffer.remap(raw_messages_buffer)
 
         buffer.each do |_, _, messages, _, _|
-          messages.each { |message| expect(message.received_at).to be < remapped_at }
+          messages.each { |msg| assert_operator msg.received_at, :<, remapped_at }
         end
       end
     end
@@ -104,14 +111,17 @@ RSpec.describe_current do
       before { buffer_messages }
 
       it "expect to remove previous content before another remap" do
-        expect { buffer.remap(raw_messages_buffer) }.not_to change(buffer, :size)
+        size = buffer.size
+        buffer.remap(raw_messages_buffer)
+
+        assert_equal size, buffer.size
       end
 
-      it { expect(buffer_messages[0][0]).to eq(topic_name) }
-      it { expect(buffer_messages[0][1]).to eq(0) }
-      it { expect(buffer_messages[0][2][0]).to be_a(Karafka::Messages::Message) }
-      it { expect(buffer_messages[0][2][0].raw_payload).to eq(raw_message2.payload) }
-      it { expect(buffer_messages[0][2][1]).to be_nil }
+      it { assert_equal topic_name, buffer_messages[0][0] }
+      it { assert_equal 0, buffer_messages[0][1] }
+      it { assert_kind_of Karafka::Messages::Message, buffer_messages[0][2][0] }
+      it { assert_equal raw_message2.payload, buffer_messages[0][2][0].raw_payload }
+      it { assert_nil buffer_messages[0][2][1] }
     end
   end
 end

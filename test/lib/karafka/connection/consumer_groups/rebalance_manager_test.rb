@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:manager) { described_class.new(subscription_group_id, buffer) }
+describe_current do
+  let(:manager) { described_class.new(subscription_group_id, buffer) }
 
   let(:partition1) { Rdkafka::Consumer::Partition.new(1, "topic_name") }
   let(:partition2) { Rdkafka::Consumer::Partition.new(4, "topic_name") }
@@ -12,23 +12,23 @@ RSpec.describe_current do
   let(:buffer) { Karafka::Connection::RawMessagesBuffer.new }
 
   describe "#revoked_partitions, #on_rebalance_partitions_revoked and #changed?" do
-    it { expect(manager.active?).to be(false) }
+    it { assert_same false, manager.active? }
 
     context "when there are no revoked partitions" do
-      it { expect(manager.revoked_partitions).to eq({}) }
-      it { expect(manager.changed?).to be(false) }
+      it { assert_equal({}, manager.revoked_partitions) }
+      it { assert_same false, manager.changed? }
     end
 
     context "when some partitions were revoked and not assigned" do
       before { manager.on_rebalance_partitions_revoked(event) }
 
-      it { expect(manager.active?).to be(true) }
+      it { assert_same true, manager.active? }
 
       it "expect to return them" do
-        expect(manager.revoked_partitions).to eq({ "topic_name" => [partition1.partition] })
+        assert_equal({ "topic_name" => [partition1.partition] }, manager.revoked_partitions)
       end
 
-      it { expect(manager.changed?).to be(true) }
+      it { assert_same true, manager.changed? }
     end
 
     context "when we clear the manager" do
@@ -37,8 +37,8 @@ RSpec.describe_current do
         manager.clear
       end
 
-      it { expect(manager.revoked_partitions).to eq({}) }
-      it { expect(manager.changed?).to be(false) }
+      it { assert_equal({}, manager.revoked_partitions) }
+      it { assert_same false, manager.changed? }
     end
 
     context "when some of the revoked partitions were assigned back" do
@@ -57,14 +57,15 @@ RSpec.describe_current do
         )
       end
 
-      it { expect(manager.active?).to be(true) }
+      it { assert_same true, manager.active? }
 
       it "expect to include them in the revoked partitions back" do
         expected_partitions = [partition1.partition, partition2.partition]
-        expect(manager.revoked_partitions).to eq({ "topic_name" => expected_partitions })
+
+        assert_equal({ "topic_name" => expected_partitions }, manager.revoked_partitions)
       end
 
-      it { expect(manager.changed?).to be(true) }
+      it { assert_same true, manager.changed? }
     end
 
     context "when rebalance is of a different subscription group" do
@@ -83,17 +84,17 @@ RSpec.describe_current do
         )
       end
 
-      it { expect(manager.active?).to be(false) }
+      it { assert_same false, manager.active? }
 
       it "expect to include them in the revoked partitions back" do
-        expect(manager.revoked_partitions).to eq({})
+        assert_equal({}, manager.revoked_partitions)
       end
 
-      it { expect(manager.changed?).to be(false) }
+      it { assert_same false, manager.changed? }
     end
   end
 
   describe "events mapping" do
-    it { expect(NotificationsChecker.valid?(manager)).to be(true) }
+    it { assert_same true, NotificationsChecker.valid?(manager) }
   end
 end
