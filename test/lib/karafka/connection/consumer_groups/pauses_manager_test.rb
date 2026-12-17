@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:manager) { described_class.new }
+describe_current do
+  let(:manager) { described_class.new }
 
   let(:topic) { build(:routing_topic) }
   let(:partition) { rand(0..100) }
@@ -13,19 +13,25 @@ RSpec.describe_current do
 
       before { prefetch_pause }
 
-      it { expect(fetched_pause).to eq(prefetch_pause) }
+      it { assert_equal prefetch_pause, fetched_pause }
     end
 
     context "when pause for given topic partition was not present" do
-      it { expect(fetched_pause).to be_a(Karafka::TimeTrackers::Pause) }
+      it { assert_kind_of Karafka::TimeTrackers::Pause, fetched_pause }
     end
   end
 
   describe "#resume" do
+    let(:yielded) { [] }
+
     context "when there is no pause that is expired" do
       before { fetched_pause }
 
-      it { expect { |block| manager.resume(&block) }.not_to yield_control }
+      it "expect not to yield" do
+        manager.resume { |*args| yielded << args }
+
+        assert_empty yielded
+      end
     end
 
     context "when there is a paused and expired pause" do
@@ -36,12 +42,15 @@ RSpec.describe_current do
 
       it "expect to resume it" do
         manager.resume { nil }
-        expect(fetched_pause.paused?).to be(false)
-        expect(fetched_pause.expired?).to be(true)
+
+        assert_same false, fetched_pause.paused?
+        assert_same true, fetched_pause.expired?
       end
 
       it "expect to yield upon it with pause ownership details" do
-        expect { |block| manager.resume(&block) }.to yield_with_args(topic, partition)
+        manager.resume { |*args| yielded << args }
+
+        assert_equal [[topic, partition]], yielded
       end
     end
   end
@@ -56,17 +65,20 @@ RSpec.describe_current do
 
       it "expect to reset its attempt count" do
         manager.revoke(topic, partition)
-        expect(fetched_pause.attempt).to eq(0)
+
+        assert_equal 0, fetched_pause.attempt
       end
 
       it "expect to keep the same tracker instance (not remove it)" do
         manager.revoke(topic, partition)
-        expect(manager.fetch(topic, partition)).to eq(fetched_pause)
+
+        assert_equal fetched_pause, manager.fetch(topic, partition)
       end
 
       it "expect to leave it paused" do
         manager.revoke(topic, partition)
-        expect(fetched_pause.paused?).to be(true)
+
+        assert_same true, fetched_pause.paused?
       end
     end
 
@@ -78,12 +90,14 @@ RSpec.describe_current do
 
       it "expect to remove its tracker entirely" do
         manager.revoke(topic, partition)
-        expect(manager.fetch(topic, partition)).not_to eq(fetched_pause)
+
+        refute_equal fetched_pause, manager.fetch(topic, partition)
       end
 
       it "expect a freshly fetched tracker afterwards to have a reset attempt count" do
         manager.revoke(topic, partition)
-        expect(manager.fetch(topic, partition).attempt).to eq(0)
+
+        assert_equal 0, manager.fetch(topic, partition).attempt
       end
     end
   end
@@ -95,7 +109,8 @@ RSpec.describe_current do
       it "expect to remove it and drop the topic entry" do
         manager.delete(topic, partition)
         pauses = manager.instance_variable_get(:@pauses)
-        expect(pauses).not_to have_key(topic)
+
+        refute pauses.key?(topic)
       end
     end
 
@@ -111,7 +126,8 @@ RSpec.describe_current do
       it "expect to remove only the given partition" do
         manager.delete(topic, partition)
         pauses = manager.instance_variable_get(:@pauses)
-        expect(pauses[topic]).to eq(other_partition => other_pause)
+
+        assert_equal({ other_partition => other_pause }, pauses[topic])
       end
     end
   end

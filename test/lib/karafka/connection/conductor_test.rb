@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:client) { described_class.new(500) }
+describe_current do
+  let(:client) { described_class.new(500) }
 
   describe "#wait and #signal" do
     context "when there was a signal" do
@@ -12,7 +12,7 @@ RSpec.describe_current do
         client.wait
         after = Time.now.to_f
 
-        expect(after - before).to be < 0.5
+        assert_operator after - before, :<, 0.5
       end
     end
 
@@ -22,7 +22,7 @@ RSpec.describe_current do
         client.wait
         after = Time.now.to_f
 
-        expect(after - before).to be >= 0.5
+        assert_operator after - before, :>=, 0.5
       end
     end
   end

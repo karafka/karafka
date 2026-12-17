@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:decision) { classifier.call(error, app_running: app_running) }
+describe_current do
+  let(:decision) { classifier.call(error, app_running: app_running) }
 
   let(:classifier) { described_class.new(auto_create_topics: auto_create_topics) }
   let(:error) { Rdkafka::RdkafkaError.new(response, fatal: fatal, details: details) }
@@ -9,6 +9,9 @@ RSpec.describe_current do
   let(:details) { {} }
   let(:auto_create_topics) { false }
   let(:app_running) { true }
+
+  fatal_code = Rdkafka::Bindings::RD_KAFKA_RESP_ERR__FATAL
+  timed_out_code = Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT
 
   # response code, fatal, details, auto_create_topics, app_running => action, report
   {
@@ -25,11 +28,11 @@ RSpec.describe_current do
     "non fatal unreleased instance id" => [111, false, {}, false, true, :retry, true],
     "fatal unreleased instance id" => [111, true, {}, false, true, :raise, true],
     "fatal fenced instance id" => [82, true, {}, false, true, :raise, true],
-    "fatal error" => [-150, true, {}, false, true, :raise, true],
-    "non fatal fatal code" => [-150, false, {}, false, true, :retry, false],
-    "partition error" => [-185, false, { offset: 10 }, false, true, :retry, true],
-    "other error" => [-185, false, {}, false, true, :retry, false],
-    "other error when stopping" => [-185, false, {}, false, false, :retry, false]
+    "fatal error" => [fatal_code, true, {}, false, true, :raise, true],
+    "non fatal fatal code" => [fatal_code, false, {}, false, true, :retry, false],
+    "partition error" => [timed_out_code, false, { offset: 10 }, false, true, :retry, true],
+    "other error" => [timed_out_code, false, {}, false, true, :retry, false],
+    "other error when stopping" => [timed_out_code, false, {}, false, false, :retry, false]
   }.each do |name, (code, is_fatal, error_details, auto_create, running, action, report)|
     context "when #{name}" do
       let(:response) { code }
@@ -38,8 +41,8 @@ RSpec.describe_current do
       let(:auto_create_topics) { auto_create }
       let(:app_running) { running }
 
-      it { expect(decision.action).to eq(action) }
-      it { expect(decision.report).to eq(report) }
+      it { assert_equal action, decision.action }
+      it { assert_equal report, decision.report }
     end
   end
 end
