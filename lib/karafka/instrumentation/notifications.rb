@@ -90,6 +90,7 @@ module Karafka
         filtering.throttled
         filtering.seek
         filtering.expired
+        filtering.expired.dispatched
 
         oauthbearer.token_refresh
 

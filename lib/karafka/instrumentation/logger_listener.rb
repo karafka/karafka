@@ -424,6 +424,9 @@ module Karafka
         when "consumer.after_consume.error"
           error "Consumer on after_consume failed due to an error: #{details}"
           error backtrace
+        when "consumer.expired.dispatch.error"
+          error "Consumer expired messages dispatch failed due to an error: #{details}"
+          error backtrace
         when "worker.process.error"
           fatal "Worker processing failed due to an error: #{details}"
           fatal backtrace

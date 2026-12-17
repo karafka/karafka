@@ -44,13 +44,22 @@ module Karafka
             # @param ttl [Integer] maximum age of a message (in ms)
             # @param topic [Karafka::Routing::Topic] topic for which we filter
             # @param partition [Integer] partition for which we filter
-            def initialize(ttl, topic, partition)
+            # @param dispatch_to [String, nil] topic to which expired messages are forwarded
+            def initialize(ttl, topic, partition, dispatch_to = nil)
               super()
 
               @ttl = ttl
               @topic = topic
               @partition = partition
+              @dispatch_to = dispatch_to
+              @pending = dispatch_to ? [] : nil
+              @forwarded = dispatch_to ? Set.new : nil
             end
+
+            # @return [Array<Karafka::Messages::Message>, nil] expired messages of the current batch
+            #   that still need to be forwarded to the `dispatch_to` topic or nil without
+            #   `dispatch_to`
+            attr_reader :pending
 
             # Removes too old messages and instruments `filtering.expired` when any were removed
             #
@@ -67,12 +76,23 @@ module Karafka
               # is in ms to this format
               border = Time.now.utc - (@ttl / 1_000.to_f)
 
+              if @dispatch_to
+                @pending.clear
+                # Offsets below the batch start are behind the consumer position and will not be
+                # fetched again in this assignment
+                batch_start = messages.first&.offset
+                @forwarded.delete_if { |offset| offset < batch_start } if batch_start
+              end
+
               messages.delete_if do |message|
                 too_old = message.timestamp < border
 
                 if too_old
                   first ||= message
                   last = message
+
+                  # Retries and filter seeks fetch the same messages again in one assignment
+                  @pending << message if @dispatch_to && !@forwarded.include?(message.offset)
                 end
 
                 too_old
@@ -91,8 +111,18 @@ module Karafka
                 count: size - messages.size,
                 first_offset: first.offset,
                 last_offset: last.offset,
-                ttl: @ttl
+                ttl: @ttl,
+                dispatch_to: @dispatch_to
               )
+            end
+
+            # Registers messages as forwarded, so they are not forwarded again when fetched again
+            # in the same assignment
+            #
+            # @param messages [Array<Karafka::Messages::Message>] forwarded messages
+            def forwarded!(messages)
+              messages.each { |message| @forwarded << message.offset }
+              @pending.clear
             end
 
             # @return [nil] this filter does not deal with timeouts

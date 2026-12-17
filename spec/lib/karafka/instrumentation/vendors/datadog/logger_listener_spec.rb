@@ -106,6 +106,13 @@ RSpec.describe_current do
       it { expect(Karafka.logger).to have_received(:error).with(message) }
     end
 
+    context "when it is a consumer.expired.dispatch.error" do
+      let(:type) { "consumer.expired.dispatch.error" }
+      let(:message) { "Consumer expired messages dispatch failed due to an error: #{error}" }
+
+      it { expect(Karafka.logger).to have_received(:error).with(message) }
+    end
+
     context "when it is a worker.process.error" do
       let(:type) { "worker.process.error" }
       let(:message) { "Worker processing failed due to an error: #{error}" }

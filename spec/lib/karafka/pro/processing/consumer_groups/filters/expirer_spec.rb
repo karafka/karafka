@@ -112,6 +112,11 @@ RSpec.describe_current do
       expect(event[:first_offset]).to eq(10)
       expect(event[:last_offset]).to eq(12)
       expect(event[:ttl]).to eq(500)
+      expect(event[:dispatch_to]).to be_nil
+    end
+
+    it "expect not to keep anything pending without dispatch_to" do
+      expect(expirer.pending).to be_nil
     end
 
     it "expect to report only the last run when applied again" do
@@ -128,6 +133,61 @@ RSpec.describe_current do
 
       expect(events.size).to eq(1)
       expect(expirer.applied?).to be(false)
+    end
+  end
+
+  context "when dispatch_to is set" do
+    subject(:expirer) { described_class.new(500, topic, 0, "late_events") }
+
+    let(:old_ts) { Time.now.utc - 3 }
+    let(:batch) do
+      [
+        build(:messages_message, offset: 12, timestamp: old_ts),
+        build(:messages_message, offset: 10, timestamp: old_ts),
+        build(:messages_message, offset: 11, timestamp: Time.now.utc)
+      ]
+    end
+
+    before { expirer.apply!(batch) }
+
+    it "expect to keep expired messages pending" do
+      expect(expirer.pending.map(&:offset)).to eq([12, 10])
+    end
+
+    it "expect to report dispatch_to" do
+      expect(events.first[:dispatch_to]).to eq("late_events")
+    end
+
+    it "expect to clear pending when forwarded" do
+      expirer.forwarded!(expirer.pending)
+      expect(expirer.pending).to be_empty
+    end
+
+    it "expect not to keep forwarded messages pending when fetched again" do
+      expirer.forwarded!(expirer.pending)
+      expirer.apply!([build(:messages_message, offset: 10, timestamp: old_ts)])
+
+      expect(expirer.pending).to be_empty
+    end
+
+    it "expect to keep not forwarded messages pending when fetched again" do
+      expirer.apply!([build(:messages_message, offset: 10, timestamp: old_ts)])
+
+      expect(expirer.pending.map(&:offset)).to eq([10])
+    end
+
+    it "expect to forget forwarded offsets below the batch start" do
+      expirer.forwarded!(expirer.pending)
+      expirer.apply!([build(:messages_message, offset: 11, timestamp: old_ts)])
+      expirer.apply!([build(:messages_message, offset: 10, timestamp: old_ts)])
+
+      expect(expirer.pending.map(&:offset)).to eq([10])
+    end
+
+    it "expect to reset pending on each run" do
+      expirer.apply!([build(:messages_message, offset: 13)])
+
+      expect(expirer.pending).to be_empty
     end
   end
 end

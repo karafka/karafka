@@ -47,6 +47,27 @@ module Karafka
                 nested(:expiring) do
                   required(:active) { |val| [true, false].include?(val) }
                   required(:ttl) { |val| val.nil? || (val.is_a?(Integer) && val.positive?) }
+                  required(:dispatch_to) do |val|
+                    val.nil? || (val.is_a?(String) && Karafka::Contracts::TOPIC_NAME_REGEXP.match?(val))
+                  end
+                end
+
+                # Forwarding expired messages back to their own topic would make them expire and
+                # be forwarded again in a loop
+                virtual do |data, errors|
+                  next unless errors.empty?
+                  next unless data[:expiring][:dispatch_to] == data[:name]
+
+                  [[%i[expiring dispatch_to], :same_as_topic]]
+                end
+
+                # Without a ttl there is no expiring filter that could pick messages to forward
+                virtual do |data, errors|
+                  next unless errors.empty?
+                  next if data[:expiring][:active]
+                  next if data[:expiring][:dispatch_to].nil?
+
+                  [[%i[expiring dispatch_to], :without_ttl]]
                 end
               end
             end

@@ -35,7 +35,7 @@ module Karafka
         module ConsumerGroups
           class Expiring < Base
             # Expiring feature configuration
-            Config = Struct.new(:active, :ttl, keyword_init: true) do
+            Config = Struct.new(:active, :ttl, :dispatch_to, keyword_init: true) do
               alias_method :active?, :active
             end
           end

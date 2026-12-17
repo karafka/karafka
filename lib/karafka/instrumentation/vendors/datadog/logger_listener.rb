@@ -124,6 +124,8 @@ module Karafka
               error "Consumer on eofed failed due to an error: #{error}"
             when "consumer.after_consume.error"
               error "Consumer on after_consume failed due to an error: #{error}"
+            when "consumer.expired.dispatch.error"
+              error "Consumer expired messages dispatch failed due to an error: #{error}"
             when "worker.process.error"
               fatal "Worker processing failed due to an error: #{error}"
             when "connection.listener.fetch_loop.error"

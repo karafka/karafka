@@ -46,10 +46,18 @@ module Karafka
               # Empty run when running on idle means we need to filter
               def handle_idle
                 monitor.instrument("consumer.idle", caller: self) do
+                  next if topic.expiring.dispatch_to && !handle_idle_expired_dispatch
+
                   handle_post_filtering
                 end
               ensure
                 coordinator.decrement(:idle)
+              end
+
+              # Forwards expired messages before the user code runs, so nothing marks offsets past
+              # them before they are acknowledged by the target topic
+              def handle_before_user_consume
+                dispatch_expired_messages if topic.expiring.dispatch_to
               end
 
               # Standard flow without any features
@@ -71,6 +79,101 @@ module Karafka
                     retry_after_pause
                   end
                 end
+              end
+
+              # Forwards expired messages of a batch in which all messages expired.
+              #
+              # @return [Boolean] true when the flow can continue, false when the dispatch failed
+              #   and the partition was paused to retry it
+              def handle_idle_expired_dispatch
+                first_pending = expiring_filter.pending.first
+
+                last_dispatched = dispatch_expired_messages
+
+                # With manual offset management, the user owns the offsets. With virtual
+                # partitions marking goes through the virtual offset manager, which does not
+                # know messages that never reached any consumer
+                if last_dispatched &&
+                    !topic.manual_offset_management? &&
+                    !topic.virtual_partitions?
+                  mark_as_consumed(last_dispatched)
+                end
+
+                true
+              rescue Errors::ExpiredDispatchError => e
+                monitor.instrument(
+                  "error.occurred",
+                  caller: self,
+                  error: e,
+                  type: "consumer.expired.dispatch.error"
+                )
+
+                # Without seeking back, the next poll would return newer messages and marking them
+                # would commit past the expired messages that were not forwarded
+                pause(first_pending.offset, nil, false)
+
+                false
+              end
+
+              # Produces expired messages of the current batch to the expiring `dispatch_to` topic
+              # and waits for the acknowledgements.
+              #
+              # @return [Karafka::Messages::Message, nil] last forwarded message or nil if there
+              #   was nothing to forward
+              # @raise [Karafka::Errors::ExpiredDispatchError] when the dispatch failed
+              def dispatch_expired_messages
+                return nil if revoked?
+
+                # Virtual partitions of one partition share the filter: the first one dispatches
+                # and the others find nothing pending
+                coordinator.shared_mutex.synchronize do
+                  expirer = expiring_filter
+                  pending = expirer.pending
+
+                  return nil if pending.empty?
+
+                  dispatch_to = topic.expiring.dispatch_to
+
+                  pending.each do |message|
+                    raise(Cleaner::Errors::MessageCleanedError) if message.cleaned?
+                  end
+
+                  forwarded = pending.map do |message|
+                    forwarded_message = Forwarding.build_message(message, topic, dispatch_to)
+                    forwarded_message[:headers][Forwarding::SOURCE_TIMESTAMP_HEADER] =
+                      (message.timestamp.to_f * 1_000).round.to_s
+                    forwarded_message
+                  end
+
+                  begin
+                    producer.produce_many_sync(forwarded)
+                  rescue
+                    raise Errors::ExpiredDispatchError, dispatch_to
+                  end
+
+                  dispatched = pending.dup
+                  expirer.forwarded!(dispatched)
+
+                  monitor.instrument(
+                    "filtering.expired.dispatched",
+                    caller: self,
+                    topic: topic.name,
+                    partition: partition,
+                    subscription_group: topic.subscription_group,
+                    dispatch_to: dispatch_to,
+                    count: dispatched.size,
+                    first_offset: dispatched.first.offset,
+                    last_offset: dispatched.last.offset,
+                    messages: dispatched
+                  )
+
+                  dispatched.last
+                end
+              end
+
+              # @return [Filters::Expirer] expiring filter of this topic partition
+              def expiring_filter
+                coordinator.filter.filters.find { |filter| filter.is_a?(Filters::Expirer) }
               end
 
               # Throttles by pausing for an expected time period if throttling is needed or seeks
