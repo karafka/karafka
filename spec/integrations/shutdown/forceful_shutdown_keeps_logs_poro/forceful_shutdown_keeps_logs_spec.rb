@@ -33,10 +33,15 @@ File.write("karafka.rb", <<~RUBY)
       config.shutdown_timeout = 2_000
     end
 
+    declaratives.draw do
+      topic #{TOPIC.inspect} do
+        partitions 1
+      end
+    end
+
     routes.draw do
       topic #{TOPIC.inspect} do
         consumer SlowConsumer
-        config(partitions: 1)
       end
     end
   end

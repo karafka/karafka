@@ -110,6 +110,12 @@ describe Karafka::Declaratives::Topic do
 
       it { assert_equal "kafka1:9092", topic.bootstrap_servers }
     end
+
+    context "when set via the DSL" do
+      before { topic.bootstrap_servers("kafka2:9092") }
+
+      it { assert_equal "kafka2:9092", topic.bootstrap_servers }
+    end
   end
 
   describe "#to_h" do
@@ -125,7 +131,8 @@ describe Karafka::Declaratives::Topic do
           active: true,
           partitions: 10,
           replication_factor: 3,
-          details: { "retention.ms": 604_800_000 }
+          details: { "retention.ms": 604_800_000 },
+          bootstrap_servers: nil
         },
         topic.to_h
       )

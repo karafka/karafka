@@ -37,8 +37,8 @@ module Karafka
       end
 
       # Declares a topic with the given name. If a topic with this name was already declared
-      # (via routing bridge or a prior draw call), the existing declaration is returned and
-      # the block is evaluated on it (allowing additive configuration).
+      # (by a prior `draw` call), the existing declaration is returned and the block is evaluated
+      # on it (allowing additive configuration).
       #
       # @param topic_name [String, Symbol] topic name
       # @param block [Proc] optional block evaluated in the topic's context
@@ -47,6 +47,9 @@ module Karafka
         declaration = @repository.find_or_create(topic_name)
         declaration.instance_eval(&@defaults)
         declaration.instance_eval(&block) if block
+
+        validate!(declaration)
+
         declaration
       end
 
@@ -59,6 +62,17 @@ module Karafka
       # @return [Karafka::Declaratives::Topic, nil] specific topic declaration
       def find_topic(topic_name)
         @repository.find(topic_name)
+      end
+
+      private
+
+      # @param declaration [Karafka::Declaratives::Topic] declaration to validate
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the declaration is invalid
+      def validate!(declaration)
+        Contracts::Topic.new.validate!(
+          { declaratives: declaration.to_h },
+          scope: ["declaratives", declaration.name]
+        )
       end
     end
   end

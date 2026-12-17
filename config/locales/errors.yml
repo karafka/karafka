@@ -181,11 +181,6 @@ en:
         eofed.active_format: needs to be either true or false
         eofed.kafka_enable: 'cannot be enabled without enable.partition.eof set to true'
 
-        declaratives.partitions_format: needs to be more or equal to 1
-        declaratives.active_format: needs to be true
-        declaratives.replication_factor_format: needs to be more or equal to 1
-        declaratives.details_format: needs to be a hash with only symbol keys
-
         inconsistent_namespacing: |
           needs to follow a consistent namespacing style using either dots (.) or underscores (_), but not both.
           This ensures proper Kafka metrics reporting and avoids name collisions.
@@ -212,6 +207,7 @@ en:
         declaratives.active_format: needs to be either true or false
         declaratives.replication_factor_format: needs to be more or equal to 1
         declaratives.details_format: needs to be a hash with only symbol keys
+        declaratives.bootstrap_servers_format: needs to be nil or a non-empty string
 
     current_attributes:
       missing: needs to be present

@@ -21,6 +21,7 @@ module Karafka
             val.is_a?(Hash) &&
               val.keys.all?(Symbol)
           end
+          required(:bootstrap_servers) { |val| val.nil? || (val.is_a?(String) && !val.empty?) }
         end
       end
     end

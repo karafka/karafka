@@ -7,9 +7,14 @@ Consumer = Class.new(Karafka::BaseConsumer)
 
 setup_karafka
 
+draw_topics(create_topics: false) do
+  topic(DT.topics[0]) do
+    partitions 2
+  end
+end
+
 draw_routes(create_topics: false) do
   topic DT.topics[0] do
-    config(partitions: 2)
     consumer Consumer
   end
 end

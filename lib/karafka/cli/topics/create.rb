@@ -3,7 +3,7 @@
 module Karafka
   class Cli
     class Topics < Cli::Base
-      # Creates topics based on the routing setup and configuration
+      # Creates declared topics with their settings
       class Create < Base
         # @return [Boolean] true if any topic was created, otherwise false
         # @raise [Karafka::Errors::CommandValidationError] when any topic has configuration

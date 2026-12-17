@@ -56,9 +56,14 @@ class Consumer < Karafka::BaseConsumer
   end
 end
 
+draw_topics(create_topics: false) do
+  topic(DT.topic) do
+    partitions PARTITIONS
+  end
+end
+
 draw_routes do
   topic DT.topic do
-    config(partitions: PARTITIONS)
     consumer Consumer
     long_running_job true
   end

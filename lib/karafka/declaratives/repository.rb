@@ -3,7 +3,7 @@
 module Karafka
   module Declaratives
     # Holds all topic declarations. Single source of truth for "what topics have been declared."
-    # Both the new DSL and the routing bridge populate this repository.
+    # Populated by `Karafka::App.declaratives.draw`.
     class Repository
       def initialize
         @topics = {}
