@@ -2,29 +2,29 @@ en:
   validations:
     setup:
       config:
-        license.entity_format: needs to be a string
-        license.token_format: needs to be either false or a string
-        license.expires_on_format: needs to be a valid date
+        license.entity_format: must be a string
+        license.token_format: must be either false or a string
+        license.expires_on_format: must be a valid date
 
-        missing: needs to be present
-        client_id_format: 'needs to be a string with a Kafka accepted format'
-        group_id_format: 'needs to be a string with a Kafka accepted format'
-        concurrency_format: needs to be an integer bigger than 0
-        consumer_persistence_format: needs to be either true or false
+        missing: must be present
+        client_id_format: 'must be a string with a Kafka accepted format'
+        group_id_format: 'must be a string with a Kafka accepted format'
+        concurrency_format: must be an integer bigger than 0
+        consumer_persistence_format: must be true or false
 
-        pause.timeout_format: needs to be an integer bigger than 0
-        pause.max_timeout_format: needs to be an integer bigger than 0
-        pause.with_exponential_backoff_format: needs to be either true or false
+        pause.timeout_format: must be an integer bigger than 0
+        pause.max_timeout_format: must be an integer bigger than 0
+        pause.with_exponential_backoff_format: must be true or false
 
-        strict_topics_namespacing_format: needs to be either true or false
-        strict_declarative_topics_format: needs to be either true or false
-        shutdown_timeout_format: needs to be an integer bigger than 0
-        max_wait_time_format: needs to be an integer bigger or equal to 10
+        strict_topics_namespacing_format: must be true or false
+        strict_declarative_topics_format: must be true or false
+        shutdown_timeout_format: must be an integer bigger than 0
+        max_wait_time_format: must be an integer bigger or equal to 10
         max_wait_time_max_wait_time_vs_swarm_node_report_timeout: >
           cannot be more than 80% of internal.swarm.node_report_timeout.
           Decrease max_wait_time or increase node_report_timeout
-        kafka_format: needs to be a filled hash
-        key_must_be_a_symbol: All keys under the kafka settings scope need to be symbols
+        kafka_format: must be a filled hash
+        key_must_be_a_symbol: All keys under the kafka settings scope must be symbols
         managed_key_not_supported: >
           this kafka setting is managed internally by Karafka and should not be set directly.
           Setting it manually may cause misbehaviours and other unexpected issues
@@ -36,74 +36,74 @@ en:
 
         internal.processing.jobs_queue_class_format: cannot be nil
         internal.processing.scheduler_class_format: cannot be nil
-        internal.processing.worker_job_call_wrapper_format: 'needs to be false or respond to #wrap'
-        internal.processing.critical_errors_format: 'needs to be an array of Exception subclasses'
+        internal.processing.worker_job_call_wrapper_format: 'must be false or respond to #wrap'
+        internal.processing.critical_errors_format: 'must be an array of Exception subclasses'
         internal.processing.consumer_groups.jobs_builder_format: cannot be nil
         internal.processing.consumer_groups.coordinator_class_format: cannot be nil
-        internal.processing.consumer_groups.errors_tracker_class_format: 'needs to be nil or a class'
+        internal.processing.consumer_groups.errors_tracker_class_format: 'must be nil or a class'
         internal.processing.consumer_groups.partitioner_class_format: cannot be nil
         internal.processing.consumer_groups.strategy_selector_format: cannot be nil
         internal.processing.consumer_groups.expansions_selector_format: cannot be nil
         internal.processing.consumer_groups.executor_class_format: cannot be nil
 
         internal.statistics.consumer_groups.decorator_class_format: cannot be nil
-        internal.statistics.consumer_groups.lag_compensation.interval_format: needs to be an Integer greater or equal to 0
-        internal.statistics.consumer_groups.lag_compensation.pause_age_format: needs to be an Integer greater or equal to 5000
+        internal.statistics.consumer_groups.lag_compensation.interval_format: must be an Integer greater or equal to 0
+        internal.statistics.consumer_groups.lag_compensation.pause_age_format: must be an Integer greater or equal to 5000
 
         internal.active_job.dispatcher_format: cannot be nil
         internal.active_job.job_options_contract_format: cannot be nil
         internal.active_job.consumer_class_format: cannot be nil
 
-        internal.status_format: needs to be present
-        internal.process_format: needs to be present
-        internal.tick_interval_format: needs to be an integer bigger or equal to 1000
-        internal.supervision_sleep_format: needs to be an integer bigger than 0
-        internal.forceful_exit_code_format: needs to be an integer bigger or equal to 0
-        internal.forceful_shutdown_wait_format: needs to be an integer bigger or equal to 0
-        internal.forceful_flush_timeout_format: needs to be an integer bigger or equal to 0
+        internal.status_format: must be present
+        internal.process_format: must be present
+        internal.tick_interval_format: must be an integer bigger or equal to 1000
+        internal.supervision_sleep_format: must be an integer bigger than 0
+        internal.forceful_exit_code_format: must be an integer bigger or equal to 0
+        internal.forceful_shutdown_wait_format: must be an integer bigger or equal to 0
+        internal.forceful_flush_timeout_format: must be an integer bigger or equal to 0
 
-        internal.routing.builder_format: needs to be present
-        internal.routing.subscription_groups_builder_format: needs to be present
+        internal.routing.builder_format: must be present
+        internal.routing.subscription_groups_builder_format: must be present
 
-        internal.connection.manager_format: needs to be present
-        internal.connection.conductor_format: needs to be present
-        internal.connection.reset_backoff_format: needs to be an integer bigger or equal to 1000
-        internal.connection.proxy.query_watermark_offsets.timeout_format: needs to be an integer bigger than 0
-        internal.connection.proxy.query_watermark_offsets.max_attempts_format: needs to be an integer bigger than 0
-        internal.connection.proxy.query_watermark_offsets.wait_time_format: needs to be an integer bigger than 0
-        internal.connection.proxy.offsets_for_times.timeout_format: needs to be an integer bigger than 0
-        internal.connection.proxy.offsets_for_times.max_attempts_format: needs to be an integer bigger than 0
-        internal.connection.proxy.offsets_for_times.wait_time_format: needs to be an integer bigger than 0
-        internal.connection.proxy.committed.timeout_format: needs to be an integer bigger than 0
-        internal.connection.proxy.committed.max_attempts_format: needs to be an integer bigger than 0
-        internal.connection.proxy.committed.wait_time_format: needs to be an integer bigger than 0
-        internal.connection.proxy.commit.max_attempts_format: needs to be an integer bigger than 0
-        internal.connection.proxy.commit.wait_time_format: needs to be an integer bigger than 0
-        internal.connection.proxy.metadata.timeout_format: needs to be an integer bigger than 0
-        internal.connection.proxy.metadata.max_attempts_format: needs to be an integer bigger than 0
-        internal.connection.proxy.metadata.wait_time_format: needs to be an integer bigger than 0
+        internal.connection.manager_format: must be present
+        internal.connection.conductor_format: must be present
+        internal.connection.reset_backoff_format: must be an integer bigger or equal to 1000
+        internal.connection.proxy.query_watermark_offsets.timeout_format: must be an integer bigger than 0
+        internal.connection.proxy.query_watermark_offsets.max_attempts_format: must be an integer bigger than 0
+        internal.connection.proxy.query_watermark_offsets.wait_time_format: must be an integer bigger than 0
+        internal.connection.proxy.offsets_for_times.timeout_format: must be an integer bigger than 0
+        internal.connection.proxy.offsets_for_times.max_attempts_format: must be an integer bigger than 0
+        internal.connection.proxy.offsets_for_times.wait_time_format: must be an integer bigger than 0
+        internal.connection.proxy.committed.timeout_format: must be an integer bigger than 0
+        internal.connection.proxy.committed.max_attempts_format: must be an integer bigger than 0
+        internal.connection.proxy.committed.wait_time_format: must be an integer bigger than 0
+        internal.connection.proxy.commit.max_attempts_format: must be an integer bigger than 0
+        internal.connection.proxy.commit.wait_time_format: must be an integer bigger than 0
+        internal.connection.proxy.metadata.timeout_format: must be an integer bigger than 0
+        internal.connection.proxy.metadata.max_attempts_format: must be an integer bigger than 0
+        internal.connection.proxy.metadata.wait_time_format: must be an integer bigger than 0
         internal.connection.listener_thread_priority_format: must be between -3 and 3
 
         internal.swarm.manager_format: cannot be nil
-        internal.swarm.orphaned_exit_code_format: needs to be an integer bigger or equal to 0
-        internal.swarm.supervision_interval_format: needs to be an integer bigger or equal to 1000
-        internal.swarm.liveness_interval_format: needs to be an integer bigger or equal to 1000
+        internal.swarm.orphaned_exit_code_format: must be an integer bigger or equal to 0
+        internal.swarm.supervision_interval_format: must be an integer bigger or equal to 1000
+        internal.swarm.liveness_interval_format: must be an integer bigger or equal to 1000
         internal.swarm.liveness_listener_format: cannot be nil
-        internal.swarm.node_report_timeout_format: needs to be an integer bigger or equal to 1000
-        internal.swarm.node_restart_timeout_format: needs to be an integer bigger or equal to 1000
+        internal.swarm.node_report_timeout_format: must be an integer bigger or equal to 1000
+        internal.swarm.node_restart_timeout_format: must be an integer bigger or equal to 1000
 
-        admin.kafka_format: needs to be a hash
-        admin.group_id_format: 'needs to be a string with a Kafka accepted format'
-        admin.max_wait_time_format: 'needs to be an integer bigger than 0'
-        admin.retry_backoff_format: 'needs to be an integer bigger than 100'
-        admin.max_retries_duration_format: 'needs to be an integer bigger than 1000'
+        admin.kafka_format: must be a hash
+        admin.group_id_format: 'must be a string with a Kafka accepted format'
+        admin.max_wait_time_format: 'must be an integer bigger than 0'
+        admin.retry_backoff_format: 'must be an integer bigger than 100'
+        admin.max_retries_duration_format: 'must be an integer bigger than 1000'
 
-        swarm.nodes_format: 'needs to be an integer bigger than 0'
-        swarm.node_format: needs to be false or node instance
+        swarm.nodes_format: 'must be an integer bigger than 0'
+        swarm.node_format: must be false or node instance
 
     cli:
       server:
-        missing: needs to be present
+        missing: must be present
         consumer_groups_inclusion: Unknown consumer group name
         share_groups_inclusion: Unknown share group name
         subscription_groups_inclusion: Unknown subscription group name
@@ -112,10 +112,10 @@ en:
 
     admin:
       replication:
-        missing: needs to be present
-        topic_format: needs to be a non-empty string
-        to_format: needs to be an integer greater than 0
-        brokers_format: needs to be a hash when provided
+        missing: must be present
+        topic_format: must be a non-empty string
+        to_format: must be an integer greater than 0
+        brokers_format: must be a hash when provided
         must_be_higher_than_current: target replication factor must be higher than current
         exceeds_broker_count: target replication factor cannot exceed available broker count
         missing_partitions: manual assignment missing partitions
@@ -125,107 +125,107 @@ en:
         invalid_brokers_for_partition: partition references non-existent brokers
 
       consumer_group_ids:
-        missing: needs to be present
-        group_ids_format: needs to be an array of ids without null bytes
-        group_ids_encoding: needs to be an array of strings with valid UTF-8 bytes
+        missing: must be present
+        group_ids_format: must be an array of ids without null bytes
+        group_ids_encoding: must be an array of strings with valid UTF-8 bytes
 
       topic_names:
-        missing: needs to be present
-        topic_names_format: needs to be an array of names without null bytes
+        missing: must be present
+        topic_names_format: must be an array of names without null bytes
 
       resource_names:
-        missing: needs to be present
-        resource_names_format: needs to be an array of names without null bytes
+        missing: must be present
+        resource_names_format: must be an array of names without null bytes
 
       acl_fields:
-        resource_name_format: needs to be a name without a null byte
-        principal_format: needs to be a name without a null byte
-        host_format: needs to be a name without a null byte
+        resource_name_format: must be a name without a null byte
+        principal_format: must be a name without a null byte
+        host_format: must be a name without a null byte
 
     routing:
       without_declarative_definition: lacks explicit declarative topics definition
       groups_names_not_unique: group names must be unique across all group types (consumer and share groups)
 
       topic:
-        kafka: needs to be a hash with kafka scope settings details
-        kafka_format: needs to be a filled hash
-        missing: needs to be present
-        max_messages_format: 'needs to be an integer bigger than 0'
-        max_wait_time_format: 'needs to be an integer bigger or equal to 10'
-        name_format: 'needs to be a string with a Kafka accepted format'
+        kafka: must be a hash with kafka scope settings details
+        kafka_format: must be a filled hash
+        missing: must be present
+        max_messages_format: 'must be an integer bigger than 0'
+        max_wait_time_format: 'must be an integer bigger or equal to 10'
+        name_format: 'must be a string with a Kafka accepted format'
         name_regexp_subscription_not_supported: regexp/pattern topic subscriptions are not supported for share groups (KIP-932) - use an explicit topic name
-        consumer_share_consumer_required: needs to be a share consumer inheriting from Karafka::ShareConsumer
-        consumer_group_consumer_required: needs to be a consumer group consumer inheriting from Karafka::BaseConsumer
-        deserializers_format: needs to be present
-        consumer_format: needs to be present
-        consumer_class_required: needs to be a consumer class or its name as a String or Symbol
-        id_format: 'needs to be a string with a Kafka accepted format'
-        initial_offset_format: needs to be either earliest or latest
+        consumer_share_consumer_required: must be a share consumer inheriting from Karafka::ShareConsumer
+        consumer_group_consumer_required: must be a consumer group consumer inheriting from Karafka::BaseConsumer
+        deserializers_format: must be present
+        consumer_format: must be present
+        consumer_class_required: must be a consumer class or its name as a String or Symbol
+        id_format: 'must be a string with a Kafka accepted format'
+        initial_offset_format: must be either earliest or latest
         subscription_group_details.name_format: must be a non-empty string
-        manual_offset_management.active_format: needs to be either true or false
+        manual_offset_management.active_format: must be true or false
         manual_offset_management_must_be_enabled: cannot be disabled for ActiveJob topics
-        inline_insights.active_format: needs to be either true or false
-        consumer_active_job_missing: ActiveJob needs to be available
+        inline_insights.active_format: must be true or false
+        consumer_active_job_missing: ActiveJob must be available
 
-        dead_letter_queue.max_retries_format: needs to be equal or bigger than 0
-        dead_letter_queue.topic_format: 'needs to be a string with a Kafka accepted format'
-        dead_letter_queue.active_format: needs to be either true or false
-        dead_letter_queue.independent_format: needs to be either true or false
-        dead_letter_queue.transactional_format: needs to be either true or false
-        dead_letter_queue.dispatch_method_format: 'needs to be either #produce_sync or #produce_async'
-        dead_letter_queue.marking_method_format: 'needs to be either #mark_as_consumed or #mark_as_consumed!'
-        dead_letter_queue.mark_after_dispatch_format: 'needs to be true, false or nil'
+        dead_letter_queue.max_retries_format: must be equal or bigger than 0
+        dead_letter_queue.topic_format: 'must be a string with a Kafka accepted format'
+        dead_letter_queue.active_format: must be true or false
+        dead_letter_queue.independent_format: must be true or false
+        dead_letter_queue.transactional_format: must be true or false
+        dead_letter_queue.dispatch_method_format: 'must be either #produce_sync or #produce_async'
+        dead_letter_queue.marking_method_format: 'must be either #mark_as_consumed or #mark_as_consumed!'
+        dead_letter_queue.mark_after_dispatch_format: 'must be true, false or nil'
 
-        active_format: needs to be either true or false
+        active_format: must be true or false
 
-        eofed.active_format: needs to be either true or false
+        eofed.active_format: must be true or false
         eofed.kafka_enable: 'cannot be enabled without enable.partition.eof set to true'
 
-        declaratives.partitions_format: needs to be more or equal to 1
-        declaratives.active_format: needs to be true
-        declaratives.replication_factor_format: needs to be more or equal to 1
-        declaratives.details_format: needs to be a hash with only symbol keys
+        declaratives.partitions_format: must be more or equal to 1
+        declaratives.active_format: must be true
+        declaratives.replication_factor_format: must be more or equal to 1
+        declaratives.details_format: must be a hash with only symbol keys
 
         inconsistent_namespacing: |
-          needs to follow a consistent namespacing style using either dots (.) or underscores (_), but not both.
+          must follow a consistent namespacing style using either dots (.) or underscores (_), but not both.
           This ensures proper Kafka metrics reporting and avoids name collisions.
           To disable this validation, set config.strict_topics_namespacing to false.
 
-        deserializers.active_format: 'needs to be true'
-        deserializers.payload_format: 'needs to respond to #call'
-        deserializers.key_format: 'needs to respond to #call'
-        deserializers.headers_format: 'needs to respond to #call'
+        deserializers.active_format: 'must be true'
+        deserializers.payload_format: 'must respond to #call'
+        deserializers.key_format: 'must respond to #call'
+        deserializers.headers_format: 'must respond to #call'
 
       consumer_group:
-        missing: needs to be present
+        missing: must be present
         topics_names_not_unique: all topic names within a single consumer group must be unique
         topics_many_consumers_same_topic: 'topic within a single consumer group cannot have distinct consumers'
-        id_format: 'needs to be a string with a Kafka accepted format'
-        topics_format: needs to be a non-empty array
+        id_format: 'must be a string with a Kafka accepted format'
+        topics_format: must be a non-empty array
         topics_namespaced_names_not_unique: |
           all topic names within a single consumer group must be unique considering namespacing styles
           disable this validation by setting config.strict_topics_namespacing to false
 
     declaratives:
       topic:
-        declaratives.partitions_format: needs to be more or equal to 1
-        declaratives.active_format: needs to be either true or false
-        declaratives.replication_factor_format: needs to be more or equal to 1
-        declaratives.details_format: needs to be a hash with only symbol keys
+        declaratives.partitions_format: must be more or equal to 1
+        declaratives.active_format: must be true or false
+        declaratives.replication_factor_format: must be more or equal to 1
+        declaratives.details_format: must be a hash with only symbol keys
 
     current_attributes:
-      missing: needs to be present
-      attributes_format: needs to be a hash
+      missing: must be present
+      attributes_format: must be a hash
 
     job_options:
-      missing: needs to be present
-      dispatch_method_format: needs to be either :produce_async or :produce_sync
-      dispatch_many_method_format: needs to be either :produce_many_async or :produce_many_sync
-      partitioner_format: 'needs to respond to #call'
-      partition_key_type_format: 'needs to be either :key or :partition_key'
-      producer_format: 'needs to respond to #call'
-      scheduled_messages_topic_format: 'needs to be a string with a Kafka accepted format'
+      missing: must be present
+      dispatch_method_format: must be either :produce_async or :produce_sync
+      dispatch_many_method_format: must be either :produce_many_async or :produce_many_sync
+      partitioner_format: 'must respond to #call'
+      partition_key_type_format: 'must be either :key or :partition_key'
+      producer_format: 'must respond to #call'
+      scheduled_messages_topic_format: 'must be a string with a Kafka accepted format'
 
     test:
-      missing: needs to be present
-      id_format: needs to be a String
+      missing: must be present
+      id_format: must be a String
