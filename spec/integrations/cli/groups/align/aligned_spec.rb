@@ -31,20 +31,30 @@ end
 assert_equal 2, DT[:first]
 
 expected = {
-  consumer_group_id => ["consumer.session.timeout.ms", "60000"],
-  share_group_id => ["share.record.lock.duration.ms", "40000"]
+  consumer_group_id => { "consumer.session.timeout.ms" => "60000" },
+  share_group_id => { "share.record.lock.duration.ms" => "40000" }
 }
 
-expected.each do |group_id, (name, value)|
-  configs = Karafka::Admin::Configs.describe(
-    Karafka::Admin::Configs::Resource.new(type: :group, name: group_id)
-  ).first.configs
-
-  config = configs.find { |group_config| group_config.name == name }
-
-  assert_equal value, config.value
-  assert_equal :group_config, config.source
+resources = expected.keys.map do |group_id|
+  Karafka::Admin::Configs::Resource.new(type: :group, name: group_id)
 end
+
+overrides = nil
+
+# Group configs reach the describe result with a short delay
+100.times do
+  overrides = Karafka::Admin::Configs.describe(resources).to_h do |resource|
+    set = resource.configs.select { |config| config.source == :group_config }
+
+    [resource.name, set.to_h { |config| [config.name, config.value] }]
+  end
+
+  break if overrides == expected
+
+  sleep(0.1)
+end
+
+assert_equal expected, overrides
 
 results = capture_stdout do
   Karafka::Cli.start

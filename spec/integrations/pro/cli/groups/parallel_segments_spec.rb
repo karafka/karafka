@@ -62,10 +62,22 @@ resources = (segment_ids + [DT.group]).map do |group_id|
   Karafka::Admin::Configs::Resource.new(type: :group, name: group_id)
 end
 
-overrides = Karafka::Admin::Configs.describe(resources).to_h do |resource|
-  set = resource.configs.select { |config| config.source == :group_config }
+expected = segment_ids.to_h { |segment_id| [segment_id, { "consumer.session.timeout.ms" => "60000" }] }
+expected[DT.group] = {}
 
-  [resource.name, set.to_h { |config| [config.name, config.value] }]
+overrides = nil
+
+# Group configs reach the describe result with a short delay
+100.times do
+  overrides = Karafka::Admin::Configs.describe(resources).to_h do |resource|
+    set = resource.configs.select { |config| config.source == :group_config }
+
+    [resource.name, set.to_h { |config| [config.name, config.value] }]
+  end
+
+  break if overrides == expected
+
+  sleep(0.1)
 end
 
 segment_ids.each do |segment_id|

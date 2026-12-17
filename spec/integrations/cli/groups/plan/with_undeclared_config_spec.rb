@@ -12,6 +12,25 @@ resource.set("consumer.heartbeat.interval.ms", 6_000)
 resource.set("consumer.session.timeout.ms", 60_000)
 Karafka::Admin::Configs.alter(resource)
 
+expected = { "consumer.heartbeat.interval.ms" => "6000", "consumer.session.timeout.ms" => "60000" }
+overrides = nil
+
+# Group configs reach the describe result with a short delay
+100.times do
+  overrides = Karafka::Admin::Configs
+    .describe(Karafka::Admin::Configs::Resource.new(type: :group, name: group_id))
+    .first
+    .configs
+    .select { |config| config.source == :group_config }
+    .to_h { |config| [config.name, config.value] }
+
+  break if overrides == expected
+
+  sleep(0.1)
+end
+
+assert_equal expected, overrides
+
 Karafka::App.declaratives.draw do
   consumer_group group_id do
     config "consumer.session.timeout.ms" => 60_000

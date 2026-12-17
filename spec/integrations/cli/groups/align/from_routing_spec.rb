@@ -28,13 +28,26 @@ ARGV[1] = "align"
 
 capture_stdout { Karafka::Cli.start }
 
-[group_id, custom_group_id].each do |id|
-  configs = Karafka::Admin::Configs.describe(
-    Karafka::Admin::Configs::Resource.new(type: :group, name: id)
-  ).first.configs
+expected = { "consumer.session.timeout.ms" => "60000" }
 
-  config = configs.find { |group_config| group_config.name == "consumer.session.timeout.ms" }
-
-  assert_equal "60000", config.value
-  assert_equal :group_config, config.source
+resources = [group_id, custom_group_id].map do |id|
+  Karafka::Admin::Configs::Resource.new(type: :group, name: id)
 end
+
+overrides = nil
+
+# Group configs reach the describe result with a short delay
+100.times do
+  overrides = Karafka::Admin::Configs.describe(resources).map do |resource|
+    resource
+      .configs
+      .select { |config| config.source == :group_config }
+      .to_h { |config| [config.name, config.value] }
+  end
+
+  break if overrides.all?(expected)
+
+  sleep(0.1)
+end
+
+assert_equal [expected, expected], overrides
