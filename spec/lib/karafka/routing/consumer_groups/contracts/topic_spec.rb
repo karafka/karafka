@@ -208,7 +208,7 @@ RSpec.describe_current do
       it { expect(check).not_to be_success }
 
       it "states the minimum in the error message" do
-        expect(check.errors.to_h[:max_wait_time]).to eq("needs to be an integer bigger or equal to 10")
+        expect(check.errors.to_h[:max_wait_time]).to eq("must be an integer bigger or equal to 10")
       end
     end
 

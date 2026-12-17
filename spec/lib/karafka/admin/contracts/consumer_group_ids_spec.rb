@@ -28,7 +28,7 @@ RSpec.describe_current do
 
     it do
       expect(utf8_result.errors)
-        .to eq({ group_ids: "needs to be an array of strings with valid UTF-8 bytes" })
+        .to eq({ group_ids: "must be an array of strings with valid UTF-8 bytes" })
     end
   end
 
@@ -37,7 +37,7 @@ RSpec.describe_current do
 
     it { expect(result).not_to be_success }
     it { expect(utf8_result).not_to be_success }
-    it { expect(result.errors).to eq({ group_ids: "needs to be an array of ids without null bytes" }) }
+    it { expect(result.errors).to eq({ group_ids: "must be an array of ids without null bytes" }) }
   end
 
   context "when an id is encoded as UTF-16LE" do

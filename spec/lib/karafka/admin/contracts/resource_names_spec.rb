@@ -27,7 +27,7 @@ RSpec.describe_current do
     let(:resource_names) { ["billing", "billing\0x"] }
 
     it { expect(result).not_to be_success }
-    it { expect(result.errors).to eq({ resource_names: "needs to be an array of names without null bytes" }) }
+    it { expect(result.errors).to eq({ resource_names: "must be an array of names without null bytes" }) }
   end
 
   context "when the names are not an array" do
