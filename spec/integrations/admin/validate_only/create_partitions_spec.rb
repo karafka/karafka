@@ -11,8 +11,8 @@ Karafka::Admin.create_partitions(
   DT.topic,
   5,
   validate_only: true,
-  operation_timeout_ms: 10_000,
-  request_timeout_ms: 15_000
+  operation_timeout: 10_000,
+  request_timeout: 15_000
 )
 
 assert_equal 2, Karafka::Admin.topic_info(DT.topic).fetch(:partition_count)
@@ -27,6 +27,6 @@ end
 
 assert_equal :invalid_partitions, downscale_error.code
 
-Karafka::Admin.create_partitions(DT.topic, 5, operation_timeout_ms: 10_000)
+Karafka::Admin.create_partitions(DT.topic, 5, operation_timeout: 10_000)
 
 assert_equal 5, Karafka::Admin.topic_info(DT.topic).fetch(:partition_count)
