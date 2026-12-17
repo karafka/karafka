@@ -110,6 +110,7 @@
 - [Fix] Return ACL entries that librdkafka cannot decode (e.g. Kafka `USER` and `DELEGATION_TOKEN` resources or `CREATE_TOKENS` operations) from `Karafka::Admin::Acl.all`, `.describe` and `.delete` with `:unknown` fields. One such entry no longer fails the whole read with `UnsupportedCaseError`.
 - [Fix] [Pro] Report a partition assigned to more than one swarm direct-assignment node as a validation error (e.g. `swarm(nodes: { 0 => 0..2, 1 => 2..4 })`).
 - [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
+- [Fix] With consumer persistence off (e.g. Rails development), run each batch of messages with the most recent version of the consumer class.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

@@ -179,6 +179,19 @@ RSpec.describe_current do
     end
   end
 
+  describe "#on_reloaded" do
+    let(:previous) { working_class.new }
+
+    before do
+      previous.messages = messages
+      consumer.on_reloaded(previous)
+    end
+
+    it "expect to move the messages batch from the previous instance" do
+      expect(consumer.messages).to equal(messages)
+    end
+  end
+
   describe "#on_consume and #on_after_consume" do
     let(:consume_with_after) do
       lambda do

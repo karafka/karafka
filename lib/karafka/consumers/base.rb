@@ -90,6 +90,23 @@ module Karafka
         handle_before_schedule_consume
       end
 
+      # Moves the batch state from a consumer instance built before its class was reloaded to
+      # the instance built from the reloaded class, so the scheduled batch runs on the current
+      # code.
+      #
+      # @private
+      #
+      # @param previous [Karafka::Consumers::Base] instance built before the code reload
+      #
+      # @note Only the state the framework assigns before consumption moves. State that
+      #   strategies set during scheduling lives in the coordinator, shared by both instances.
+      def on_reloaded(previous)
+        self.messages = previous.messages
+        # The previous instance was marked as used when this batch was scheduled. This instance
+        # takes over that batch, so it is the used one from now on.
+        @used = true
+      end
+
       # Can be used to run preparation code in the worker
       #
       # @private

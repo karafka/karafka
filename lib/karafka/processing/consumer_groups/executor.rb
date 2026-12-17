@@ -92,6 +92,8 @@ module Karafka
 
         # Runs consumer data processing against given batch and handles failures and errors.
         def consume
+          reload_consumer unless topic.consumer_persistence
+
           # We run the consumer client logic...
           consumer.on_consume
         end
@@ -166,41 +168,61 @@ module Karafka
 
         # @return [Object] cached consumer instance
         def consumer
-          @consumer ||= begin
-            topic = @coordinator.topic
+          @consumer ||= build_consumer
+        end
 
-            strategy = strategy_selector.find(topic)
+        # Rebuilds the consumer instance when its class changed since the listener built it.
+        # With persistence off, the listener resolves and instantiates the class before the
+        # worker runs the code reloader (`worker_job_call_wrapper`), so a scheduled batch can
+        # hold an instance of a class the reloader has since replaced. Only correct when called
+        # from `#consume`: it runs inside that wrapper, after the reloader did its work.
+        def reload_consumer
+          current = consumer
 
-            consumer = topic.consumer_class.new
-            # We use singleton class as the same consumer class may be used to process different
-            # topics with different settings
-            consumer.singleton_class.include(strategy)
+          return if current.instance_of?(topic.consumer_class)
 
-            # Specific features may expand consumer API beyond the injected strategy. The difference
-            # here is that strategy impacts the flow of states while extra APIs just provide some
-            # extra methods with informations, etc but do no deviate the flow behavior
-            expansions = expansions_selector.find(topic)
-            expansions.each { |expansion| consumer.singleton_class.include(expansion) }
+          @consumer = build_consumer
+          @consumer.on_reloaded(current)
+        end
 
-            consumer.client = @client
-            consumer.coordinator = @coordinator
-            # We assign producer only when not available already. It may already be available if
-            # user redefined the `#producer` method for example. This can be useful for example when
-            # having a multi-cluster setup and using a totally custom producer
-            consumer.producer ||= Karafka::App.producer
-            # Since we have some message-less flows (idle, etc), we initialize consumer with empty
-            # messages set. In production we have persistent consumers, so this is not a performance
-            # overhead as this will happen only once per consumer lifetime
-            consumer.messages = empty_messages
+        # Builds a consumer instance of the current topic consumer class, with the strategy and
+        # expansions of this topic included and wired to this executor's client and coordinator.
+        #
+        # @return [Object] built consumer instance
+        def build_consumer
+          topic = @coordinator.topic
 
-            # Run the post-initialization hook for users that need to run some actions when consumer
-            # is built and ready (all basic state and info).
-            # Users should **not** overwrite the `#initialize` because it won't have all the needed
-            # data assigned yet.
-            consumer.on_initialized
+          strategy = strategy_selector.find(topic)
 
-            consumer
-          end
+          consumer = topic.consumer_class.new
+          # We use singleton class as the same consumer class may be used to process different
+          # topics with different settings
+          consumer.singleton_class.include(strategy)
+
+          # Specific features may expand consumer API beyond the injected strategy. The difference
+          # here is that strategy impacts the flow of states while extra APIs just provide some
+          # extra methods with informations, etc but do no deviate the flow behavior
+          expansions = expansions_selector.find(topic)
+          expansions.each { |expansion| consumer.singleton_class.include(expansion) }
+
+          consumer.client = @client
+          consumer.coordinator = @coordinator
+          # We assign producer only when not available already. It may already be available if
+          # user redefined the `#producer` method for example. This can be useful for example when
+          # having a multi-cluster setup and using a totally custom producer
+          consumer.producer ||= Karafka::App.producer
+          # Since we have some message-less flows (idle, etc), we initialize consumer with empty
+          # messages set. In production we have persistent consumers, so this is not a performance
+          # overhead as this will happen only once per consumer lifetime
+          consumer.messages = empty_messages
+
+          # Run the post-initialization hook for users that need to run some actions when consumer
+          # is built and ready (all basic state and info).
+          # Users should **not** overwrite the `#initialize` because it won't have all the needed
+          # data assigned yet.
+          consumer.on_initialized
+
+          consumer
         end
 
         # Initializes the messages set in case given operation would happen before any processing

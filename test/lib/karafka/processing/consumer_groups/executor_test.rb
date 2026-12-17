@@ -80,12 +80,77 @@ describe_current do
 
   describe "#consume" do
     before do
-      consumer.stubs(:on_consume).with { |*args| calls << args }
-      executor.consume
+      consumer.stubs(:on_consume).with { calls << :old }
     end
 
     it "expect to run consumer" do
-      assert_equal 1, calls.size
+      executor.consume
+
+      assert_equal [:old], calls
+    end
+
+    context "when consumer persistence is on and the consumer class changed" do
+      before do
+        topic.stubs(:consumer_persistence).returns(true)
+        executor.before_schedule_consume(messages)
+        topic.stubs(:consumer_class).returns(Class.new)
+
+        executor.consume
+      end
+
+      it "expect to run consume on the same consumer instance" do
+        assert_equal [:old], calls
+      end
+    end
+
+    context "when consumer persistence is off and the consumer class did not change" do
+      before do
+        topic.stubs(:consumer_persistence).returns(false)
+        topic.stubs(:consumer_class).returns(consumer.class)
+        consumer.stubs(:on_reloaded).with { calls << :reloaded }
+
+        executor.consume
+      end
+
+      it "expect to run consume on the same consumer instance" do
+        assert_equal [:old], calls
+      end
+    end
+
+    context "when consumer persistence is off and the consumer class changed" do
+      let(:reloaded_class) do
+        ClassBuilder.inherit(Karafka::BaseConsumer) do
+          def consume
+          end
+        end
+      end
+
+      let(:reloaded) { reloaded_class.new }
+
+      before do
+        # Build the instance before stubbing `#new`, so the stub does not intercept its creation
+        reloaded_instance = reloaded
+        topic.stubs(:consumer_persistence).returns(false)
+        executor.before_schedule_consume(messages)
+        topic.stubs(:consumer_class).returns(reloaded_class)
+        reloaded_class.stubs(:new).returns(reloaded_instance)
+        reloaded_instance.stubs(:on_consume).with { calls << :new }
+
+        executor.consume
+      end
+
+      it "expect to run consume on the rebuilt consumer" do
+        assert_equal [:new], calls
+      end
+
+      it "expect to move the messages batch to the rebuilt consumer" do
+        assert_same consumer.messages, reloaded.messages
+      end
+
+      it "expect to assign the same client and coordinator to the rebuilt consumer" do
+        assert_same client, reloaded.client
+        assert_same coordinator, reloaded.coordinator
+      end
     end
   end
 
