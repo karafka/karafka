@@ -123,11 +123,14 @@ module Karafka
         #   after each chunk's sync produce returns, so the caller can evict those keys from the
         #   daily buffer incrementally. If a later chunk raises, the chunks already produced have
         #   still been reported, so a non-transactional producer will not re-dispatch them.
-        # @raise [ArgumentError] when called without a block, since a caller that cannot observe
-        #   per-chunk confirmations cannot evict incrementally and would reintroduce the
-        #   whole-flush-or-nothing duplicate-dispatch window this method exists to close
+        # @raise [Errors::InvalidFlushError] when called without a block, since a caller that
+        #   cannot observe per-chunk confirmations cannot evict incrementally and would
+        #   reintroduce the whole-flush-or-nothing duplicate-dispatch window this method exists
+        #   to close
         def flush
-          raise ArgumentError, "#flush requires a block to report per-chunk confirmations" unless block_given?
+          unless block_given?
+            raise Errors::InvalidFlushError, "#flush requires a block to report per-chunk confirmations"
+          end
 
           until @buffer.empty?
             batch_size = config.flush_batch_size
