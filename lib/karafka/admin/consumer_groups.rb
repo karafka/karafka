@@ -159,7 +159,7 @@ module Karafka
       #
       # @return [true]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      # @raise [Karafka::Errors::InvalidArgumentError] when the consumer group id or one of
       #   the topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the consumer group has active
@@ -262,7 +262,7 @@ module Karafka
       #
       # @return [Boolean] true if anything was migrated, otherwise false
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      # @raise [Karafka::Errors::InvalidArgumentError] when any of the consumer group ids or
       #   topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
@@ -309,7 +309,7 @@ module Karafka
       # @return [Boolean] true if rename (and optionally removal) was ok or false if there was
       #   nothing really to rename
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      # @raise [Karafka::Errors::InvalidArgumentError] when any of the consumer group ids or
       #   topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the new consumer group has
@@ -344,7 +344,7 @@ module Karafka
       #
       # @return [void]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id has a null
+      # @raise [Karafka::Errors::InvalidArgumentError] when the consumer group id has a null
       #   byte
       #
       # @raise [Karafka::Errors::ConsumerGroupNotEmptyError] when the consumer group has active
@@ -375,7 +375,7 @@ module Karafka
       #
       # @return [true]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the consumer group id or one of
+      # @raise [Karafka::Errors::InvalidArgumentError] when the consumer group id or one of
       #   the topic names has a null byte
       #
       # @raise [Karafka::Errors::ConsumerGroupSubscribedToTopicError] when the consumer group has
@@ -523,7 +523,7 @@ module Karafka
       #   level keys are the groups and values are hashes with topics and inside
       #   partitions with lags and offsets
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids or
+      # @raise [Karafka::Errors::InvalidArgumentError] when any of the consumer group ids or
       #   topic names has a null byte
       #
       # @note For topics that do not exist, topic details will be set to an empty hash
@@ -618,7 +618,7 @@ module Karafka
       #   consumer group, topic name and partition, with consumer groups in the order of
       #   `group_ids`
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the consumer group ids has
+      # @raise [Karafka::Errors::InvalidArgumentError] when any of the consumer group ids has
       #   a null byte
       #
       # @note Only partitions with a committed offset are included, so a consumer group without
@@ -732,7 +732,7 @@ module Karafka
       #     rebalance, in the same format; only KIP-848 consumer groups have it, `nil` otherwise)
       #   All the Strings in it are UTF-8.
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the ids is not a String
+      # @raise [Karafka::Errors::InvalidArgumentError] when any of the ids is not a String
       #   with valid UTF-8 bytes or has a null byte. No consumer group is described then.
       # @raise [Rdkafka::RdkafkaError] when any of the consumer groups could not be described
       #
@@ -774,7 +774,10 @@ module Karafka
 
         return [] if group_ids.empty?
 
-        Contracts::ConsumerGroupIds.new.validate!({ group_ids: group_ids, utf8: true })
+        Contracts::ConsumerGroupIds.new.validate!(
+          { group_ids: group_ids, utf8: true },
+          Errors::InvalidArgumentError
+        )
 
         start_time = self.class.monotonic_now
         described = {}
@@ -1044,9 +1047,12 @@ module Karafka
       end
 
       # @param group_ids [Array<String>] consumer group ids to validate
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the ids has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when any of the ids has a null byte
       def validate_group_ids!(group_ids)
-        Contracts::ConsumerGroupIds.new.validate!({ group_ids: group_ids })
+        Contracts::ConsumerGroupIds.new.validate!(
+          { group_ids: group_ids },
+          Errors::InvalidArgumentError
+        )
       end
     end
   end

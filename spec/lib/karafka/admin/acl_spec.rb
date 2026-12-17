@@ -221,7 +221,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.create(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -232,7 +232,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.create(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -243,7 +243,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.create(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -395,7 +395,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.delete(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -406,7 +406,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.delete(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -417,7 +417,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.delete(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -545,7 +545,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.describe(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -556,7 +556,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.describe(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
@@ -567,7 +567,7 @@ RSpec.describe_current do
 
         it "expect to raise without calling Kafka" do
           expect { instance.describe(acl) }
-            .to raise_error(Karafka::Errors::InvalidConfigurationError)
+            .to raise_error(Karafka::Errors::InvalidArgumentError)
 
           expect(instance).not_to have_received(:with_admin_wait)
         end
