@@ -92,7 +92,31 @@ module Karafka
 
         # Runs consumer data processing against given batch and handles failures and errors.
         def consume
-          reload_consumer unless topic.consumer_persistence
+          unless topic.consumer_persistence
+            begin
+              reload_consumer
+            # Same class-agnostic containment as the one in the consumer's `#on_consume`: a
+            # rebuild failure (like a SyntaxError from a just-edited consumer file resolved
+            # via autoload) must not escape to the worker, because that would skip the
+            # after-consume flow and the next successful batch would commit past this one
+            rescue Exception => e
+              # Keep the previous instance and record the failure the same way a user-code
+              # failure inside `#handle_consume` is recorded, so the after-consume flow
+              # engages the regular retry instead of marking this batch as consumed
+              coordinator.failure!(consumer, e)
+              coordinator.decrement(:consume)
+
+              Karafka.monitor.instrument(
+                "error.occurred",
+                error: e,
+                caller: consumer,
+                seek_offset: coordinator.seek_offset,
+                type: "consumer.consume.error"
+              )
+
+              return
+            end
+          end
 
           # We run the consumer client logic...
           consumer.on_consume
@@ -181,8 +205,11 @@ module Karafka
 
           return if current.instance_of?(topic.consumer_class)
 
-          @consumer = build_consumer
-          @consumer.on_reloaded(current)
+          # Build and hand the state over before swapping, so any failure (a broken class file,
+          # etc.) leaves the previous instance in place
+          rebuilt = build_consumer
+          rebuilt.on_reloaded(current)
+          @consumer = rebuilt
         end
 
         # Builds a consumer instance of the current topic consumer class, with the strategy and

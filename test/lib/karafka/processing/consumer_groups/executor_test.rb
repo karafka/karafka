@@ -167,6 +167,88 @@ describe_current do
         assert_equal included.call(consumer, consumer.class), rebuilt
       end
     end
+
+    context "when consumer persistence is off and the consumer class fails to load" do
+      let(:error) { SyntaxError.new("broken consumer file") }
+      let(:occurrences) do
+        errors = []
+        Karafka.monitor.subscribe("error.occurred") { |occurred| errors << occurred }
+        errors
+      end
+
+      before do
+        topic.stubs(:consumer_persistence).returns(false)
+        executor.before_schedule_consume(messages)
+        coordinator.start(messages)
+        # The listener increments this when scheduling the consume job
+        coordinator.increment(:consume)
+        topic.stubs(:consumer_class).raises(error)
+        occurrences
+
+        executor.consume
+      end
+
+      it "expect to keep the previous consumer instance and not run consume" do
+        assert_equal [], calls
+      end
+
+      it "expect to record the failure on the coordinator so the batch is retried" do
+        assert coordinator.failure?
+        refute coordinator.success?
+      end
+
+      it "expect to decrement the consume jobs count so it does not leak" do
+        # The failed job already decremented, so one more decrement must hit the guard for a
+        # count that went below zero
+        assert_raises(Karafka::Errors::InvalidCoordinatorStateError) do
+          coordinator.decrement(:consume)
+        end
+      end
+
+      it "expect to notify about the failure as a consumer consume error" do
+        assert_equal 1, occurrences.size
+        assert_equal "consumer.consume.error", occurrences.first[:type]
+        assert_same error, occurrences.first[:error]
+        assert_same consumer, occurrences.first[:caller]
+      end
+    end
+
+    context "when consumer persistence is off and the state handover to the rebuilt consumer fails" do
+      let(:error) { RuntimeError.new("failed state handover") }
+      let(:reloaded_class) do
+        ClassBuilder.inherit(Karafka::BaseConsumer) do
+          def consume
+          end
+        end
+      end
+
+      let(:reloaded) { reloaded_class.new }
+
+      before do
+        # Build the instance before stubbing `#new`, so the stub does not intercept its creation
+        reloaded_instance = reloaded
+        topic.stubs(:consumer_persistence).returns(false)
+        executor.before_schedule_consume(messages)
+        coordinator.start(messages)
+        # The listener increments this when scheduling the consume job
+        coordinator.increment(:consume)
+        topic.stubs(:consumer_class).returns(reloaded_class)
+        reloaded_class.stubs(:new).returns(reloaded_instance)
+        reloaded_instance.stubs(:on_reloaded).raises(error)
+
+        executor.consume
+      end
+
+      it "expect to keep the previous consumer instance and not run consume" do
+        assert_equal [], calls
+        assert_same consumer, executor.instance_variable_get(:@consumer)
+      end
+
+      it "expect to record the failure on the coordinator so the batch is retried" do
+        assert coordinator.failure?
+        refute coordinator.success?
+      end
+    end
   end
 
   describe "#before_schedule_eofed" do
