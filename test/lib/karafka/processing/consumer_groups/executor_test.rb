@@ -241,7 +241,27 @@ describe_current do
 
       it "expect to keep the previous consumer instance and not run consume" do
         assert_equal [], calls
-        assert_same consumer, executor.instance_variable_get(:@consumer)
+      end
+
+      it "expect the next consume to attempt the rebuild again and not run on the half-built instance" do
+        reloaded.stubs(:on_consume).with { calls << :new }
+        # The retry is a new job, so the listener increments the count again
+        coordinator.increment(:consume)
+
+        executor.consume
+
+        # The class is still broken, so the rebuild is attempted and contained again
+        assert_equal [], calls
+      end
+
+      it "expect the next consume to run on the kept previous instance once the class resolves to it" do
+        topic.stubs(:consumer_class).returns(consumer.class)
+        # The retry is a new job, so the listener increments the count again
+        coordinator.increment(:consume)
+
+        executor.consume
+
+        assert_equal [:old], calls
       end
 
       it "expect to record the failure on the coordinator so the batch is retried" do
