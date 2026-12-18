@@ -209,10 +209,7 @@ module Karafka
                 *
               )
             else
-              raise(
-                ArgumentError,
-                "distribution_mode setting value must be either :histogram or :distribution"
-              )
+              raise(Errors::UnsupportedOptionError, distribution_mode.inspect)
             end
           end
 
@@ -276,7 +273,7 @@ module Karafka
                 end
               end
             else
-              raise ArgumentError, metric.scope
+              raise Errors::UnsupportedCaseError, metric.scope.inspect
             end
           end
 
