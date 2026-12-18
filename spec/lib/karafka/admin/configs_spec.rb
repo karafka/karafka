@@ -113,7 +113,7 @@ RSpec.describe_current do
 
       it "expect to raise without calling Kafka" do
         expect { described_class.describe(null_resource) }
-          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+          .to raise_error(Karafka::Errors::InvalidArgumentError)
 
         expect(instance).not_to have_received(:with_admin_wait)
       end
@@ -326,7 +326,7 @@ RSpec.describe_current do
         null_resource.set("retention.ms", "1000")
 
         expect { described_class.alter(null_resource) }
-          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+          .to raise_error(Karafka::Errors::InvalidArgumentError)
 
         expect(instance).not_to have_received(:with_admin_wait)
       end

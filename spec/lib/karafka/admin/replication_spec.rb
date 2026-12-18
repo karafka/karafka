@@ -128,31 +128,31 @@ RSpec.describe Karafka::Admin::Replication do
     end
 
     context "when target replication factor is not higher than current" do
-      it "raises InvalidConfigurationError for equal replication factor" do
+      it "raises InvalidArgumentError for equal replication factor" do
         expect do
           described_class.plan(topic: topic_name, to: 2)
         end.to raise_error(
-          Karafka::Errors::InvalidConfigurationError,
+          Karafka::Errors::InvalidArgumentError,
           /target replication factor must be higher than current/
         )
       end
 
-      it "raises InvalidConfigurationError for lower replication factor" do
+      it "raises InvalidArgumentError for lower replication factor" do
         expect do
           described_class.plan(topic: topic_name, to: 1)
         end.to raise_error(
-          Karafka::Errors::InvalidConfigurationError,
+          Karafka::Errors::InvalidArgumentError,
           /target replication factor must be higher than current/
         )
       end
     end
 
     context "when target replication factor exceeds available brokers" do
-      it "raises InvalidConfigurationError" do
+      it "raises InvalidArgumentError" do
         expect do
           described_class.plan(topic: topic_name, to: 5)
         end.to raise_error(
-          Karafka::Errors::InvalidConfigurationError,
+          Karafka::Errors::InvalidArgumentError,
           /target replication factor cannot exceed available broker count/
         )
       end
@@ -180,11 +180,11 @@ RSpec.describe Karafka::Admin::Replication do
       context "when manual assignment is missing partitions" do
         let(:incomplete_brokers) { { 0 => [1, 2, 3] } }
 
-        it "raises InvalidConfigurationError" do
+        it "raises InvalidArgumentError" do
           expect do
             described_class.plan(topic: topic_name, to: 3, brokers: incomplete_brokers)
           end.to raise_error(
-            Karafka::Errors::InvalidConfigurationError,
+            Karafka::Errors::InvalidArgumentError,
             /manual assignment missing partitions/
           )
         end
@@ -198,11 +198,11 @@ RSpec.describe Karafka::Admin::Replication do
           }
         end
 
-        it "raises InvalidConfigurationError" do
+        it "raises InvalidArgumentError" do
           expect do
             described_class.plan(topic: topic_name, to: 3, brokers: wrong_count_brokers)
           end.to raise_error(
-            Karafka::Errors::InvalidConfigurationError,
+            Karafka::Errors::InvalidArgumentError,
             /partition broker count does not match target replication factor/
           )
         end
@@ -216,11 +216,11 @@ RSpec.describe Karafka::Admin::Replication do
           }
         end
 
-        it "raises InvalidConfigurationError" do
+        it "raises InvalidArgumentError" do
           expect do
             described_class.plan(topic: topic_name, to: 3, brokers: duplicate_brokers)
           end.to raise_error(
-            Karafka::Errors::InvalidConfigurationError,
+            Karafka::Errors::InvalidArgumentError,
             /partition has duplicate brokers/
           )
         end
@@ -234,11 +234,11 @@ RSpec.describe Karafka::Admin::Replication do
           }
         end
 
-        it "raises InvalidConfigurationError" do
+        it "raises InvalidArgumentError" do
           expect do
             described_class.plan(topic: topic_name, to: 3, brokers: invalid_brokers)
           end.to raise_error(
-            Karafka::Errors::InvalidConfigurationError,
+            Karafka::Errors::InvalidArgumentError,
             /partition references non-existent brokers/
           )
         end

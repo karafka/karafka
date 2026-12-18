@@ -126,7 +126,7 @@ module Karafka
       #
       # @return [Array<Karafka::Messages::Message>] array with messages
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when the topic name has a null byte
       def read(topic_name, partition, count, start_offset = -1, settings = {})
         validate_topic_names!([topic_name])
 
@@ -228,7 +228,7 @@ module Karafka
       #
       # @return [void]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when the topic name has a null byte
       #
       # @example Check that a topic could be created without creating it
       #   Karafka::Admin::Topics.create("events", 6, 3, validate_only: true)
@@ -273,7 +273,7 @@ module Karafka
       #
       # @return [void]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when the topic name has a null byte
       def delete(topic_name)
         validate_topic_names!([topic_name])
 
@@ -300,7 +300,7 @@ module Karafka
       #
       # @return [void]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when the topic name has a null byte
       def create_partitions(
         topic_name,
         partition_count,
@@ -338,7 +338,7 @@ module Karafka
       # @return [Array<Integer, Integer>, Hash] when querying single partition returns array with
       #   low and high watermark offsets, when querying multiple returns nested hash
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when any topic name has a null byte
       #
       # @example Query single partition
       #   Karafka::Admin::Topics.read_watermark_offsets('events', 0)
@@ -435,7 +435,7 @@ module Karafka
       #   - `:timestamp` [Integer] (-1 when not applicable)
       #   - `:leader_epoch` [Integer, nil]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when any topic name has a null byte
       # @raise [Rdkafka::RdkafkaError] on per-partition errors or connection issues
       #
       # @note The specs must be passed as an explicit hash (in curly braces). Ruby parses a
@@ -491,7 +491,7 @@ module Karafka
       #   - `:partition` [Integer]
       #   - `:offset` [Integer] the new low watermark offset of the partition
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when any topic name has a null byte
       # @raise [Rdkafka::RdkafkaTopicPartitionListError] on a per-partition error (e.g.
       #   `offset_out_of_range` when the offset is above the high watermark). Its message names
       #   the failed topic and partition and its `#topic_partition_list` holds the result (new
@@ -545,7 +545,7 @@ module Karafka
       #
       # @param topic_name [String] name of the topic we're interested in
       # @return [Hash] topic metadata info hash
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when the topic name has a null byte
       # @raise [Rdkafka::RdkafkaError] `unknown_topic_or_part` if requested topic is not found
       #
       # @note This query is much more efficient than doing a full `#cluster_info` + topic lookup
@@ -587,7 +587,7 @@ module Karafka
       #
       # @note Even if you request one topic, the result is always an array.
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any topic name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when any topic name has a null byte
       #
       # @example Describe a topic
       #   Karafka::Admin::Topics.describe('events').first

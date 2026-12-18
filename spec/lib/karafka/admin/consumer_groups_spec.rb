@@ -33,7 +33,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
 
       it "raises without committing any offsets" do
-        expect { seeking }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { seeking }.to raise_error(Karafka::Errors::InvalidArgumentError)
         expect(instance).not_to have_received(:with_admin)
       end
     end
@@ -43,7 +43,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       let(:map) { { "#{topic}\0x" => { partition => offset } } }
 
       it "raises and keeps the committed offsets" do
-        expect { seeking }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { seeking }.to raise_error(Karafka::Errors::InvalidArgumentError)
         expect(described_class.read_committed_offsets(cg_id)).to eq(cg_id => {})
       end
     end
@@ -313,7 +313,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
         end
 
         it "raises before reading any offsets" do
-          expect { copy }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect { copy }.to raise_error(Karafka::Errors::InvalidArgumentError)
           expect(instance).not_to have_received(:read_lags_with_offsets)
         end
       end
@@ -323,7 +323,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       let(:topics) { ["#{rand}\0x"] }
 
       it "raises" do
-        expect { copy }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { copy }.to raise_error(Karafka::Errors::InvalidArgumentError)
       end
     end
   end
@@ -370,7 +370,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
         let(:new_name) { "#{SecureRandom.uuid}\0x" }
 
         it "raises and keeps the previous consumer group with its offsets" do
-          expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect { rename }.to raise_error(Karafka::Errors::InvalidArgumentError)
           expect(offsets).to eq(group_id => { name => { 0 => 10 } })
         end
       end
@@ -379,7 +379,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
         let(:previous_name) { "#{group_id}\0x" }
 
         it "raises and keeps the consumer group named by its part before the null byte" do
-          expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect { rename }.to raise_error(Karafka::Errors::InvalidArgumentError)
           expect(offsets).to eq(group_id => { name => { 0 => 10 } })
         end
       end
@@ -389,7 +389,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       let(:topics) { ["#{rand}\0x"] }
 
       it "raises" do
-        expect { rename }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { rename }.to raise_error(Karafka::Errors::InvalidArgumentError)
       end
     end
 
@@ -441,7 +441,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       end
 
       it "raises without deleting any consumer group" do
-        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidArgumentError)
         expect(instance).not_to have_received(:with_admin)
       end
     end
@@ -529,7 +529,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       subject(:deletion) { described_class.delete_offsets("#{cg_id}\0x", { name => [0] }) }
 
       it "raises and keeps the offsets of the consumer group named by its part before it" do
-        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidArgumentError)
         expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
       end
     end
@@ -538,7 +538,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       subject(:deletion) { described_class.delete_offsets(cg_id, ["#{name}\0x"]) }
 
       it "raises and keeps the offsets of the requested topics" do
-        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidArgumentError)
         expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
       end
     end
@@ -547,7 +547,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
       subject(:deletion) { described_class.delete_offsets(cg_id, { "#{name}\0x" => [0] }) }
 
       it "raises and keeps the offsets of the requested topics" do
-        expect { deletion }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+        expect { deletion }.to raise_error(Karafka::Errors::InvalidArgumentError)
         expect(offsets[name].transform_values { |details| details[:offset] }).to eq(0 => 1, 1 => 2)
       end
     end
@@ -647,13 +647,13 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
     context "when a consumer group id has a null byte" do
       let(:cgs_t) { { "doesnotexist" => [name], "doesnotexist\0x" => [name] } }
 
-      it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      it { expect { results }.to raise_error(Karafka::Errors::InvalidArgumentError) }
     end
 
     context "when a topic name has a null byte" do
       let(:cgs_t) { { "doesnotexist" => ["doesnotexisttopic\0x"] } }
 
-      it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      it { expect { results }.to raise_error(Karafka::Errors::InvalidArgumentError) }
     end
 
     context "when querying existing topic with a CG that never consumed it" do
@@ -779,7 +779,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
     context "when a consumer group id has a null byte" do
       let(:group_ids) { [cg_id, "#{cg_id}\0x"] }
 
-      it { expect { results }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      it { expect { results }.to raise_error(Karafka::Errors::InvalidArgumentError) }
     end
 
     context "when several consumer groups committed offsets" do
@@ -1143,7 +1143,7 @@ RSpec.describe Karafka::Admin::ConsumerGroups do
         before { allow(admin).to receive(:describe_consumer_groups) }
 
         it "raises before describing any consumer group" do
-          expect { descriptions }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+          expect { descriptions }.to raise_error(Karafka::Errors::InvalidArgumentError)
           expect(admin).not_to have_received(:describe_consumer_groups)
         end
       end

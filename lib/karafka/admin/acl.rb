@@ -146,7 +146,7 @@ module Karafka
       # Creates (unless already present) a given ACL rule in Kafka
       # @param acl [Acl]
       # @return [Array<Acl>] created acls
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      # @raise [Karafka::Errors::InvalidArgumentError] when the resource name, the principal
       #   or the host has a null byte
       def create(acl)
         validate_acl_fields!(acl)
@@ -161,7 +161,7 @@ module Karafka
       # Removes acls matching provide acl pattern.
       # @param acl [Acl]
       # @return [Array<Acl>] deleted acls
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      # @raise [Karafka::Errors::InvalidArgumentError] when the resource name, the principal
       #   or the host has a null byte
       # @note More than one Acl may be removed if rules match that way
       # @note Entries with values librdkafka cannot decode (e.g. Kafka `USER` and
@@ -182,7 +182,7 @@ module Karafka
       # Takes an Acl definition and describes all existing Acls matching its criteria
       # @param acl [Acl]
       # @return [Array<Acl>] described acls
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      # @raise [Karafka::Errors::InvalidArgumentError] when the resource name, the principal
       #   or the host has a null byte
       # @note Entries with values librdkafka cannot decode (e.g. Kafka `USER` and
       #   `DELEGATION_TOKEN` resources or `CREATE_TOKENS` and `DESCRIBE_TOKENS` operations) are
@@ -315,7 +315,7 @@ module Karafka
       end
 
       # @param acl [Acl] the ACL rule whose string fields to validate
-      # @raise [Karafka::Errors::InvalidConfigurationError] when the resource name, the principal
+      # @raise [Karafka::Errors::InvalidArgumentError] when the resource name, the principal
       #   or the host has a null byte
       def validate_acl_fields!(acl)
         Contracts::AclFields.new.validate!(
@@ -323,7 +323,8 @@ module Karafka
             resource_name: acl.resource_name,
             principal: acl.principal,
             host: acl.host
-          }
+          },
+          Karafka::Errors::InvalidArgumentError
         )
       end
 

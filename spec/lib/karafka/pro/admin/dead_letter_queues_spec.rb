@@ -46,7 +46,7 @@ RSpec.describe_current do
     context "when the arguments are invalid" do
       it "raises without dispatching" do
         expect { described_class.copy(dlq_topic_name, partitions: []) }
-          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+          .to raise_error(Karafka::Errors::InvalidArgumentError)
       end
     end
 
@@ -258,7 +258,7 @@ RSpec.describe_current do
     context "when partitions repeat" do
       it "raises without dispatching" do
         expect { described_class.copy(dlq_topic_name, target_topic_name: target_topic_name, partitions: [0, 0]) }
-          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+          .to raise_error(Karafka::Errors::InvalidArgumentError)
       end
     end
 
@@ -271,7 +271,7 @@ RSpec.describe_current do
 
       it "requires a producer" do
         expect { admin.copy(dlq_topic_name, target_topic_name: target_topic_name) }
-          .to raise_error(Karafka::Errors::InvalidConfigurationError, /producer/)
+          .to raise_error(Karafka::Errors::InvalidArgumentError, /producer/)
       end
 
       it "reads with the custom kafka configuration" do
