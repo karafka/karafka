@@ -15,6 +15,9 @@ Warning.process do |warning|
   next if warning.include?("OpenStruct use") &&
     (warning.include?("/test/") || warning.include?("/spec/"))
   next if warning.include?("vendor/")
+  # Mocha keeps its mock in `@mocha` on each object it stubs, so the stubbed clients get instance
+  # variable layouts that the code itself never creates
+  next if warning.include?("class Karafka::Connection::ConsumerGroups::Client reached")
 
   raise "Warning in your code: #{warning}"
 end

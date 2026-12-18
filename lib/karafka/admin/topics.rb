@@ -23,8 +23,8 @@ module Karafka
         # @param topic_config [Hash] topic config details as described in the
         #   `base topic configuration`))
         # @param validate_only [Boolean] should the broker only validate the request
-        # @param operation_timeout_ms [Integer, nil] broker operation timeout
-        # @param request_timeout_ms [Integer, nil] request timeout
+        # @param operation_timeout [Integer, nil] broker operation timeout in ms
+        # @param request_timeout [Integer, nil] request timeout in ms
         # @param braceless_topic_config [Hash] topic config details given without braces
         # @option braceless_topic_config [String] any topic config name, e.g. `"cleanup.policy"`
         # @see #create
@@ -34,8 +34,8 @@ module Karafka
           replication_factor,
           topic_config = {},
           validate_only: false,
-          operation_timeout_ms: nil,
-          request_timeout_ms: nil,
+          operation_timeout: nil,
+          request_timeout: nil,
           **braceless_topic_config
         )
           new.create(
@@ -44,8 +44,8 @@ module Karafka
             replication_factor,
             topic_config,
             validate_only: validate_only,
-            operation_timeout_ms: operation_timeout_ms,
-            request_timeout_ms: request_timeout_ms,
+            operation_timeout: operation_timeout,
+            request_timeout: request_timeout,
             **braceless_topic_config
           )
         end
@@ -59,22 +59,22 @@ module Karafka
         # @param topic_name [String] topic name
         # @param partition_count [Integer] total number of partitions we expect to end up with
         # @param validate_only [Boolean] should the broker only validate the request
-        # @param operation_timeout_ms [Integer, nil] broker operation timeout
-        # @param request_timeout_ms [Integer, nil] request timeout
+        # @param operation_timeout [Integer, nil] broker operation timeout in ms
+        # @param request_timeout [Integer, nil] request timeout in ms
         # @see #create_partitions
         def create_partitions(
           topic_name,
           partition_count,
           validate_only: false,
-          operation_timeout_ms: nil,
-          request_timeout_ms: nil
+          operation_timeout: nil,
+          request_timeout: nil
         )
           new.create_partitions(
             topic_name,
             partition_count,
             validate_only: validate_only,
-            operation_timeout_ms: operation_timeout_ms,
-            request_timeout_ms: request_timeout_ms
+            operation_timeout: operation_timeout,
+            request_timeout: request_timeout
           )
         end
 
@@ -218,10 +218,10 @@ module Karafka
       #   https://kafka.apache.org/documentation/#topicconfigs
       # @param validate_only [Boolean] when true, the broker only validates the request and does
       #   not create the topic
-      # @param operation_timeout_ms [Integer, nil] how long the broker waits for the topic creation
-      #   to complete before it responds (librdkafka default when nil)
-      # @param request_timeout_ms [Integer, nil] overall request timeout (librdkafka default when
-      #   nil)
+      # @param operation_timeout [Integer, nil] how long in ms the broker waits for the topic
+      #   creation to complete before it responds (librdkafka default when nil)
+      # @param request_timeout [Integer, nil] overall request timeout in ms (librdkafka default
+      #   when nil)
       # @param braceless_topic_config [Hash] topic config details given without braces, e.g.
       #   `create("t", 1, 1, "cleanup.policy" => "compact")`, merged into `topic_config`
       # @option braceless_topic_config [String] any topic config name, e.g. `"cleanup.policy"`
@@ -238,8 +238,8 @@ module Karafka
         replication_factor,
         topic_config = {},
         validate_only: false,
-        operation_timeout_ms: nil,
-        request_timeout_ms: nil,
+        operation_timeout: nil,
+        request_timeout: nil,
         **braceless_topic_config
       )
         validate_topic_names!([topic_name])
@@ -253,8 +253,8 @@ module Karafka
             replication_factor,
             topic_config,
             validate_only: validate_only,
-            operation_timeout_ms: operation_timeout_ms,
-            request_timeout_ms: request_timeout_ms
+            operation_timeout_ms: operation_timeout,
+            request_timeout_ms: request_timeout
           )
 
           # A validated topic is never created, so there is no result to wait for
@@ -293,10 +293,10 @@ module Karafka
       # @param partition_count [Integer] total number of partitions we expect to end up with
       # @param validate_only [Boolean] when true, the broker only validates the request and does
       #   not add the partitions
-      # @param operation_timeout_ms [Integer, nil] how long the broker waits for the partitions to
-      #   be created before it responds (librdkafka default when nil)
-      # @param request_timeout_ms [Integer, nil] overall request timeout (librdkafka default when
-      #   nil)
+      # @param operation_timeout [Integer, nil] how long in ms the broker waits for the partitions
+      #   to be created before it responds (librdkafka default when nil)
+      # @param request_timeout [Integer, nil] overall request timeout in ms (librdkafka default
+      #   when nil)
       #
       # @return [void]
       #
@@ -305,8 +305,8 @@ module Karafka
         topic_name,
         partition_count,
         validate_only: false,
-        operation_timeout_ms: nil,
-        request_timeout_ms: nil
+        operation_timeout: nil,
+        request_timeout: nil
       )
         validate_topic_names!([topic_name])
 
@@ -315,8 +315,8 @@ module Karafka
             topic_name,
             partition_count,
             validate_only: validate_only,
-            operation_timeout_ms: operation_timeout_ms,
-            request_timeout_ms: request_timeout_ms
+            operation_timeout_ms: operation_timeout,
+            request_timeout_ms: request_timeout
           )
 
           # Validated partitions are never added, so there is no result to wait for

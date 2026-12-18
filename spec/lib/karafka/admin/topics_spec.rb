@@ -77,8 +77,8 @@ RSpec.describe_current do
           name,
           1,
           1,
-          operation_timeout_ms: 10_000,
-          request_timeout_ms: 15_000
+          operation_timeout: 10_000,
+          request_timeout: 15_000
         )
       end
 
@@ -597,8 +597,8 @@ RSpec.describe_current do
         described_class.create_partitions(
           name,
           3,
-          operation_timeout_ms: 10_000,
-          request_timeout_ms: 15_000
+          operation_timeout: 10_000,
+          request_timeout: 15_000
         )
       end
 

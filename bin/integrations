@@ -134,7 +134,22 @@ class Scenario
     'rails/rails81_pristine/without_boot_file/rails_console_spec.rb' => 'JRuby autoload bug (jruby/jruby#9589)'
   }.freeze
 
-  private_constant :MAX_RUN_TIME, :KILL_AFTER, :EXIT_CODES, :JRUBY_UNSUPPORTED
+  # Specs whose native gems do not build on Ruby 4.1 previews, with the reason why. They are
+  # skipped only on a 4.1 preview build, so they run again once CI uses the final 4.1.0.
+  # Remove this list then (Redmine #59287).
+  RUBY41_PREVIEW_UNSUPPORTED = {
+    'installation/with_rails81_pristine/install_spec.rb' =>
+      'bootsnap native extension does not build on Ruby 4.1 preview',
+    'instrumentation/vendors/datadog/with_auto_instrument_pristine/logger_listener_with_dd_patch_spec.rb' =>
+      'datadog native extension does not build on Ruby 4.1 preview',
+    'instrumentation/vendors/datadog/with_original_client_pristine/with_proper_ddtrace_spec.rb' =>
+      'datadog native extension does not build on Ruby 4.1 preview',
+    'instrumentation/vendors/datadog_native_pristine/consume_with_tracing_spec.rb' =>
+      'datadog native extension does not build on Ruby 4.1 preview'
+  }.freeze
+
+  private_constant :MAX_RUN_TIME, :KILL_AFTER, :EXIT_CODES, :JRUBY_UNSUPPORTED,
+                   :RUBY41_PREVIEW_UNSUPPORTED
 
   attr_reader :index
 
@@ -181,9 +196,15 @@ class Scenario
   # @return [String, nil] reason why this scenario cannot run on the current Ruby engine or nil
   #   if it can run
   def skip_reason
-    return nil unless RUBY_ENGINE == 'jruby'
+    return JRUBY_UNSUPPORTED[name] if RUBY_ENGINE == 'jruby'
+    return RUBY41_PREVIEW_UNSUPPORTED[name] if ruby41_preview?
 
-    JRUBY_UNSUPPORTED[name]
+    nil
+  end
+
+  # @return [Boolean] true on a Ruby 4.1 preview build (CRuby only)
+  def ruby41_preview?
+    RUBY_ENGINE == 'ruby' && RUBY_VERSION.start_with?('4.1.') && RUBY_PATCHLEVEL.negative?
   end
 
   # @return [Boolean] any spec that is not a regular one should not run in parallel with others

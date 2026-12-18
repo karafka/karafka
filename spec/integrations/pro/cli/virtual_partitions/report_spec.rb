@@ -109,8 +109,8 @@ report, status = run_cli("vps", "report", malformed)
 
 assert_equal 1, status
 errors = {
-  settings: "needs to be an object",
-  partitions: "needs to be an object with an object per partition"
+  settings: "must be an object",
+  partitions: "must be an object with an object per partition"
 }
 
 assert_equal "#{errors}\n", report

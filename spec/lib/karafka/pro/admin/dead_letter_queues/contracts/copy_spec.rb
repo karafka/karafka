@@ -105,7 +105,7 @@ RSpec.describe_current do
     before { config[:custom_kafka] = true }
 
     it { expect(contract.call(config)).not_to be_success }
-    it { expect(contract.call(config).errors).to eq(producer: "producer needs to be provided with a custom kafka configuration") }
+    it { expect(contract.call(config).errors).to eq(producer: "producer must be provided with a custom kafka configuration") }
   end
 
   context "when kafka is custom and a producer is given" do

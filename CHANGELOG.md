@@ -16,7 +16,7 @@
 - **[Feature]** Add `Admin::Configs::Config#source` (e.g. `:dynamic_topic_config`, `:dynamic_broker_config`, `:default_config`), also on synonyms, telling a value set on the topic from one inherited from the broker or a built-in default. Requires karafka-rdkafka `>= 0.32.1`.
 - **[Feature]** [Pro] Add `Karafka::Pro::Admin::DeadLetterQueues.copy` to replay DLQ messages (all, or given partitions and an offset range) back to their source topic and partition with their key and original headers, or to a given topic. Each copy increments a `replay_count` header.
 - **[Feature]** Add `Karafka::Admin.read_committed_offsets` to read all committed offsets of given consumer groups (`{ group_id => { topic => { partition => offset } } }`) without listing their topics.
-- **[Feature]** Add `validate_only:`, `operation_timeout_ms:` and `request_timeout_ms:` to `Karafka::Admin.create_topic` and `.create_partitions` (and their `Admin::Topics` counterparts). With `validate_only: true` the broker only validates the request. Requires karafka-rdkafka `>= 0.32.0`.
+- **[Feature]** Add `validate_only:`, `operation_timeout:` and `request_timeout:` (milliseconds) to `Karafka::Admin.create_topic` and `.create_partitions` (and their `Admin::Topics` counterparts). With `validate_only: true` the broker only validates the request. Requires karafka-rdkafka `>= 0.32.0`.
 - **[Feature]** Add declarative consumer group and share group configs (`declaratives.draw` or routing `group_config`) and `karafka groups plan|align` to apply them on Kafka 4.0+ (opt-in `--delete-undeclared`). Add `Admin::Configs.alter(validate_only:)`. Requires karafka-rdkafka `>= 0.32.4`.
 - [Enhancement] Defer default log file creation until the first write and keep logging working (to stdout) when the log file cannot be created or written, e.g. on read-only filesystems (ydah).
 - [Enhancement] Stop allocating 6 objects per consumed message: build the default topic deserializers only once and read `max_messages` once per poll batch.
@@ -43,6 +43,7 @@
 - [Change] Name Kafka `GROUP` resources `group` in `Karafka::Admin`: `Admin::Acl` resource type `:consumer_group` is now `:group` (ACLs returned by `Acl.describe` and `Acl.all` have `:group` too), and `Admin::Configs::Config#source` returns `:group_config` instead of `:consumer_group_config`.
 - [Change] In OSS, start the `NotImplementedError` raised when scheduling a future Active Job by naming Karafka Pro, and, when it is raised while handling an error (e.g. Rails `retry_on` with a wait), name that error too.
 - [Change] Fail setup when the root `max_wait_time` is below 10, the minimum routing already requires, instead of failing later on every topic that inherits it.
+- [Change] Reword contract error messages to the `must ...` wording, with `must be present` for missing keys and `must be true or false` for booleans. Specs that match the exact error text may need updating.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.4`, needed by `karafka groups plan|align` and `Admin::Configs.alter(validate_only:)`.
 - [Maintenance] Foundational work for Kafka share groups (KIP-932) is in progress (routing layer, consumer class hierarchy, config seams). Not usable yet - share groups can be described in routing but cannot run.
 - [Maintenance] 2.6.2.alpha1 was published without a Sigstore attestation because signing failed in the release workflow.
@@ -100,7 +101,7 @@
 - [Fix] [Pro] Stop `#offset_metadata` on JRuby from failing until restart when two or more subscription groups start at the same time. Affected subscription groups raised `KeyError` or `NoMethodError` on every rebalance.
 - [Fix] [Pro] Stop consumer pauses from raising `can't add a new key into hash during iteration` when lag compensation is on and the listener refreshes the lags of long-paused partitions at the same time. Such a pause was not applied and its batch was processed again.
 - [Fix] [Pro] Stop Virtual Partitions on JRuby from losing errors in `errors_tracker` (and rarely raising `ConcurrencyError` instead of the consumer error) when several virtual partitions fail at once, so custom DLQ strategies and collapsed runs that read it see every error.
-- [Fix] [Pro] Say on JRuby that encryption `mode: :envelope` needs MRI (JRuby-OpenSSL has no `OpenSSL::PKey#encrypt`/`#decrypt`) and that `:direct` mode works, instead of asking for an openssl gem upgrade that cannot help.
+- [Fix] [Pro] Raise `Karafka::Errors::DependencyConstraintsError` with the engine (`jruby`) for encryption `mode: :envelope` on JRuby, where it cannot work, instead of asking for an openssl gem upgrade that cannot help.
 - [Fix] Raise fatal librdkafka poll errors (e.g. `fenced_instance_id`, or `unreleased_instance_id` with KIP-848) so the listener resets the client after `reset_backoff`, instead of retrying them and consuming nothing until restart. With two live processes sharing one `group.instance.id`, the reset repeats once per `reset_backoff`.
 - [Fix] Retry a retryable poll error (e.g. `max_poll_exceeded`) at least once, even with `max_wait_time` <= 100 ms or late in a batch, instead of resetting the client and waiting `reset_backoff`. The retry may run up to about 200 ms past `max_wait_time`.
 - [Fix] Instrument the registered `consumer.idle` event on idle runs (e.g. when Pro filtering removed all messages). Report errors raised in the idle flow on `error.occurred` as `consumer.idle.error` instead of `consumer.wrap.error`.
@@ -112,6 +113,7 @@
 - [Fix] Return ACL entries that librdkafka cannot decode (e.g. Kafka `USER` and `DELEGATION_TOKEN` resources or `CREATE_TOKENS` operations) from `Karafka::Admin::Acl.all`, `.describe` and `.delete` with `:unknown` fields. One such entry no longer fails the whole read with `UnsupportedCaseError`.
 - [Fix] [Pro] Report a partition assigned to more than one swarm direct-assignment node as a validation error (e.g. `swarm(nodes: { 0 => 0..2, 1 => 2..4 })`).
 - [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
+- [Fix] Trap `SIGUSR1` under its real name in `Karafka::Process`: the callback is now `on_sigusr1`. The former `on_siguser1` made `supervise` raise `ArgumentError`.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
