@@ -311,7 +311,7 @@ describe_current do
         end
 
         it "does not fall back to the root kafka config" do
-          Karafka::Setup::DefaultsInjector.expects(:consumer).never
+          Karafka::Setup::DefaultsInjector.expects(:consumer_group).never
           stability_ttl
         end
       end
@@ -356,7 +356,7 @@ describe_current do
 
       it "does not consult routing or DefaultsInjector for the derivation path" do
         Karafka::App.expects(:subscription_groups).never
-        Karafka::Setup::DefaultsInjector.expects(:consumer).never
+        Karafka::Setup::DefaultsInjector.expects(:consumer_group).never
         stability_ttl
       end
     end
