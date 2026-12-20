@@ -449,43 +449,54 @@ RSpec.describe_current do
     end
 
     context "when another thread locks async while wait reads the async locks" do
-      let(:readers) { [] }
-      let(:blocked) { [] }
+      let(:probe_state) { { armed: false, calls: 0, blocked: [], readers: [] } }
 
-      before do
-        queue.register(1)
-        queue.lock_async(1, :keep, timeout: 300)
+      # The group id #hash hook fires the probe from inside the @locks[group] lookup of
+      # the read: the only public entry into the read itself. Armed only around #wait,
+      # the calls are the semaphore fetch, the #wait? in_processing, in_waiting and
+      # #locked_async? lookups, then the pinned read (the 5th)
+      let(:group) do
+        state = probe_state
+        jobs_queue = queue
 
-        calls = 0
+        count = lambda do |object|
+          state[:calls] += 1
 
-        # The first #monotonic_now call per loop iteration belongs to #wait?, the second
-        # one to the async locks read whose locking this spec pins
-        allow(queue).to receive(:monotonic_now).and_wrap_original do |m|
-          calls += 1
-
-          if calls == 2
-            reader = Thread.new { queue.statistics }
-            readers << reader
+          if state[:calls] == 5
+            writer = Thread.new { jobs_queue.lock_async(object, :other, timeout: 100) }
+            state[:readers] << writer
 
             100.times do
-              break if reader.status == "sleep" || !reader.alive?
+              break if writer.status == "sleep" || !writer.alive?
 
               sleep(0.01)
             end
 
-            blocked << (reader.status == "sleep")
+            state[:blocked] << (writer.status == "sleep")
           end
+        end
 
-          m.call
+        Object.new.tap do |object|
+          object.define_singleton_method(:hash) do
+            count.call(object) if state[:armed]
+
+            1
+          end
         end
       end
 
-      after { readers.each(&:join) }
+      before do
+        queue.register(group)
+        queue.lock_async(group, :keep, timeout: 300)
+      end
+
+      after { probe_state[:readers].each(&:join) }
 
       it "expect the other thread to wait until the locks read is done" do
-        queue.wait(1)
+        probe_state[:armed] = true
+        queue.wait(group)
 
-        expect(blocked).to eq([true])
+        expect(probe_state[:blocked]).to eq([true])
       end
     end
 
