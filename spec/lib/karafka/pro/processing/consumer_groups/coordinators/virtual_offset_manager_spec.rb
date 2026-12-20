@@ -448,4 +448,69 @@ RSpec.describe_current do
     it { expect(manager.markable.first.offset).to eq(0) }
     it { expect(manager.markable.last).to eq("a") }
   end
+
+  context "when re-marking a walked offset with no metadata and then marking later" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 1, 3])
+      manager.register([2])
+
+      manager.mark(OpenStruct.new(offset: 1), "a")
+      manager.mark(OpenStruct.new(offset: 1), nil)
+      manager.mark(OpenStruct.new(offset: 3), "z")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.markable.last).to eq("z") }
+  end
+
+  context "when a later mark does not overwrite metadata set by mark_until" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 10, 30])
+      manager.register([20])
+
+      manager.mark(OpenStruct.new(offset: 10), nil)
+      manager.mark_until(OpenStruct.new(offset: 20), "u")
+      manager.register([15])
+      manager.mark(OpenStruct.new(offset: 30), "z")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(10) }
+    it { expect(manager.markable.last).to eq("u") }
+  end
+
+  context "when marking a walked offset with false then no metadata and then marking later" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 1, 5])
+      manager.register([2])
+
+      manager.mark(OpenStruct.new(offset: 1), false)
+      manager.mark(OpenStruct.new(offset: 1), nil)
+      manager.mark(OpenStruct.new(offset: 5), "z")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.markable.last).to eq("z") }
+  end
+
+  context "when marking an offset of a previous batch after clear" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 5])
+      manager.mark(OpenStruct.new(offset: 0), "a")
+      manager.clear
+      manager.register([3, 4])
+      manager.mark(OpenStruct.new(offset: 5), "b")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(2) }
+    it { expect(manager.markable.last).to eq("b") }
+    it { expect(manager.marked).to eq([5]) }
+  end
 end
