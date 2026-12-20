@@ -42,9 +42,18 @@ Thread.new do
   sg_id = Karafka::App.subscription_groups.values.flatten.first.id
   Karafka::Core::Instrumentation.statistics_callbacks.delete(sg_id)
 
-  sleep(2)
+  # Detection needs a tick more than 1000 ms after the last statistics and ticks come every
+  # max_wait_time (200 ms), so poll until the flag flips instead of a fixed sleep a slow CI
+  # runner could eat. The 10 s deadline is well above 2x the expected ~1.2 s.
+  deadline = Time.now + 10
+  loop do
+    DT[:stale] = probe
+    break if DT[:stale]["errors"]["statistics_ttl_exceeded"]
+    break if Time.now > deadline
 
-  DT[:stale] = probe
+    sleep(0.2)
+  end
+
   DT[:done] = true
 end
 

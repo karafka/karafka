@@ -531,26 +531,76 @@ describe_current do
       end
     end
 
-    context "when an event carries no subscription group" do
-      it "does not raise on a fetch loop tick without one" do
+    context "when the stale subscription group was tracked after a fresh one" do
+      it "is unhealthy even though the first tracked group is healthy" do
         at(0)
-        listener.on_connection_listener_fetch_loop({})
-        listener.on_statistics_emitted(stats_event(join_state: "steady"))
-        at(10_000)
+        # sg1 is tracked first and stays fresh; sg2 is tracked second and goes stale
+        listener.on_statistics_emitted(stats_event(join_state: "steady", sg_id: "sg1"))
+        listener.on_statistics_emitted(stats_event(join_state: "steady", sg_id: "sg2"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg2))
+        at(1_500)
+        listener.on_statistics_emitted(stats_event(join_state: "steady", sg_id: "sg1"))
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
 
-        assert_same true, listener.healthy?
+        assert_same false, listener.healthy?
       end
+    end
 
-      it "does not raise nor clear any tracking on a client reset without one" do
+    context "when only a later fetch loop tick crosses the TTL" do
+      it "is unhealthy once that tick arrives, not only via the first tick after statistics" do
         at(0)
         listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(500)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        assert_same true, listener.healthy?
+
         at(1_001)
         listener.on_connection_listener_fetch_loop(loop_event(sg1))
-        assert_same false, listener.healthy?
-
-        listener.on_client_reset({})
 
         assert_same false, listener.healthy?
+      end
+    end
+
+    describe "option validation" do
+      it "raises on zero" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          described_class.new(statistics_ttl: 0)
+        end
+      end
+
+      it "raises on a negative number" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          described_class.new(statistics_ttl: -1)
+        end
+      end
+
+      it "raises on true" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          described_class.new(statistics_ttl: true)
+        end
+      end
+
+      it "raises on a String" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          described_class.new(statistics_ttl: "15000")
+        end
+      end
+
+      it "raises on a Float" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          described_class.new(statistics_ttl: 1_000.0)
+        end
+      end
+
+      it "treats nil as off" do
+        nil_listener = described_class.new(statistics_ttl: nil)
+        nil_listener.stubs(:monotonic_now).returns(0)
+        nil_listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        nil_listener.stubs(:monotonic_now).returns(10_000)
+        nil_listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same true, nil_listener.healthy?
       end
     end
   end

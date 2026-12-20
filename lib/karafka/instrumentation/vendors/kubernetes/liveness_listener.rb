@@ -74,13 +74,21 @@ module Karafka
           #   Requires `statistics.interval.ms` to be configured in the Kafka client settings;
           #   without it `statistics.emitted` never fires, tracking hashes remain empty, and this
           #   check has no effect (no misreporting).
-          # @param statistics_ttl [Integer, false] time in ms after which a subscription group
-          #   whose listener keeps looping but whose client has not emitted statistics is
+          # @param statistics_ttl [Integer, false, nil] time in ms after which a subscription
+          #   group whose listener keeps looping but whose client has not emitted statistics is
           #   considered unhealthy. A frozen librdkafka main thread stops statistics while the
           #   listener keeps polling and a client reset cannot recover it, so only a process
-          #   restart helps and liveness must fail. `false` (default) disables this check.
+          #   restart helps and liveness must fail. `false` (default) or `nil` disable this check.
+          #   Any other value must be a positive Integer of ms; anything else (e.g. `0`, a
+          #   negative number, `true` or a String) raises
+          #   `Karafka::Errors::InvalidConfigurationError` at construction, because such a value
+          #   would make the check always trip or crash the probe thread.
           #   Requires `statistics.interval.ms` to be set in the Kafka client settings; a TTL of
-          #   3-5x that interval is recommended. A user callback that blocks `events_poll` for
+          #   3-5x that interval is recommended. The TTL should also exceed `internal.tick_interval`
+          #   (5000 ms by default): during a blocking `wait` `events_poll` - and with it the
+          #   statistics delivery and the fetch loop tick - runs only once per tick, so a TTL
+          #   below it can briefly trip the check between the tick and the statistics delivery
+          #   inside the same `batch_poll`. A user callback that blocks `events_poll` for
           #   longer than this TTL also trips it.
           # @param client_read_timeout [Integer] time in ms we wait for a client to send the request
           #   line before we close its connection
@@ -104,8 +112,19 @@ module Karafka
             # the default derives from the routing subscription groups, which may not be drawn
             # yet when the listener is constructed in karafka.rb
             @stability_ttl = stability_ttl
-            # When false, the statistics staleness check is off and the tracking hashes below
-            # stay empty
+            # When false or nil, the statistics staleness check is off and the tracking hashes
+            # below stay empty. Validate eagerly: 0 or a negative value would trip the check on
+            # every tick that follows statistics (Kubernetes would restart the pod in a loop)
+            # and a non-numeric value (e.g. `true` or a String from ENV) would raise inside the
+            # probe thread on every request, so a bad value must fail at construction instead
+            unless statistics_ttl == false || statistics_ttl.nil? ||
+                (statistics_ttl.is_a?(Integer) && statistics_ttl.positive?)
+              raise(
+                Errors::InvalidConfigurationError,
+                "statistics_ttl must be false, nil or a positive Integer of milliseconds, " \
+                "got #{statistics_ttl.inspect}"
+              )
+            end
             @statistics_ttl = statistics_ttl
             @mutex = Mutex.new
             @pollings = {}
@@ -140,9 +159,9 @@ module Karafka
           # @param event [Karafka::Core::Monitoring::Event]
           def on_connection_listener_fetch_loop(event)
             if @statistics_ttl
-              mark_polling_tick(event[:subscription_group])
+              mark_ticks(event[:subscription_group])
             else
-              mark_polling_tick
+              mark_ticks
             end
           end
 
@@ -347,7 +366,7 @@ module Karafka
           end
 
           # Records the time of the last statistics emission for the given subscription group.
-          # @param subscription_group_id [String, nil] id from the statistics event payload
+          # @param subscription_group_id [String] id from the statistics event payload
           def mark_statistics(subscription_group_id)
             return unless @statistics_ttl
 
@@ -360,7 +379,9 @@ module Karafka
           # client resets or its listener stops: until fresh statistics arrive for it again,
           # there is nothing this check should judge.
           # @param subscription_group [Karafka::Routing::SubscriptionGroup, nil] subscription
-          #   group from the event payload (nil-safe for events emitted without one)
+          #   group from the event payload. Nil-tolerant to match the sibling
+          #   #clear_instability_tracking, whose pre-existing spec feeds after_fetch_loop
+          #   events without one
           def clear_statistics_tracking(subscription_group)
             return unless subscription_group
 
@@ -401,9 +422,9 @@ module Karafka
           # also record its fetch loop tick under the same lock and with the same time, so one
           # loop iteration costs one lock and one clock read for both trackers.
           # @param subscription_group [Karafka::Routing::SubscriptionGroup, nil] subscription
-          #   group from the fetch loop event payload (nil when the statistics check is off or
-          #   the event carries none)
-          def mark_polling_tick(subscription_group = nil)
+          #   group from the fetch loop event payload. Only the off path calls without one, to
+          #   record the polling tick alone
+          def mark_ticks(subscription_group = nil)
             synchronize do
               now = monotonic_now
               @pollings[fiber_id] = now
