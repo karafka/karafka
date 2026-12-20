@@ -35,15 +35,16 @@ module Karafka
 
         private_constant :EMPTY_ARRAY
 
-        # @param subscription_group_id [String] subscription group id
+        # @param subscription_group [Karafka::Routing::SubscriptionGroup] subscription group
         # @param buffer [Karafka::Connection::RawMessagesBuffer]
         # @return [RebalanceManager]
-        def initialize(subscription_group_id, buffer)
+        def initialize(subscription_group, buffer)
           @assigned_partitions = {}
           @revoked_partitions = {}
           @changed = false
           @active = false
-          @subscription_group_id = subscription_group_id
+          @subscription_group_id = subscription_group.id
+          @eager = eager?(subscription_group.kafka)
           @buffer = buffer
 
           # Connects itself to the instrumentation pipeline so rebalances can be tracked
@@ -83,6 +84,8 @@ module Karafka
           @active = true
           @assigned_partitions = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
           @changed = true
+
+          remove_reassigned_messages if @eager
         end
 
         # Callback that kicks in inside of rdkafka, when partitions were revoked.
@@ -101,6 +104,38 @@ module Karafka
         end
 
         private
+
+        # Removes the buffered messages of the assigned partitions.
+        #
+        # librdkafka can assign an eager member's partitions again without revoking them first:
+        # a metadata change while the member waits for its assign call makes it rejoin without a
+        # revoke. The new assignment restarts each partition fetch from its committed offset, so
+        # what was taken under the previous assignment would be handed over again, going back in
+        # offsets. The callback runs before the poll that queued it returns, so messages buffered
+        # after it belong to the new assignment and stay.
+        #
+        # Incremental assigns (cooperative-sticky, KIP-848) never list partitions the member
+        # already owns, so there is nothing to remove there and an ignored `__CONFLICT` return
+        # could make us drop messages that are not fetched again.
+        def remove_reassigned_messages
+          @assigned_partitions.each do |topic, partitions|
+            partitions.each do |partition|
+              @buffer.delete(topic, partition)
+            end
+          end
+        end
+
+        # @param kafka [Hash] Kafka settings of the subscription group
+        # @return [Boolean] true when the subscription group rebalances eagerly
+        # @note librdkafka rejects assignor lists that mix eager and cooperative strategies and
+        #   the KIP-848 consumer protocol is always cooperative, so the config decides the
+        #   rebalance protocol without waiting for the first rebalance
+        def eager?(kafka)
+          return false if kafka[:"group.protocol"].to_s.casecmp?("consumer")
+          return false if kafka[:"partition.assignment.strategy"].to_s.include?("cooperative")
+
+          true
+        end
 
         # We may have a case where in the middle of data polling, we've lost a partition.
         # In a case like this we should remove all the pre-buffered messages from list partitions
