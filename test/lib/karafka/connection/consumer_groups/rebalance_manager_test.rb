@@ -107,9 +107,6 @@ describe_current do
       build(:kafka_fetched_message, topic: "topic_name", partition: partition, offset: offset)
     end
 
-    # librdkafka can assign an assigned partition again without a revoke (an eager rejoin while
-    # its assign call is pending). The assign restarts the fetch from the committed offset, so
-    # what was fetched under the previous assignment comes again
     context "when an assigned partition is assigned again without a revoke" do
       before do
         (18_009..18_025).each { |offset| buffer << fetched(offset) }
