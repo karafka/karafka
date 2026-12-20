@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
+describe_current do
   # Polls the given block until it returns a collection of exactly `expected_size` entries or
   # until the timeout elapses (~5s). ACL creates/deletes propagate asynchronously in the broker,
   # so a query issued right after a mutation can transiently return a stale count on slower CI
@@ -21,8 +21,7 @@ RSpec.describe_current do
   # Builds a rdkafka AclBindingResult double with fully decodable codes. `overrides` replaces
   # individual `matching_acl_*` codes, e.g. with 0 for a code librdkafka reports as UNKNOWN.
   def acl_binding_result(overrides = {})
-    instance_double(
-      Rdkafka::Admin::AclBindingResult,
+    stub(
       {
         matching_acl_resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC,
         matching_acl_resource_name: "it-known",
@@ -32,7 +31,12 @@ RSpec.describe_current do
         matching_acl_operation: Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ,
         matching_acl_permission_type: Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW
       }.merge(overrides)
-    )
+    ).responds_like_instance_of(Rdkafka::Admin::AclBindingResult)
+  end
+
+  # Mocha `yields` drops the block value, while `with_admin_wait` returns it
+  def stub_with_admin(instance, admin)
+    instance.define_singleton_method(:with_admin) { |&block| block.call(admin) }
   end
 
   let(:resource_type) { :topic }
@@ -57,18 +61,19 @@ RSpec.describe_current do
 
   describe ".operation_names" do
     it "maps librdkafka operation codes to the operation names" do
-      expect(
+      assert_equal(
+        %i[read describe_configs],
         described_class.operation_names(
           [
             Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ,
             Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_DESCRIBE_CONFIGS
           ]
         )
-      ).to eq(%i[read describe_configs])
+      )
     end
 
     it "maps a code it does not know to :unknown" do
-      expect(described_class.operation_names([999])).to eq(%i[unknown])
+      assert_equal %i[unknown], described_class.operation_names([999])
     end
   end
 
@@ -76,33 +81,37 @@ RSpec.describe_current do
     context "when trying to create with attribute that cannot be mapped" do
       let(:resource_type) { :nothing_useful }
 
-      it { expect { acl }.to raise_error(Karafka::Errors::UnsupportedCaseError) }
+      it { assert_raises(Karafka::Errors::UnsupportedCaseError) { acl } }
     end
 
     %i[resource_type resource_pattern_type operation permission_type].each do |field|
       context "when trying to create with :unknown #{field}" do
         let(field) { :unknown }
 
-        it { expect { acl }.to raise_error(Karafka::Errors::UnsupportedCaseError) }
+        it { assert_raises(Karafka::Errors::UnsupportedCaseError) { acl } }
       end
     end
   end
 
   describe "#create" do
-    subject(:creation) do
+    let(:creation) do
       ref = described_class.create(acl)
       sleep(0.3)
       ref
     end
 
     context "when creating with invalid arguments" do
-      it { expect { creation }.to raise_error(Rdkafka::Config::ConfigError, /Invalid/) }
+      it do
+        error = assert_raises(Rdkafka::Config::ConfigError) { creation }
+
+        assert_match(/Invalid/, error.message)
+      end
     end
 
     context "when creating with valid arguments on topic" do
       let(:permission_type) { :allow }
 
-      it { expect { creation }.not_to raise_error }
+      it { creation }
 
       it "expect to add the acl" do
         creation
@@ -120,18 +129,18 @@ RSpec.describe_current do
           sleep(0.1)
         end
 
-        expect(present).to be(true)
+        assert_same true, present
       end
 
-      it { expect(creation.last.resource_name).to eq(resource_name) }
-      it { expect(creation.last.resource_type).to eq(resource_type) }
+      it { assert_equal resource_name, creation.last.resource_name }
+      it { assert_equal resource_type, creation.last.resource_type }
     end
 
     context "when creating with valid arguments on group" do
       let(:resource_type) { :group }
       let(:permission_type) { :allow }
 
-      it { expect { creation }.not_to raise_error }
+      it { creation }
 
       it "expect to add the acl" do
         creation
@@ -149,18 +158,18 @@ RSpec.describe_current do
           sleep(0.1)
         end
 
-        expect(present).to be(true)
+        assert_same true, present
       end
 
-      it { expect(creation.last.resource_name).to eq(resource_name) }
-      it { expect(creation.last.resource_type).to eq(resource_type) }
+      it { assert_equal resource_name, creation.last.resource_name }
+      it { assert_equal resource_type, creation.last.resource_type }
     end
 
     context "when creating with valid arguments on transactional id" do
       let(:resource_type) { :transactional_id }
       let(:permission_type) { :allow }
 
-      it { expect { creation }.not_to raise_error }
+      it { creation }
 
       it "expect to add the acl" do
         creation
@@ -178,52 +187,47 @@ RSpec.describe_current do
           sleep(0.1)
         end
 
-        expect(present).to be(true)
+        assert_same true, present
       end
 
-      it { expect(creation.last.resource_name).to eq(resource_name) }
-      it { expect(creation.last.resource_type).to eq(resource_type) }
+      it { assert_equal resource_name, creation.last.resource_name }
+      it { assert_equal resource_type, creation.last.resource_type }
     end
 
     context "when the acl has :unknown values read from Kafka" do
       let(:instance) { described_class.new }
-      let(:admin) { instance_double(Rdkafka::Admin) }
-      let(:handle) { instance_double(Rdkafka::Admin::DescribeAclHandle) }
-      let(:report) { instance_double(Rdkafka::Admin::DescribeAclReport) }
+      let(:admin) { stub.responds_like_instance_of(Rdkafka::Admin) }
+      let(:handle) { stub.responds_like_instance_of(Rdkafka::Admin::DescribeAclHandle) }
+      let(:report) { stub.responds_like_instance_of(Rdkafka::Admin::DescribeAclReport) }
 
       before do
-        allow(instance).to receive(:with_admin).and_yield(admin)
-        allow(admin).to receive(:create_acl)
-        allow(admin).to receive(:describe_acl).and_return(handle)
-        allow(handle).to receive(:wait).and_return(report)
-        allow(report).to receive(:acls).and_return(
+        stub_with_admin(instance, admin)
+        admin.stubs(:describe_acl).returns(handle)
+        handle.stubs(:wait).returns(report)
+        report.stubs(:acls).returns(
           [acl_binding_result(matching_acl_resource_type: 0, matching_acl_operation: 0)]
         )
       end
 
       it "expect to raise without calling Kafka" do
+        admin.expects(:create_acl).never
+
         read_acl = instance.describe(acl).first
 
-        expect { instance.create(read_acl) }
-          .to raise_error(Karafka::Errors::UnsupportedCaseError)
-
-        expect(admin).not_to have_received(:create_acl)
+        assert_raises(Karafka::Errors::UnsupportedCaseError) { instance.create(read_acl) }
       end
     end
 
     context "when the resource name, principal or host has a null byte" do
       let(:instance) { described_class.new }
 
-      before { allow(instance).to receive(:with_admin_wait) }
+      before { instance.expects(:with_admin_wait).never }
 
       context "when it is the resource name" do
         let(:resource_name) { "#{SecureRandom.uuid}\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.create(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.create(acl) }
         end
       end
 
@@ -231,10 +235,7 @@ RSpec.describe_current do
         let(:principal) { "User:alice\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.create(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.create(acl) }
         end
       end
 
@@ -242,17 +243,14 @@ RSpec.describe_current do
         let(:host) { "*\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.create(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.create(acl) }
         end
       end
     end
   end
 
   describe "#delete" do
-    subject(:deletion) do
+    let(:deletion) do
       ref = described_class.delete(acl)
       # This is needed as those operations are async
       sleep(0.3)
@@ -260,32 +258,54 @@ RSpec.describe_current do
     end
 
     context "when deleting with invalid arguments" do
-      it { expect { deletion }.not_to raise_error }
+      it { deletion }
     end
 
     context "when deleting with valid acl created on a topic" do
       let(:permission_type) { :allow }
 
-      before { described_class.create(acl) }
+      before do
+        described_class.create(acl)
+        await_acl_count(1) { described_class.describe(acl) }
+      end
 
-      it { expect { deletion }.not_to raise_error }
-      it { expect { deletion }.to change { described_class.all.size }.by(-1) }
-      it { expect(deletion.last.resource_name).to eq(resource_name) }
-      it { expect(deletion.last.resource_type).to eq(resource_type) }
-      it { expect(deletion.size).to eq(1) }
+      it { deletion }
+
+      it do
+        before_size = described_class.all.size
+        deletion
+        after_size = await_acl_count(before_size - 1) { described_class.all }.size
+
+        assert_equal(-1, after_size - before_size)
+      end
+
+      it { assert_equal resource_name, deletion.last.resource_name }
+      it { assert_equal resource_type, deletion.last.resource_type }
+      it { assert_equal 1, deletion.size }
     end
 
     context "when deleting with valid acl created on a group" do
       let(:resource_type) { :group }
       let(:permission_type) { :allow }
 
-      before { described_class.create(acl) }
+      before do
+        described_class.create(acl)
+        await_acl_count(1) { described_class.describe(acl) }
+      end
 
-      it { expect { deletion }.not_to raise_error }
-      it { expect { deletion }.to change { described_class.all.size }.by(-1) }
-      it { expect(deletion.last.resource_name).to eq(resource_name) }
-      it { expect(deletion.last.resource_type).to eq(resource_type) }
-      it { expect(deletion.size).to eq(1) }
+      it { deletion }
+
+      it do
+        before_size = described_class.all.size
+        deletion
+        after_size = await_acl_count(before_size - 1) { described_class.all }.size
+
+        assert_equal(-1, after_size - before_size)
+      end
+
+      it { assert_equal resource_name, deletion.last.resource_name }
+      it { assert_equal resource_type, deletion.last.resource_type }
+      it { assert_equal 1, deletion.size }
     end
 
     context "when deleting with valid acl with multiple topic acls existing" do
@@ -306,26 +326,46 @@ RSpec.describe_current do
       before do
         described_class.create(acl1)
         described_class.create(acl2)
+        await_acl_count(2) { described_class.describe(acl) }
       end
 
-      it { expect { deletion }.not_to raise_error }
-      it { expect { deletion }.to change { described_class.all.size }.by(-2) }
-      it { expect(deletion.last.resource_name).to eq(resource_name) }
-      it { expect(deletion.last.resource_type).to eq(resource_type) }
-      it { expect(deletion.size).to eq(2) }
+      it { deletion }
+
+      it do
+        before_size = described_class.all.size
+        deletion
+        after_size = await_acl_count(before_size - 2) { described_class.all }.size
+
+        assert_equal(-2, after_size - before_size)
+      end
+
+      it { assert_equal resource_name, deletion.last.resource_name }
+      it { assert_equal resource_type, deletion.last.resource_type }
+      it { assert_equal 2, deletion.size }
     end
 
     context "when deleting with valid acl created on a transactional id" do
       let(:resource_type) { :transactional_id }
       let(:permission_type) { :allow }
 
-      before { described_class.create(acl) }
+      before do
+        described_class.create(acl)
+        await_acl_count(1) { described_class.describe(acl) }
+      end
 
-      it { expect { deletion }.not_to raise_error }
-      it { expect { deletion }.to change { described_class.all.size }.by(-1) }
-      it { expect(deletion.last.resource_name).to eq(resource_name) }
-      it { expect(deletion.last.resource_type).to eq(resource_type) }
-      it { expect(deletion.size).to eq(1) }
+      it { deletion }
+
+      it do
+        before_size = described_class.all.size
+        deletion
+        after_size = await_acl_count(before_size - 1) { described_class.all }.size
+
+        assert_equal(-1, after_size - before_size)
+      end
+
+      it { assert_equal resource_name, deletion.last.resource_name }
+      it { assert_equal resource_type, deletion.last.resource_type }
+      it { assert_equal 1, deletion.size }
     end
 
     context "when deleting with valid acl with multiple transactional id acls existing" do
@@ -349,26 +389,35 @@ RSpec.describe_current do
       before do
         described_class.create(acl1)
         described_class.create(acl2)
+        await_acl_count(2) { described_class.describe(acl) }
       end
 
-      it { expect { deletion }.not_to raise_error }
-      it { expect { deletion }.to change { described_class.all.size }.by(-2) }
-      it { expect(deletion.last.resource_name).to eq(resource_name) }
-      it { expect(deletion.last.resource_type).to eq(resource_type) }
-      it { expect(deletion.size).to eq(2) }
+      it { deletion }
+
+      it do
+        before_size = described_class.all.size
+        deletion
+        after_size = await_acl_count(before_size - 2) { described_class.all }.size
+
+        assert_equal(-2, after_size - before_size)
+      end
+
+      it { assert_equal resource_name, deletion.last.resource_name }
+      it { assert_equal resource_type, deletion.last.resource_type }
+      it { assert_equal 2, deletion.size }
     end
 
     context "when librdkafka returns codes it cannot decode" do
       let(:instance) { described_class.new }
-      let(:admin) { instance_double(Rdkafka::Admin) }
-      let(:handle) { instance_double(Rdkafka::Admin::DeleteAclHandle) }
-      let(:report) { instance_double(Rdkafka::Admin::DeleteAclReport) }
+      let(:admin) { stub.responds_like_instance_of(Rdkafka::Admin) }
+      let(:handle) { stub.responds_like_instance_of(Rdkafka::Admin::DeleteAclHandle) }
+      let(:report) { stub.responds_like_instance_of(Rdkafka::Admin::DeleteAclReport) }
 
       before do
-        allow(instance).to receive(:with_admin).and_yield(admin)
-        allow(admin).to receive(:delete_acl).and_return(handle)
-        allow(handle).to receive(:wait).and_return(report)
-        allow(report).to receive(:deleted_acls).and_return(
+        stub_with_admin(instance, admin)
+        admin.stubs(:delete_acl).returns(handle)
+        handle.stubs(:wait).returns(report)
+        report.stubs(:deleted_acls).returns(
           [acl_binding_result(matching_acl_resource_type: 0, matching_acl_operation: 0)]
         )
       end
@@ -376,28 +425,25 @@ RSpec.describe_current do
       it "expect to return the deleted entry with :unknown fields" do
         acls = instance.delete(acl)
 
-        expect(acls.size).to eq(1)
-        expect(acls.first.resource_type).to eq(:unknown)
-        expect(acls.first.operation).to eq(:unknown)
-        expect(acls.first.resource_pattern_type).to eq(:literal)
-        expect(acls.first.permission_type).to eq(:allow)
-        expect(acls.first.host).to eq("10.0.0.1")
+        assert_equal 1, acls.size
+        assert_equal :unknown, acls.first.resource_type
+        assert_equal :unknown, acls.first.operation
+        assert_equal :literal, acls.first.resource_pattern_type
+        assert_equal :allow, acls.first.permission_type
+        assert_equal "10.0.0.1", acls.first.host
       end
     end
 
     context "when the resource name, principal or host has a null byte" do
       let(:instance) { described_class.new }
 
-      before { allow(instance).to receive(:with_admin_wait) }
+      before { instance.expects(:with_admin_wait).never }
 
       context "when it is the resource name" do
         let(:resource_name) { "#{SecureRandom.uuid}\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.delete(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.delete(acl) }
         end
       end
 
@@ -405,10 +451,7 @@ RSpec.describe_current do
         let(:principal) { "User:alice\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.delete(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.delete(acl) }
         end
       end
 
@@ -416,10 +459,7 @@ RSpec.describe_current do
         let(:host) { "*\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.delete(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.delete(acl) }
         end
       end
     end
@@ -428,7 +468,7 @@ RSpec.describe_current do
   describe "#describe" do
     # Describes the current `acl` filter, polling until exactly `expected_size` entries are
     # visible. ACL propagation can lag on slow CI, so a single fixed sleep is not enough; the
-    # per-example `resource_name` is unique, so the query only ever sees this example's ACLs.
+    # per-test `resource_name` is unique, so the query only ever sees this test's ACLs.
     def describing(expected_size)
       await_acl_count(expected_size) { described_class.describe(acl) }
     end
@@ -448,13 +488,13 @@ RSpec.describe_current do
     end
 
     context "when trying to describe an acl that does not match" do
-      it { expect(describing(0)).to eq([]) }
+      it { assert_equal [], describing(0) }
     end
 
     context "when trying to describe an acl that matches one" do
       before { described_class.create(acl1) }
 
-      it { expect(describing(1).size).to eq(1) }
+      it { assert_equal 1, describing(1).size }
     end
 
     context "when trying to describe an acl that matches many" do
@@ -463,7 +503,7 @@ RSpec.describe_current do
         described_class.create(acl2)
       end
 
-      it { expect(describing(2).size).to eq(2) }
+      it { assert_equal 2, describing(2).size }
     end
 
     context "when trying to describe transactional id acl that matches one" do
@@ -477,9 +517,9 @@ RSpec.describe_current do
 
       before { described_class.create(acl1) }
 
-      it { expect(describing(1).size).to eq(1) }
-      it { expect(describing(1).first.resource_type).to eq(:transactional_id) }
-      it { expect(describing(1).first.resource_name).to eq(resource_name) }
+      it { assert_equal 1, describing(1).size }
+      it { assert_equal :transactional_id, describing(1).first.resource_type }
+      it { assert_equal resource_name, describing(1).first.resource_name }
     end
 
     context "when trying to describe transactional id acl that matches many" do
@@ -503,22 +543,22 @@ RSpec.describe_current do
         described_class.create(acl2)
       end
 
-      it { expect(describing(2).size).to eq(2) }
-      it { expect(describing(2).map(&:resource_type).uniq).to eq([:transactional_id]) }
-      it { expect(describing(2).map(&:resource_name).uniq).to eq([resource_name]) }
+      it { assert_equal 2, describing(2).size }
+      it { assert_equal [:transactional_id], describing(2).map(&:resource_type).uniq }
+      it { assert_equal [resource_name], describing(2).map(&:resource_name).uniq }
     end
 
     context "when librdkafka returns codes it cannot decode" do
       let(:instance) { described_class.new }
-      let(:admin) { instance_double(Rdkafka::Admin) }
-      let(:handle) { instance_double(Rdkafka::Admin::DescribeAclHandle) }
-      let(:report) { instance_double(Rdkafka::Admin::DescribeAclReport) }
+      let(:admin) { stub.responds_like_instance_of(Rdkafka::Admin) }
+      let(:handle) { stub.responds_like_instance_of(Rdkafka::Admin::DescribeAclHandle) }
+      let(:report) { stub.responds_like_instance_of(Rdkafka::Admin::DescribeAclReport) }
 
       before do
-        allow(instance).to receive(:with_admin).and_yield(admin)
-        allow(admin).to receive(:describe_acl).and_return(handle)
-        allow(handle).to receive(:wait).and_return(report)
-        allow(report).to receive(:acls).and_return(
+        stub_with_admin(instance, admin)
+        admin.stubs(:describe_acl).returns(handle)
+        handle.stubs(:wait).returns(report)
+        report.stubs(:acls).returns(
           [acl_binding_result(matching_acl_resource_type: 0, matching_acl_operation: 0)]
         )
       end
@@ -526,28 +566,25 @@ RSpec.describe_current do
       it "expect to return the entry with :unknown fields" do
         acls = instance.describe(acl)
 
-        expect(acls.size).to eq(1)
-        expect(acls.first.resource_type).to eq(:unknown)
-        expect(acls.first.operation).to eq(:unknown)
-        expect(acls.first.resource_pattern_type).to eq(:literal)
-        expect(acls.first.permission_type).to eq(:allow)
-        expect(acls.first.host).to eq("10.0.0.1")
+        assert_equal 1, acls.size
+        assert_equal :unknown, acls.first.resource_type
+        assert_equal :unknown, acls.first.operation
+        assert_equal :literal, acls.first.resource_pattern_type
+        assert_equal :allow, acls.first.permission_type
+        assert_equal "10.0.0.1", acls.first.host
       end
     end
 
     context "when the resource name, principal or host has a null byte" do
       let(:instance) { described_class.new }
 
-      before { allow(instance).to receive(:with_admin_wait) }
+      before { instance.expects(:with_admin_wait).never }
 
       context "when it is the resource name" do
         let(:resource_name) { "#{SecureRandom.uuid}\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.describe(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.describe(acl) }
         end
       end
 
@@ -555,10 +592,7 @@ RSpec.describe_current do
         let(:principal) { "User:alice\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.describe(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.describe(acl) }
         end
       end
 
@@ -566,17 +600,14 @@ RSpec.describe_current do
         let(:host) { "*\0x" }
 
         it "expect to raise without calling Kafka" do
-          expect { instance.describe(acl) }
-            .to raise_error(Karafka::Errors::InvalidArgumentError)
-
-          expect(instance).not_to have_received(:with_admin_wait)
+          assert_raises(Karafka::Errors::InvalidArgumentError) { instance.describe(acl) }
         end
       end
     end
   end
 
   describe "#all" do
-    subject(:all) do
+    let(:all) do
       # On slow CI first fetch after ACL sync may not be immediately propagated
       # We give it a bit of time to ensure we can sync up most recent full state
       sleep(0.3)
@@ -586,30 +617,36 @@ RSpec.describe_current do
     let(:permission_type) { :allow }
 
     context "when a rule was created on the cluster" do
-      before { described_class.create(acl) }
+      before do
+        described_class.create(acl)
+        await_acl_count(1) { described_class.describe(acl) }
+      end
 
-      it { expect { all }.not_to raise_error }
-      it { expect(all).not_to be_empty }
-      it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
+      it { all }
+      it { refute_empty all }
+      it { assert_includes all.map(&:resource_name), acl.resource_name }
     end
 
     context "when listing all acls including transactional id" do
       let(:resource_type) { :transactional_id }
       let(:permission_type) { :allow }
 
-      before { described_class.create(acl) }
+      before do
+        described_class.create(acl)
+        await_acl_count(1) { described_class.describe(acl) }
+      end
 
-      it { expect { all }.not_to raise_error }
-      it { expect(all).not_to be_empty }
-      it { expect(all.map(&:resource_name)).to include(acl.resource_name) }
-      it { expect(all.map(&:resource_type)).to include(:transactional_id) }
+      it { all }
+      it { refute_empty all }
+      it { assert_includes all.map(&:resource_name), acl.resource_name }
+      it { assert_includes all.map(&:resource_type), :transactional_id }
     end
 
     context "when librdkafka returns codes it cannot decode" do
       let(:instance) { described_class.new }
-      let(:admin) { instance_double(Rdkafka::Admin) }
-      let(:handle) { instance_double(Rdkafka::Admin::DescribeAclHandle) }
-      let(:report) { instance_double(Rdkafka::Admin::DescribeAclReport) }
+      let(:admin) { stub.responds_like_instance_of(Rdkafka::Admin) }
+      let(:handle) { stub.responds_like_instance_of(Rdkafka::Admin::DescribeAclHandle) }
+      let(:report) { stub.responds_like_instance_of(Rdkafka::Admin::DescribeAclReport) }
       let(:entries) do
         [
           acl_binding_result,
@@ -618,40 +655,40 @@ RSpec.describe_current do
       end
 
       before do
-        allow(instance).to receive(:with_admin).and_yield(admin)
-        allow(admin).to receive(:describe_acl).and_return(handle)
-        allow(handle).to receive(:wait).and_return(report)
-        allow(report).to receive(:acls).and_return(entries)
+        stub_with_admin(instance, admin)
+        admin.stubs(:describe_acl).returns(handle)
+        handle.stubs(:wait).returns(report)
+        report.stubs(:acls).returns(entries)
       end
 
       it "expect to return all entries with unknown codes mapped to :unknown" do
         acls = instance.all
 
-        expect(acls.size).to eq(2)
+        assert_equal 2, acls.size
 
         known, unknown = acls
 
-        expect(known.resource_type).to eq(:topic)
-        expect(known.resource_pattern_type).to eq(:literal)
-        expect(known.operation).to eq(:read)
-        expect(known.permission_type).to eq(:allow)
-        expect(known.host).to eq("10.0.0.1")
+        assert_equal :topic, known.resource_type
+        assert_equal :literal, known.resource_pattern_type
+        assert_equal :read, known.operation
+        assert_equal :allow, known.permission_type
+        assert_equal "10.0.0.1", known.host
 
-        expect(unknown.resource_type).to eq(:unknown)
-        expect(unknown.resource_pattern_type).to eq(:literal)
-        expect(unknown.operation).to eq(:unknown)
-        expect(unknown.permission_type).to eq(:allow)
-        expect(unknown.resource_name).to eq("it-known")
-        expect(unknown.principal).to eq("User:known")
-        expect(unknown.host).to eq("10.0.0.1")
+        assert_equal :unknown, unknown.resource_type
+        assert_equal :literal, unknown.resource_pattern_type
+        assert_equal :unknown, unknown.operation
+        assert_equal :allow, unknown.permission_type
+        assert_equal "it-known", unknown.resource_name
+        assert_equal "User:known", unknown.principal
+        assert_equal "10.0.0.1", unknown.host
       end
 
       it "expect to return frozen Acl instances" do
         acls = instance.all
 
-        expect(acls.size).to eq(2)
-        expect(acls.all?(described_class)).to be(true)
-        expect(acls.all?(&:frozen?)).to be(true)
+        assert_equal 2, acls.size
+        assert_same true, acls.all?(described_class)
+        assert_same true, acls.all?(&:frozen?)
       end
 
       {
@@ -666,9 +703,9 @@ RSpec.describe_current do
           it "expect to map only this field to :unknown" do
             entry = instance.all.first
 
-            expect(entry.public_send(field)).to eq(:unknown)
-            expect(entry.resource_name).to eq("it-known")
-            expect(entry.principal).to eq("User:known")
+            assert_equal :unknown, entry.public_send(field)
+            assert_equal "it-known", entry.resource_name
+            assert_equal "User:known", entry.principal
           end
         end
       end
