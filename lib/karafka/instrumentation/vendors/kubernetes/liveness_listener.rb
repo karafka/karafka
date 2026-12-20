@@ -139,8 +139,11 @@ module Karafka
           # Tick on each fetch
           # @param event [Karafka::Core::Monitoring::Event]
           def on_connection_listener_fetch_loop(event)
-            mark_polling_tick
-            mark_fetch_loop(event[:subscription_group])
+            if @statistics_ttl
+              mark_polling_tick(event[:subscription_group])
+            else
+              mark_polling_tick
+            end
           end
 
           # Track when each subscription group's consumer enters or leaves a non-steady join state.
@@ -353,18 +356,6 @@ module Karafka
             end
           end
 
-          # Records the time of the last fetch loop tick for the given subscription group.
-          # @param subscription_group [Karafka::Routing::SubscriptionGroup, nil] subscription
-          #   group from the event payload (nil-safe for events emitted without one)
-          def mark_fetch_loop(subscription_group)
-            return unless @statistics_ttl
-            return unless subscription_group
-
-            synchronize do
-              @fetch_loops[subscription_group.id] = monotonic_now
-            end
-          end
-
           # Removes statistics staleness tracking for the given subscription group. Used when its
           # client resets or its listener stops: until fresh statistics arrive for it again,
           # there is nothing this check should judge.
@@ -406,10 +397,17 @@ module Karafka
             Fiber.current.object_id
           end
 
-          # Update the polling tick time for current fiber
-          def mark_polling_tick
+          # Update the polling tick time for current fiber. When a subscription group is given,
+          # also record its fetch loop tick under the same lock and with the same time, so one
+          # loop iteration costs one lock and one clock read for both trackers.
+          # @param subscription_group [Karafka::Routing::SubscriptionGroup, nil] subscription
+          #   group from the fetch loop event payload (nil when the statistics check is off or
+          #   the event carries none)
+          def mark_polling_tick(subscription_group = nil)
             synchronize do
-              @pollings[fiber_id] = monotonic_now
+              now = monotonic_now
+              @pollings[fiber_id] = now
+              @fetch_loops[subscription_group.id] = now if subscription_group
             end
           end
 
