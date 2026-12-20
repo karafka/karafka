@@ -85,11 +85,11 @@ module Karafka
           #   would make the check always trip or crash the probe thread.
           #   Requires `statistics.interval.ms` to be set in the Kafka client settings; a TTL of
           #   3-5x that interval is recommended. The TTL should also exceed `internal.tick_interval`
-          #   (5000 ms by default): during a blocking `wait` `events_poll` - and with it the
-          #   statistics delivery and the fetch loop tick - runs only once per tick, so a TTL
-          #   below it can briefly trip the check between the tick and the statistics delivery
-          #   inside the same `batch_poll`. A user callback that blocks `events_poll` for
-          #   longer than this TTL also trips it.
+          #   (5000 ms by default): during a blocking `wait`, `events_poll` (and with it the
+          #   statistics delivery) runs only once per `tick_interval`, so the first fetch loop
+          #   tick after a long wait can come more than the TTL after the last statistics and
+          #   briefly trip the check until the next `batch_poll` serves them. A user callback
+          #   that blocks `events_poll` for longer than this TTL also trips it.
           # @param client_read_timeout [Integer] time in ms we wait for a client to send the request
           #   line before we close its connection
           def initialize(
