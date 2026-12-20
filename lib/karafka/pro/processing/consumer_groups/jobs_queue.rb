@@ -188,6 +188,10 @@ module Karafka
           # @note This implementation takes into consideration temporary async locks that can
           #   happen. Thanks to the fact that we use the minimum lock time as a timeout, we do not
           #   have to wait a whole ticking period to unlock async locks.
+          #
+          # @note Reads the async locks under the lock because `#lock_async` adds keys to the same
+          #   Hash and `#locked_async?` deletes expired ones. Reading them unlocked can raise on
+          #   the listener thread on JRuby.
           def wait(group_id)
             # Drain stale `#tick` signals up front: for non-blocking/LRJ jobs and released async
             # locks (both Pro-only) `#wait?` can be false from the start, so the loop below - the
@@ -206,11 +210,13 @@ module Karafka
             while wait?(group_id)
               yield if block_given?
 
-              now = monotonic_now
+              wait_times = @mutex.synchronize do
+                now = monotonic_now
 
-              wait_times = @locks[group_id].values.map! do |lock_time|
-                # Convert ms to seconds, seconds are required by Ruby queue engine
-                (lock_time - now) / 1_000
+                @locks[group_id].values.map! do |lock_time|
+                  # Convert ms to seconds, seconds are required by Ruby queue engine
+                  (lock_time - now) / 1_000
+                end
               end
 
               wait_times.delete_if(&:negative?)

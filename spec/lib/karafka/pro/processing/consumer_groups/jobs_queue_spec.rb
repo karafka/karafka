@@ -448,6 +448,47 @@ RSpec.describe_current do
       end
     end
 
+    context "when another thread locks async while wait reads the async locks" do
+      let(:readers) { [] }
+      let(:blocked) { [] }
+
+      before do
+        queue.register(1)
+        queue.lock_async(1, :keep, timeout: 300)
+
+        calls = 0
+
+        # The first #monotonic_now call per loop iteration belongs to #wait?, the second
+        # one to the async locks read whose locking this spec pins
+        allow(queue).to receive(:monotonic_now).and_wrap_original do |m|
+          calls += 1
+
+          if calls == 2
+            reader = Thread.new { queue.statistics }
+            readers << reader
+
+            100.times do
+              break if reader.status == "sleep" || !reader.alive?
+
+              sleep(0.01)
+            end
+
+            blocked << (reader.status == "sleep")
+          end
+
+          m.call
+        end
+      end
+
+      after { readers.each(&:join) }
+
+      it "expect the other thread to wait until the locks read is done" do
+        queue.wait(1)
+
+        expect(blocked).to eq([true])
+      end
+    end
+
     context "when Karafka is stopping and the queue is empty" do
       before { allow(Karafka::App).to receive(:stopping?).and_return(true) }
 
