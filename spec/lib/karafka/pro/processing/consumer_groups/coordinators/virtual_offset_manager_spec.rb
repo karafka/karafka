@@ -400,4 +400,52 @@ RSpec.describe_current do
     it { expect(manager.markable.last).to be_nil }
     it { expect(manager.marked).to eq([0, 1, 2, 3, 4]) }
   end
+
+  context "when marking after registering overlapping groups" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 2, 1])
+      manager.register([1, 5, 6])
+
+      manager.mark(OpenStruct.new(offset: 6), nil)
+      manager.mark(OpenStruct.new(offset: 5), "x")
+      manager.mark(OpenStruct.new(offset: 0), "z")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.markable.last).to eq("x") }
+    it { expect(manager.marked).to eq([0, 1, 5, 6]) }
+  end
+
+  context "when marking an offset that a later group also registers" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 1])
+      manager.register([2, 1])
+
+      manager.mark(OpenStruct.new(offset: 1), "x")
+    end
+
+    it { expect(manager.markable?).to be(true) }
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.markable.last).to eq("x") }
+    it { expect(manager.marked).to eq([0, 1]) }
+  end
+
+  context "when a later mark walks past an offset that another group also registers" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 2])
+      manager.register([1, 0])
+
+      manager.mark(OpenStruct.new(offset: 0), "a")
+      manager.mark(OpenStruct.new(offset: 2), "b")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(0) }
+    it { expect(manager.markable.last).to eq("a") }
+  end
 end
