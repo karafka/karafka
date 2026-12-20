@@ -65,8 +65,10 @@ module Karafka
               @real_offset = -1
               @offset_metadata_strategy = offset_metadata_strategy
               @current_offset_metadata = nil
-              # offset => [group, position] of its first occurrence (same as a scan with `index`)
+              # offset => group of its first occurrence (same as a scan with `index`)
               @locations = {}
+              # offset => position in its group of its first occurrence
+              @positions = {}
               # all the `@marked` keys, sorted. `nil` when a new key was added or a key was reset
               @sorted = nil
               # index in `@sorted` of the first not yet marked offset
@@ -87,6 +89,7 @@ module Karafka
               @marked.clear
               @real_offset = -1
               @locations.clear
+              @positions.clear
               @sorted = nil
               @cursor = 0
               @walked.clear
@@ -113,7 +116,10 @@ module Karafka
                 offset = offsets_group[position]
                 reset = true if @marked[offset]
                 @marked[offset] = false
-                @locations[offset] ||= [offsets_group, position]
+                unless @locations.key?(offset)
+                  @locations[offset] = offsets_group
+                  @positions[offset] = position
+                end
               end
 
               @sorted = nil
@@ -139,7 +145,8 @@ module Karafka
               @offsets_metadata[offset] = offset_metadata
               @current_offset_metadata = offset_metadata
 
-              group, position = @locations[offset]
+              group = @locations[offset]
+              position = @positions[offset]
 
               # This case can happen when someone uses MoM and wants to mark message from a previous
               # batch as consumed. We can add it, since the real offset refresh will point to it
@@ -147,7 +154,8 @@ module Karafka
                 group = [offset]
                 position = 0
                 @groups << group
-                @locations[offset] = [group, position]
+                @locations[offset] = group
+                @positions[offset] = position
                 @sorted = nil
               end
 
@@ -167,7 +175,7 @@ module Karafka
               # can change (`||=`), and only to a different value than the one they have
               if unset && !unset.empty? && (offset_metadata || @false_metadata)
                 unset.delete_if do |unset_offset, _|
-                  next false if @locations[unset_offset][1] > position
+                  next false if @positions[unset_offset] > position
 
                   @offsets_metadata[unset_offset] = offset_metadata
                   offset_metadata ? true : false
@@ -256,7 +264,8 @@ module Karafka
             # @param offset [Integer]
             # @param offset_metadata [String, nil]
             def track_unset(offset, offset_metadata)
-              group, position = @locations[offset]
+              group = @locations[offset]
+              position = @positions[offset]
 
               return if position > @walked.fetch(group, -1)
 
