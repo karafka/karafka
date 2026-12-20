@@ -109,14 +109,17 @@ module Karafka
         #
         # librdkafka can assign an eager member's partitions again without revoking them first:
         # a metadata change while the member waits for its assign call makes it rejoin without a
-        # revoke. The new assignment restarts each partition fetch from its committed offset, so
-        # what was taken under the previous assignment would be handed over again, going back in
-        # offsets. The callback runs before the poll that queued it returns, so messages buffered
-        # after it belong to the new assignment and stay.
+        # revoke (`rd_kafka_cgrp_revoke_all_rejoin`, rdkafka_cgrp.c). The new assignment restarts
+        # each partition fetch from its committed offset (`rd_kafka_cgrp_assign`, rdkafka_cgrp.c),
+        # so what was taken under the previous assignment would be handed over again, going back
+        # in offsets. The callback runs before the poll that queued it returns, so messages
+        # buffered after it belong to the new assignment and stay.
         #
         # Incremental assigns (cooperative-sticky, KIP-848) never list partitions the member
-        # already owns, so there is nothing to remove there and an ignored `__CONFLICT` return
-        # could make us drop messages that are not fetched again.
+        # already owns (`rd_kafka_cgrp_handle_assignment_cooperative`, rdkafka_cgrp.c), so there
+        # is nothing to remove there and the ignored `__CONFLICT` return of
+        # `rd_kafka_incremental_assign` in `on_cooperative_rebalance`
+        # (patches/rdkafka/bindings.rb) could make us drop messages that are not fetched again.
         def remove_reassigned_messages
           @assigned_partitions.each do |topic, partitions|
             partitions.each do |partition|
@@ -127,9 +130,11 @@ module Karafka
 
         # @param kafka [Hash] Kafka settings of the subscription group
         # @return [Boolean] true when the subscription group rebalances eagerly
-        # @note librdkafka rejects assignor lists that mix eager and cooperative strategies and
-        #   the KIP-848 consumer protocol is always cooperative, so the config decides the
-        #   rebalance protocol without waiting for the first rebalance
+        # @note librdkafka rejects assignor lists that mix eager and cooperative strategies
+        #   (`rd_kafka_assignor_rebalance_protocol_check`, rdkafka_assignor.c) and the KIP-848
+        #   consumer protocol is always cooperative (`rd_kafka_cgrp_rebalance_protocol`,
+        #   rdkafka_cgrp.c), so the config decides the rebalance protocol without waiting for
+        #   the first rebalance
         def eager?(kafka)
           return false if kafka[:"group.protocol"].to_s.casecmp?("consumer")
           return false if kafka[:"partition.assignment.strategy"].to_s.include?("cooperative")
