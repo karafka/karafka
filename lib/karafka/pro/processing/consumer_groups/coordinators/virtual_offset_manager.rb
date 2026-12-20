@@ -65,6 +65,18 @@ module Karafka
               @real_offset = -1
               @offset_metadata_strategy = offset_metadata_strategy
               @current_offset_metadata = nil
+              # offset => [group, position] of its first occurrence (same as a scan with `index`)
+              @locations = {}
+              # all the `@marked` keys, sorted. `nil` when a new key was added or a key was reset
+              @sorted = nil
+              # index in `@sorted` of the first not yet marked offset
+              @cursor = 0
+              # group => last position already walked by `#mark` (all marked up to it)
+              @walked = {}.compare_by_identity
+              # group => { offset => true } for walked offsets that have no (falsy) metadata yet
+              @unset = {}.compare_by_identity
+              # was `false` (not only `nil`) ever given as metadata
+              @false_metadata = false
             end
 
             # Clears the manager for a next collective operation
@@ -74,6 +86,12 @@ module Karafka
               @current_offset_metadata = nil
               @marked.clear
               @real_offset = -1
+              @locations.clear
+              @sorted = nil
+              @cursor = 0
+              @walked.clear
+              @unset.clear
+              @false_metadata = false
             end
 
             # Registers an offset group coming from one virtual consumer. In order to move the real
@@ -81,10 +99,31 @@ module Karafka
             # offsets groups independently and only materialize the end result.
             #
             # @param offsets_group [Array<Integer>] offsets from one virtual consumer
+            #
+            # @note VP registers the disjoint per-VP slices of one batch after `#clear`, so each
+            #   offset is in at most one group. The per-mark cost bound relies on this. Correctness
+            #   does not: re-registering a marked offset resets it and the next marks walk their
+            #   groups in full again.
             def register(offsets_group)
               @groups << offsets_group
 
-              offsets_group.each { |offset| @marked[offset] = false }
+              reset = false
+
+              offsets_group.each_index do |position|
+                offset = offsets_group[position]
+                reset = true if @marked[offset]
+                @marked[offset] = false
+                @locations[offset] ||= [offsets_group, position]
+              end
+
+              @sorted = nil
+
+              # A registered offset that was marked before is not marked anymore, so walked
+              # positions are not all marked anymore: walk them again in full
+              return unless reset
+
+              @walked.clear
+              @unset.clear
             end
 
             # Marks given message as marked (virtually consumed).
@@ -100,18 +139,7 @@ module Karafka
               @offsets_metadata[offset] = offset_metadata
               @current_offset_metadata = offset_metadata
 
-              group = nil
-              position = nil
-
-              @groups.each do |reg_group|
-                pos = reg_group.index(offset)
-
-                if pos
-                  group = reg_group
-                  position = pos
-                  break
-                end
-              end
+              group, position = @locations[offset]
 
               # This case can happen when someone uses MoM and wants to mark message from a previous
               # batch as consumed. We can add it, since the real offset refresh will point to it
@@ -119,15 +147,46 @@ module Karafka
                 group = [offset]
                 position = 0
                 @groups << group
+                @locations[offset] = [group, position]
+                @sorted = nil
+              end
+
+              @false_metadata = true if offset_metadata == false
+              walked = @walked.fetch(group, -1)
+              unset = @unset[group]
+
+              if position <= walked
+                if offset_metadata
+                  unset&.delete(offset)
+                else
+                  (unset ||= @unset[group] = {})[offset] = true
+                end
+              end
+
+              # Offsets up to `walked` are marked already: from them only the ones without metadata
+              # can change (`||=`), and only to a different value than the one they have
+              if unset && !unset.empty? && (offset_metadata || @false_metadata)
+                unset.delete_if do |unset_offset, _|
+                  next false if @locations[unset_offset][1] > position
+
+                  @offsets_metadata[unset_offset] = offset_metadata
+                  offset_metadata ? true : false
+                end
               end
 
               # Mark all previous messages from the same group also as virtually consumed
-              group[0..position].each do |markable_offset|
+              (walked + 1).upto(position) do |index|
+                markable_offset = group[index]
                 # Set previous messages metadata offset as the offset of higher one for overwrites
                 # unless a different metadata were set explicitely
-                @offsets_metadata[markable_offset] ||= offset_metadata
                 @marked[markable_offset] = true
+
+                next if @offsets_metadata[markable_offset] ||= offset_metadata
+
+                (unset ||= @unset[group] = {})[markable_offset] = true
               end
+
+              @walked[group] = position if position > walked
 
               # Recompute the real offset representation
               materialize_real_offset
@@ -146,6 +205,7 @@ module Karafka
 
                   @offsets_metadata[offset] = offset_metadata
                   @marked[offset] = true
+                  track_unset(offset, offset_metadata)
                 end
               end
 
@@ -192,17 +252,39 @@ module Karafka
 
             private
 
+            # Keeps the walked offsets without metadata in sync after a direct metadata assignment
+            # @param offset [Integer]
+            # @param offset_metadata [String, nil]
+            def track_unset(offset, offset_metadata)
+              group, position = @locations[offset]
+
+              return if position > @walked.fetch(group, -1)
+
+              if offset_metadata
+                @unset[group]&.delete(offset)
+              else
+                (@unset[group] ||= {})[offset] = true
+              end
+            end
+
             # Recomputes the biggest possible real offset we can have.
             # It picks the biggest offset that has uninterrupted stream of virtually marked as
             # consumed because this will be the collective offset.
+            #
+            # @note Offsets only move from not marked to marked between registrations, so the first
+            #   not marked offset in the sorted order only moves forward and we resume from it. We
+            #   sort again only when a key was added or reset.
             def materialize_real_offset
-              @marked.keys.sort.each do |offset|
-                break unless @marked[offset]
-
-                @real_offset = offset
+              unless @sorted
+                @sorted = @marked.keys.sort
+                @cursor = 0
               end
 
-              @real_offset = (@marked.keys.min - 1) if @real_offset.negative?
+              size = @sorted.size
+              @cursor += 1 while @cursor < size && @marked[@sorted[@cursor]]
+
+              @real_offset = @sorted[@cursor - 1] if @cursor.positive?
+              @real_offset = (@sorted.first - 1) if @real_offset.negative?
             end
           end
         end

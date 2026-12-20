@@ -288,4 +288,116 @@ RSpec.describe_current do
     it { expect { manager.markable }.to raise_error(Karafka::Errors::InvalidRealOffsetUsageError) }
     it { expect(manager.marked).to eq([7, 8, 9, 10]) }
   end
+
+  context "when a false metadata is later replaced by a nil one on a higher offset" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 1, 3])
+      manager.register([2])
+    end
+
+    it "materializes the false metadata and then the nil that overwrites it" do
+      manager.mark(OpenStruct.new(offset: 1), false)
+      expect(manager.markable.first.offset).to eq(1)
+      expect(manager.markable.last).to be(false)
+
+      manager.mark(OpenStruct.new(offset: 3), nil)
+      expect(manager.markable.first.offset).to eq(1)
+      expect(manager.markable.last).to be_nil
+    end
+  end
+
+  context "when an earlier mark does not fill metadata of later walked offsets" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 1, 2])
+
+      manager.mark(OpenStruct.new(offset: 2), nil)
+      manager.mark(OpenStruct.new(offset: 0), "a")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(2) }
+    it { expect(manager.markable.last).to be_nil }
+  end
+
+  context "when re-registering an already marked offset" do
+    before do
+      manager.register([0, 1, 2])
+
+      manager.mark(OpenStruct.new(offset: 2), nil)
+      manager.register([1, 2])
+      manager.mark(OpenStruct.new(offset: 1), nil)
+    end
+
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.marked).to eq([0, 1]) }
+  end
+
+  context "when marking an older offset after a gap" do
+    before do
+      manager.register([10])
+      manager.register([11])
+    end
+
+    it "materializes the offset below the group and then the older marked offset" do
+      manager.mark(OpenStruct.new(offset: 11), nil)
+      expect(manager.markable.first.offset).to eq(9)
+
+      manager.mark(OpenStruct.new(offset: 5), nil)
+      expect(manager.markable.first.offset).to eq(5)
+      expect(manager.marked).to eq([5, 11])
+    end
+  end
+
+  context "when marking after mark_until" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 2, 4])
+      manager.register([1, 3, 5])
+
+      manager.mark_until(OpenStruct.new(offset: 2), "a")
+      manager.mark(OpenStruct.new(offset: 5), "b")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(3) }
+    it { expect(manager.markable.last).to eq("b") }
+    it { expect(manager.marked).to eq([0, 1, 2, 3, 5]) }
+  end
+
+  context "when marking after mark_until reset the metadata of an earlier walked offset" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 7, 11])
+
+      manager.mark(OpenStruct.new(offset: 7), "b")
+      manager.mark_until(OpenStruct.new(offset: 5), nil)
+      manager.mark(OpenStruct.new(offset: 11), "c")
+      manager.register([1])
+      manager.mark(OpenStruct.new(offset: 4), nil)
+    end
+
+    it { expect(manager.markable.first.offset).to eq(0) }
+    it { expect(manager.markable.last).to eq("c") }
+    it { expect(manager.marked).to eq([0, 4, 5, 7, 11]) }
+  end
+
+  context "when marking out of order with mixed nil and string metadata" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register((0..4).to_a)
+
+      manager.mark(OpenStruct.new(offset: 4), nil)
+      manager.mark(OpenStruct.new(offset: 1), "x")
+      manager.mark(OpenStruct.new(offset: 3), "y")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(4) }
+    it { expect(manager.markable.last).to be_nil }
+    it { expect(manager.marked).to eq([0, 1, 2, 3, 4]) }
+  end
 end
