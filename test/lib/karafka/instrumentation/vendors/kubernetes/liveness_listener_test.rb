@@ -361,4 +361,197 @@ describe_current do
       end
     end
   end
+
+  describe "statistics_ttl" do
+    let(:listener) { described_class.new(statistics_ttl: 1_000) }
+    let(:sg1) { stub(id: "sg1").responds_like_instance_of(Karafka::Routing::SubscriptionGroup) }
+    let(:sg2) { stub(id: "sg2").responds_like_instance_of(Karafka::Routing::SubscriptionGroup) }
+
+    def at(ms)
+      listener.stubs(:monotonic_now).returns(ms)
+    end
+
+    def loop_event(subscription_group)
+      { subscription_group: subscription_group }
+    end
+
+    context "when the option is off" do
+      let(:listener) { described_class.new }
+
+      it "keeps the process healthy when statistics stop while the loop keeps ticking" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(10_000)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when statistics are fresh" do
+      it "is healthy when a fetch loop tick came within the TTL after the last statistics" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(500)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when statistics are stale and the fetch loop keeps ticking" do
+      it "is unhealthy when a tick came longer than the TTL after the last statistics" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same false, listener.healthy?
+      end
+
+      it "is healthy when the tick came exactly at the TTL after the last statistics" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(1_000)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when statistics are stale but the fetch loop does not tick after them" do
+      it "is healthy because a stuck listener is covered by polling_ttl, not by this check" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(500)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        at(5_000)
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when no statistics have been emitted yet" do
+      it "is healthy while the fetch loop ticks" do
+        at(0)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        at(5_000)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when the fetch loop has not ticked yet" do
+      it "is healthy when statistics arrived but no fetch loop tick paired with them" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(5_000)
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when statistics arrive again after the check tripped" do
+      it "is healthy again" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        assert_same false, listener.healthy?
+
+        at(6_000)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when statistics carry no cgrp" do
+      it "counts them as fresh because they still prove the main thread runs" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        assert_same false, listener.healthy?
+
+        at(2_000)
+        listener.on_statistics_emitted(subscription_group_id: "sg1", statistics: {})
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when the client resets while the check is tripped" do
+      it "is healthy and stays healthy until fresh statistics arrive" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        assert_same false, listener.healthy?
+
+        listener.on_client_reset(subscription_group: sg1)
+        assert_same true, listener.healthy?
+
+        at(20_000)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when the listener stops while the check is tripped" do
+      it "is healthy once its fetch loop has ended" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        assert_same false, listener.healthy?
+
+        listener.on_connection_listener_after_fetch_loop(loop_event(sg1))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when only one of two subscription groups goes stale" do
+      it "stays unhealthy when the fresh subscription group is reset" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady", sg_id: "sg1"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        at(1_500)
+        listener.on_statistics_emitted(stats_event(join_state: "steady", sg_id: "sg2"))
+        listener.on_connection_listener_fetch_loop(loop_event(sg2))
+        assert_same false, listener.healthy?
+
+        listener.on_client_reset(subscription_group: sg2)
+
+        assert_same false, listener.healthy?
+      end
+    end
+
+    context "when an event carries no subscription group" do
+      it "does not raise on a fetch loop tick without one" do
+        at(0)
+        listener.on_connection_listener_fetch_loop({})
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(10_000)
+
+        assert_same true, listener.healthy?
+      end
+
+      it "does not raise nor clear any tracking on a client reset without one" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(1_001)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+        assert_same false, listener.healthy?
+
+        listener.on_client_reset({})
+
+        assert_same false, listener.healthy?
+      end
+    end
+  end
 end
