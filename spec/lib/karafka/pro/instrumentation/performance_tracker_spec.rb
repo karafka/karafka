@@ -97,6 +97,69 @@ RSpec.describe_current do
       end
     end
 
+    context "when samples tie around the p95 position" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        [19, 1, 18, 2, 17, 3, 16, 4, 15, 5, 14, 6, 13, 7, 12, 8, 11, 9, 10, 19].each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(19.0) }
+    end
+
+    context "when Integer and Float samples tie numerically" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        times = [1.0, 1, 2.0, 2, 3.0, 3, 4.0, 4, 5.0, 5, 6.0, 6, 7.0, 7, 8.0, 8, 9.0, 9, 10.0, 10]
+
+        times.each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(10.0) }
+    end
+
+    context "when a new sample arrives at the samples limit" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        # The oldest sample equals the plateau the p95 reads, so dropping more than one equal
+        # element changes the result
+        times = [500] + (1..188).to_a + Array.new(11, 500) + [500]
+
+        times.each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(500.0) }
+    end
+
     context "when two subscription groups consume the same topic partition" do
       let(:other_group_id) { SecureRandom.hex(6) }
       let(:other_sub_group) do
