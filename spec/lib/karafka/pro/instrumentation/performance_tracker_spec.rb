@@ -137,7 +137,7 @@ RSpec.describe_current do
       it { expect(p95).to be(10.0) }
     end
 
-    context "when a new sample arrives at the samples limit" do
+    context "when the sample leaving the full window is the smallest one" do
       let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
       let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
       let(:payload) do
@@ -147,9 +147,9 @@ RSpec.describe_current do
       let(:partition) { 0 }
 
       before do
-        # The oldest sample equals the plateau the p95 reads, so dropping more than one equal
-        # element changes the result
-        times = [500] + (1..188).to_a + Array.new(11, 500) + [500]
+        # The p95 stays on the 1000.0 plateau only when the oldest sample is the one that
+        # leaves the window; deleting the maximum instead drops it to ~50.95
+        times = [0.5] + [1.0] * 188 + [1000.0] * 11 + [1.0]
 
         times.each do |time|
           payload[:time] = time
@@ -157,7 +157,30 @@ RSpec.describe_current do
         end
       end
 
-      it { expect(p95).to be(500.0) }
+      it { expect(p95).to be(1000.0) }
+    end
+
+    context "when the sample leaving the full window is the largest one" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        # The p95 interpolates between the ones and the thousands that remain, so it moves when
+        # the wrong element or the wrong count leaves the window
+        times = [1000.0] * 11 + [1.0] * 189 + [1.0]
+
+        times.each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(50.949999999982964) }
     end
 
     context "when two subscription groups consume the same topic partition" do
