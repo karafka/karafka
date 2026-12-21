@@ -29,7 +29,7 @@
 # Contact: contact@karafka.io
 
 # Karafka should emit `consumer.before_schedule_tick` before each `consumer.ticked`, both with the
-# consumer instance as the caller
+# consumer instance of the same partition as the caller
 
 setup_karafka do |config|
   config.max_wait_time = 200
@@ -46,6 +46,12 @@ end
   end
 end
 
+draw_topics do
+  topic DT.topic do
+    partitions 2
+  end
+end
+
 draw_routes do
   topic DT.topic do
     consumer Consumer
@@ -54,17 +60,19 @@ draw_routes do
 end
 
 start_karafka_and_wait_until do
-  DT[:events].count { |id, _| id == "consumer.ticked" } >= 5
+  ticked = DT[:events].select { |event| event.first == "consumer.ticked" }
+  ticked.count { |(_, caller)| caller.partition.zero? } >= 5 &&
+    ticked.count { |(_, caller)| caller.partition == 1 } >= 5
 end
 
 callers = DT[:events].group_by(&:last)
 
-assert_equal 1, callers.size
+assert_equal 2, callers.size
+assert_equal [0, 1], callers.keys.map(&:partition).sort
 
 callers.each do |caller, events|
   assert caller.is_a?(Consumer)
   assert_equal DT.topic, caller.topic.name
-  assert_equal 0, caller.partition
 
   ids = events.map(&:first)
 
