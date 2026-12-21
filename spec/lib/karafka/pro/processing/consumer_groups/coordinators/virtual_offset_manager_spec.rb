@@ -513,4 +513,49 @@ RSpec.describe_current do
     it { expect(manager.markable.last).to eq("b") }
     it { expect(manager.marked).to eq([5]) }
   end
+
+  context "when a later false metadata mark does not overwrite metadata filled by an earlier mark" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([9, 12, 13])
+      manager.register([10])
+
+      manager.mark_until(OpenStruct.new(offset: 9), nil)
+      manager.mark(OpenStruct.new(offset: 12), "b")
+      manager.mark(OpenStruct.new(offset: 13), false)
+    end
+
+    it { expect(manager.markable.first.offset).to eq(9) }
+    it { expect(manager.markable.last).to eq("b") }
+  end
+
+  context "when a later mark keeps the empty-string metadata set by mark_until" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([4, 9])
+
+      manager.mark_until(OpenStruct.new(offset: 14), "")
+      manager.mark(OpenStruct.new(offset: 9), "a")
+      manager.register([6])
+      manager.mark(OpenStruct.new(offset: 3), false)
+    end
+
+    it { expect(manager.markable.first.offset).to eq(4) }
+    it { expect(manager.markable.last).to eq("") }
+  end
+
+  context "when marking the same unregistered offset more than once" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.mark(OpenStruct.new(offset: 9), nil)
+      manager.mark(OpenStruct.new(offset: 9), "b")
+    end
+
+    it { expect(manager.groups).to eq([[9]]) }
+    it { expect(manager.markable.first.offset).to eq(9) }
+    it { expect(manager.markable.last).to eq("b") }
+  end
 end
