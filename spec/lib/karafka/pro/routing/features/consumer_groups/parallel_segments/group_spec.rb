@@ -179,7 +179,18 @@ RSpec.describe_current do
       end
 
       it "returns the group name without the last segment part" do
-        expect(consumer_group.segment_origin).to eq("original")
+        expect(consumer_group.segment_origin).to eq("original-parallel-group")
+      end
+    end
+
+    context "when custom merge_key appears multiple times in the name" do
+      before do
+        allow(consumer_group).to receive(:name).and_return("orders-seg-svc-seg-2")
+        consumer_group.public_send(:parallel_segments=, count: 3, merge_key: "-seg-")
+      end
+
+      it "returns the group name without the last segment part" do
+        expect(consumer_group.segment_origin).to eq("orders-seg-svc")
       end
     end
   end
