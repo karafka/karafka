@@ -1,20 +1,21 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:manager) { described_class.new }
+describe_current do
+  let(:manager) { described_class.new }
 
   let(:cfg) { Karafka::App.config }
   let(:swarm_cfg) { cfg.internal.swarm }
   let(:original_node_report_timeout) { swarm_cfg.node_report_timeout }
   let(:original_node_restart_timeout) { swarm_cfg.node_restart_timeout }
   let(:original_shutdown_timeout) { cfg.shutdown_timeout }
+  let(:calls) { Hash.new { |hash, key| hash[key] = [] } }
 
   before do
     original_node_report_timeout
     original_node_restart_timeout
     original_shutdown_timeout
 
-    allow(Process).to receive(:fork).and_return(Process.pid)
+    Process.stubs(:fork).returns(Process.pid)
     manager.start
   end
 
@@ -24,6 +25,14 @@ RSpec.describe_current do
     cfg.shutdown_timeout = original_shutdown_timeout
   end
 
+  def track(*actions)
+    manager.nodes.each do |node|
+      actions.each do |action|
+        node.stubs(action).with { |*args| calls[[node.id, action]] << args }
+      end
+    end
+  end
+
   %i[
     quiet
     stop
@@ -31,11 +40,14 @@ RSpec.describe_current do
     cleanup
   ].each do |action|
     describe "##{action}" do
-      before { manager.nodes.each { |node| allow(node).to receive(action) } }
+      before { track(action) }
 
       it "expect to #{action} each node" do
         manager.public_send(action)
-        expect(manager.nodes).to all have_received(action)
+
+        manager.nodes.each do |node|
+          assert_equal [[]], calls[[node.id, action]]
+        end
       end
     end
   end
@@ -43,23 +55,26 @@ RSpec.describe_current do
   describe "#signal" do
     let(:signal) { rand.to_s }
 
-    before { manager.nodes.each { |node| allow(node).to receive(:signal) } }
+    before { track(:signal) }
 
     it "expect to pass same to all nodes" do
       manager.signal(signal)
-      expect(manager.nodes).to all have_received(:signal).with(signal)
+
+      manager.nodes.each do |node|
+        assert_equal [[signal]], calls[[node.id, :signal]]
+      end
     end
   end
 
   describe "#stopped?" do
     context "when even one is alive" do
-      it { expect(manager.stopped?).to be(false) }
+      it { assert_same false, manager.stopped? }
     end
 
     context "when none alive" do
-      before { manager.nodes.each { |node| allow(node).to receive(:alive?).and_return(false) } }
+      before { manager.nodes.each { |node| node.stubs(:alive?).returns(false) } }
 
-      it { expect(manager.stopped?).to be(true) }
+      it { assert_same true, manager.stopped? }
     end
   end
 
@@ -70,50 +85,51 @@ RSpec.describe_current do
       swarm_cfg.node_restart_timeout = 5_000
 
       manager.nodes.each do |node|
-        allow(node).to receive(:start)
-        allow(node).to receive(:cleanup)
-        allow(node).to receive(:status).and_return(0)
+        node.stubs(:start)
+        node.stubs(:cleanup)
+        node.stubs(:status).returns(0)
       end
     end
 
     context "when all nodes are alive" do
       before { manager.control }
 
-      it { expect(manager.restart_backoff).to be_nil }
+      it { assert_nil manager.restart_backoff }
     end
 
     context "when a node died and waits for a restart" do
       before do
-        allow(target_node).to receive(:alive?).and_return(false)
+        target_node.stubs(:alive?).returns(false)
         manager.control
       end
 
       it "expect to return the time left until its restart" do
-        expect(manager.restart_backoff).to be_between(4_000, 5_000)
+        assert_operator manager.restart_backoff, :>=, 4_000
+        assert_operator manager.restart_backoff, :<=, 5_000
       end
     end
 
     context "when a node died and its restart is overdue" do
       before do
         swarm_cfg.node_restart_timeout = 50
-        allow(target_node).to receive(:alive?).and_return(false)
+        target_node.stubs(:alive?).returns(false)
         manager.control
         sleep(0.1)
       end
 
-      it { expect(manager.restart_backoff).to eq(0) }
+      it { assert_equal 0, manager.restart_backoff }
     end
 
     context "when a dead node was restarted" do
       before do
         swarm_cfg.node_restart_timeout = 50
-        allow(target_node).to receive(:alive?).and_return(false)
+        target_node.stubs(:alive?).returns(false)
         manager.control
         sleep(0.1)
         manager.control
       end
 
-      it { expect(manager.restart_backoff).to be_nil }
+      it { assert_nil manager.restart_backoff }
     end
   end
 
@@ -121,44 +137,35 @@ RSpec.describe_current do
     let(:target_node) { manager.nodes.first }
 
     context "when node is alive and healthy" do
-      before do
-        manager.nodes.each do |node|
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-        end
-      end
+      before { track(:stop, :terminate) }
 
       it "expect not to trigger any actions on it" do
         manager.control
 
         manager.nodes.each do |node|
-          expect(node).not_to have_received(:stop)
-          expect(node).not_to have_received(:terminate)
+          assert_empty calls[[node.id, :stop]]
+          assert_empty calls[[node.id, :terminate]]
         end
       end
     end
 
     context "when node is alive but reported that is unhealthy" do
       before do
-        allow(target_node).to receive(:status).and_return(1)
-
-        manager.nodes.each do |node|
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-        end
+        target_node.stubs(:status).returns(1)
+        track(:stop, :terminate)
       end
 
       it "expect to trigger stop on target node" do
         manager.control
 
-        expect(target_node).to have_received(:stop)
+        refute_empty calls[[target_node.id, :stop]]
       end
 
       it "expect not to trigger terminate on any node" do
         manager.control
 
         manager.nodes.each do |node|
-          expect(node).not_to have_received(:terminate)
+          assert_empty calls[[node.id, :terminate]]
         end
       end
 
@@ -168,27 +175,23 @@ RSpec.describe_current do
         manager.nodes.each do |node|
           next if node == target_node
 
-          expect(node).not_to have_received(:stop)
+          assert_empty calls[[node.id, :stop]]
         end
       end
     end
 
     context "when node is not reporting any health for a short period of time" do
       before do
-        allow(target_node).to receive(:status).and_return(-1)
-
-        manager.nodes.each do |node|
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-        end
+        target_node.stubs(:status).returns(-1)
+        track(:stop, :terminate)
       end
 
       it "expect not to trigger stop or terminate on any nodes" do
         manager.control
 
         manager.nodes.each do |node|
-          expect(node).not_to have_received(:stop)
-          expect(node).not_to have_received(:terminate)
+          assert_empty calls[[node.id, :stop]]
+          assert_empty calls[[node.id, :terminate]]
         end
       end
     end
@@ -198,13 +201,10 @@ RSpec.describe_current do
         original_node_report_timeout
         swarm_cfg.node_report_timeout = 100
 
-        manager.nodes.each do |node|
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-          allow(node).to receive(:status).and_return(0)
-        end
+        track(:stop, :terminate)
+        manager.nodes.each { |node| node.stubs(:status).returns(0) }
 
-        allow(target_node).to receive(:status).and_return(-1)
+        target_node.stubs(:status).returns(-1)
 
         10.times do
           manager.control
@@ -219,14 +219,14 @@ RSpec.describe_current do
       it "expect to trigger stop on target node" do
         manager.control
 
-        expect(target_node).to have_received(:stop)
+        refute_empty calls[[target_node.id, :stop]]
       end
 
       it "expect not to trigger terminate on any node" do
         manager.control
 
         manager.nodes.each do |node|
-          expect(node).not_to have_received(:terminate)
+          assert_empty calls[[node.id, :terminate]]
         end
       end
 
@@ -234,7 +234,7 @@ RSpec.describe_current do
         manager.nodes.each do |node|
           next if node == target_node
 
-          expect(node).not_to have_received(:stop)
+          assert_empty calls[[node.id, :stop]]
         end
       end
     end
@@ -244,13 +244,10 @@ RSpec.describe_current do
         original_node_report_timeout
         swarm_cfg.node_report_timeout = 100
 
-        manager.nodes.each do |node|
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-          allow(node).to receive(:status).and_return(0)
-        end
+        track(:stop, :terminate)
+        manager.nodes.each { |node| node.stubs(:status).returns(0) }
 
-        allow(target_node).to receive(:status).and_return(-1)
+        target_node.stubs(:status).returns(-1)
 
         10.times do
           manager.control
@@ -265,14 +262,14 @@ RSpec.describe_current do
       it "expect to trigger stop on target node except the first one" do
         manager.control
 
-        expect(target_node).to have_received(:stop).once
+        assert_equal 1, calls[[target_node.id, :stop]].size
       end
 
       it "expect not to trigger terminate on any node" do
         manager.control
 
         manager.nodes.each do |node|
-          expect(node).not_to have_received(:terminate)
+          assert_empty calls[[node.id, :terminate]]
         end
       end
 
@@ -280,7 +277,7 @@ RSpec.describe_current do
         manager.nodes.each do |node|
           next if node == target_node
 
-          expect(node).not_to have_received(:stop)
+          assert_empty calls[[node.id, :stop]]
         end
       end
     end
@@ -290,13 +287,10 @@ RSpec.describe_current do
         swarm_cfg.node_report_timeout = 100
         cfg.shutdown_timeout = 50
 
-        manager.nodes.each do |node|
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-          allow(node).to receive(:status).and_return(0)
-        end
+        track(:stop, :terminate)
+        manager.nodes.each { |node| node.stubs(:status).returns(0) }
 
-        allow(target_node).to receive(:status).and_return(-1)
+        target_node.stubs(:status).returns(-1)
 
         10.times do
           manager.control
@@ -311,8 +305,8 @@ RSpec.describe_current do
       it "expect to trigger stop on target node except the first one" do
         manager.control
 
-        expect(target_node).to have_received(:stop).once
-        expect(target_node).to have_received(:terminate).once
+        assert_equal 1, calls[[target_node.id, :stop]].size
+        assert_equal 1, calls[[target_node.id, :terminate]].size
       end
 
       it "expect not to trigger terminate on other nodes" do
@@ -321,7 +315,7 @@ RSpec.describe_current do
         manager.nodes.each do |node|
           next if node == target_node
 
-          expect(node).not_to have_received(:terminate)
+          assert_empty calls[[node.id, :terminate]]
         end
       end
 
@@ -329,40 +323,35 @@ RSpec.describe_current do
         manager.nodes.each do |node|
           next if node == target_node
 
-          expect(node).not_to have_received(:stop)
+          assert_empty calls[[node.id, :stop]]
         end
       end
     end
 
     context "when node has been stopped and it is still in a zombie mode" do
       before do
-        manager.nodes.each do |node|
-          allow(node).to receive(:start)
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-          allow(node).to receive(:cleanup)
-          allow(node).to receive(:status).and_return(0)
-        end
+        track(:start, :stop, :terminate, :cleanup)
+        manager.nodes.each { |node| node.stubs(:status).returns(0) }
 
-        allow(target_node).to receive(:alive?).and_return(false)
+        target_node.stubs(:alive?).returns(false)
 
         manager.control
         manager.control
       end
 
       it "expect to collect state and not restart" do
-        expect(target_node).to have_received(:cleanup).once
+        assert_equal 1, calls[[target_node.id, :cleanup]].size
       end
 
       it "expect not to start it yet" do
-        expect(target_node).not_to have_received(:start)
+        assert_empty calls[[target_node.id, :start]]
       end
 
       it "expect not to clean other nodes" do
         manager.nodes.each do |node|
           next if node == target_node
 
-          expect(node).not_to have_received(:cleanup)
+          assert_empty calls[[node.id, :cleanup]]
         end
       end
     end
@@ -371,15 +360,10 @@ RSpec.describe_current do
       before do
         swarm_cfg.node_restart_timeout = 50
 
-        manager.nodes.each do |node|
-          allow(node).to receive(:start)
-          allow(node).to receive(:stop)
-          allow(node).to receive(:terminate)
-          allow(node).to receive(:cleanup)
-          allow(node).to receive(:status).and_return(0)
-        end
+        track(:start, :stop, :terminate, :cleanup)
+        manager.nodes.each { |node| node.stubs(:status).returns(0) }
 
-        allow(target_node).to receive(:alive?).and_return(false)
+        target_node.stubs(:alive?).returns(false)
 
         manager.control
         sleep(0.1)
@@ -387,19 +371,19 @@ RSpec.describe_current do
       end
 
       it "expect to collect state and not restart" do
-        expect(target_node).to have_received(:cleanup).once
+        assert_equal 1, calls[[target_node.id, :cleanup]].size
       end
 
       it "expect to start it" do
-        expect(target_node).to have_received(:start)
+        refute_empty calls[[target_node.id, :start]]
       end
 
       it "expect not to clean or start other nodes" do
         manager.nodes.each do |node|
           next if node == target_node
 
-          expect(node).not_to have_received(:cleanup)
-          expect(node).not_to have_received(:start)
+          assert_empty calls[[node.id, :cleanup]]
+          assert_empty calls[[node.id, :start]]
         end
       end
     end

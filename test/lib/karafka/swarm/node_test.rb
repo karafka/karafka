@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-RSpec.describe Karafka::Swarm::Node, mode: :fork do
-  subject(:node) { build(:swarm_node_with_reader_and_writer) }
+describe_current do
+  let(:node) { build(:swarm_node_with_reader_and_writer) }
 
   describe "#status and #healthy" do
     context "when nothing to read" do
-      it { expect(node.status).to eq(-1) }
-      it { expect(node.healthy).to be(true) }
+      it { assert_equal(-1, node.status) }
+      it { assert_same true, node.healthy }
     end
 
     context "when healthy reported" do
@@ -16,7 +16,7 @@ RSpec.describe Karafka::Swarm::Node, mode: :fork do
         sleep(0.1)
       end
 
-      it { expect(node.status).to eq(0) }
+      it { assert_equal 0, node.status }
     end
 
     context "when unhealthy reported" do
@@ -26,88 +26,83 @@ RSpec.describe Karafka::Swarm::Node, mode: :fork do
         sleep(0.1)
       end
 
-      it { expect(node.status).to eq(1) }
+      it { assert_equal 1, node.status }
     end
 
     context "when pipe for writing is closed" do
       before { node.instance_variable_get(:@writer).close }
 
-      it { expect(node.healthy).to be(false) }
+      it { assert_same false, node.healthy }
     end
 
     context "when pipe for reading is closed" do
       before { node.instance_variable_get(:@reader).close }
 
-      it { expect(node.status).to eq(-1) }
+      it { assert_equal(-1, node.status) }
     end
   end
 
   describe "#orphaned?" do
-    subject(:node) { described_class.new(0, Process.ppid) }
+    let(:node) { described_class.new(0, Process.ppid) }
 
-    it { expect(node.orphaned?).to be(false) }
+    it { assert_same false, node.orphaned? }
   end
 
   describe "#stop" do
-    before { allow(node).to receive(:signal) }
-
     it "expect to TERM for stop" do
+      node.expects(:signal).with("TERM")
       node.stop
-      expect(node).to have_received(:signal).with("TERM")
     end
   end
 
   describe "#terminate" do
-    before { allow(node).to receive(:signal) }
-
     it "expect to KILL for terminate" do
+      node.expects(:signal).with("KILL")
       node.terminate
-      expect(node).to have_received(:signal).with("KILL")
     end
   end
 
   describe "#quiet" do
-    before { allow(node).to receive(:signal) }
-
     it "expect to TSTP for quiet" do
+      node.expects(:signal).with("TSTP")
       node.quiet
-      expect(node).to have_received(:signal).with("TSTP")
     end
   end
 
   describe "#signal" do
     let(:signal_string) { "TERM" }
+    let(:kills) { [] }
 
     before do
       node.instance_variable_set(:@pid, Process.pid)
-      allow(Process).to receive(:kill)
+      Process.stubs(:kill).with { |*args| kills << args }
     end
 
     it "expect to send signal using Process.kill" do
-      expect(node.signal(signal_string)).to be(true)
-      expect(Process).to have_received(:kill).with(signal_string, Process.pid)
+      assert_same true, node.signal(signal_string)
+      assert_equal [[signal_string, Process.pid]], kills
     end
 
     context "when process does not exist" do
       before do
-        allow(Process).to receive(:kill).and_raise(Errno::ESRCH)
+        Process.stubs(:kill).raises(Errno::ESRCH)
       end
 
       it "returns false" do
-        expect(node.signal(signal_string)).to be(false)
+        assert_same false, node.signal(signal_string)
       end
     end
 
     context "when node is known to be dead" do
       before do
         # Reproduce the real reap that caches @alive as false, rather than setting the ivar
-        allow(Process).to receive(:waitpid).and_raise(Errno::ECHILD)
+        Process.stubs(:waitpid).raises(Errno::ECHILD)
         node.cleanup
       end
 
       it "returns false without signaling" do
-        expect(node.signal(signal_string)).to be(false)
-        expect(Process).not_to have_received(:kill)
+        assert_same false, node.signal(signal_string)
+        assert_empty kills
       end
     end
   end
@@ -115,14 +110,14 @@ RSpec.describe Karafka::Swarm::Node, mode: :fork do
   describe "#alive?" do
     # Fake fork with parent pid reference
     before do
-      allow(Process).to receive(:fork).and_return(fork_pid)
+      Process.stubs(:fork).returns(fork_pid)
       node.start
     end
 
     context "when node is alive" do
       let(:fork_pid) { Process.pid }
 
-      it { expect(node.alive?).to be(true) }
+      it { assert_same true, node.alive? }
     end
 
     context "when node process is dead" do
@@ -132,33 +127,41 @@ RSpec.describe Karafka::Swarm::Node, mode: :fork do
         pid
       end
 
-      it { expect(node.alive?).to be(false) }
+      it { assert_same false, node.alive? }
     end
   end
 
   describe "#start and #cleanup" do
+    # The forked node runs until killed, so it must not outlive the test
+    after do
+      node.terminate
+      Process.wait(node.pid)
+    rescue Errno::ECHILD
+      nil
+    end
+
     context "when we want to start node without stubs" do
       it "expect to start it" do
-        expect { node.start }.not_to raise_error
+        node.start
         sleep(0.5)
-        expect(node.alive?).to be(true)
+        assert_same true, node.alive?
       end
 
       it "expect to be able to cleanup even if cleanup multiple times" do
         node.start
         sleep(0.5)
-        expect { node.cleanup }.not_to raise_error
-        expect { node.cleanup }.not_to raise_error
+        node.cleanup
+        node.cleanup
       end
     end
 
     context "when evaluating the start flow" do
       before do
-        allow(node).to receive(:fork).and_return(Process.pid).and_yield
-        allow(Karafka::Server).to receive(:run)
+        node.stubs(:fork).returns(Process.pid).yields
+        Karafka::Server.stubs(:run)
       end
 
-      it { expect { node.start }.not_to raise_error }
+      it { node.start }
     end
   end
 end
