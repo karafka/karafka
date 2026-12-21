@@ -158,7 +158,7 @@ describe_current do
       it "expect to trigger stop on target node" do
         manager.control
 
-        refute_empty calls[[target_node.id, :stop]]
+        assert_equal 1, calls[[target_node.id, :stop]].size
       end
 
       it "expect not to trigger terminate on any node" do
@@ -219,7 +219,7 @@ describe_current do
       it "expect to trigger stop on target node" do
         manager.control
 
-        refute_empty calls[[target_node.id, :stop]]
+        assert_equal 1, calls[[target_node.id, :stop]].size
       end
 
       it "expect not to trigger terminate on any node" do
@@ -375,7 +375,7 @@ describe_current do
       end
 
       it "expect to start it" do
-        refute_empty calls[[target_node.id, :start]]
+        assert_equal 1, calls[[target_node.id, :start]].size
       end
 
       it "expect not to clean or start other nodes" do
