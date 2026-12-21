@@ -1,0 +1,64 @@
+# frozen_string_literal: true
+
+# Karafka should run each consumer job inside the Rails executor when consumer persistence is
+# enabled
+
+# Load all the Railtie stuff like when `rails server`
+ENV["KARAFKA_CLI"] = "true"
+
+Bundler.require(:default)
+
+require "action_controller"
+require "tempfile"
+
+class ExampleApp < Rails::Application
+  config.eager_load = "test"
+end
+
+dummy_boot_file = "#{Tempfile.new.path}.rb"
+# The Railtie picks the wrapper in its `after_initialize` hook, so the persistence flag has to be
+# set before that hook runs. The boot file loads during `initialize!` ahead of it, the same way
+# `karafka server` boots it
+File.write(
+  dummy_boot_file,
+  <<~BOOT
+    setup_karafka do |config|
+      config.consumer_persistence = true
+      config.max_messages = 1
+    end
+  BOOT
+)
+ENV["KARAFKA_BOOT_FILE"] = dummy_boot_file
+
+ExampleApp.initialize!
+
+Rails.application.executor.to_run do
+  Thread.current[:wrapper_run_id] = SecureRandom.uuid
+end
+
+Rails.application.executor.to_complete do
+  DT[:completed] << Thread.current[:wrapper_run_id]
+  Thread.current[:wrapper_run_id] = nil
+end
+
+class Consumer < Karafka::BaseConsumer
+  def consume
+    DT[:runs] << Thread.current[:wrapper_run_id]
+  end
+end
+
+draw_routes(Consumer)
+produce_many(DT.topic, DT.uuids(5))
+
+start_karafka_and_wait_until do
+  DT[:runs].size >= 5
+end
+
+assert_equal(
+  Rails.application.executor,
+  Karafka::App.config.internal.processing.worker_job_call_wrapper
+)
+assert_equal 5, DT[:runs].size
+assert DT[:runs].none?(&:nil?)
+assert_equal 5, DT[:runs].uniq.size
+assert (DT[:runs] - DT[:completed]).empty?
