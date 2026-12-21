@@ -193,6 +193,17 @@ RSpec.describe_current do
         expect(consumer_group.segment_origin).to eq("orders-seg-svc")
       end
     end
+
+    context "when parallel segments are not active and the name contains the merge_key" do
+      before do
+        allow(consumer_group).to receive(:name).and_return("original-parallel-group")
+        consumer_group.public_send(:parallel_segments=, count: 1)
+      end
+
+      it "returns the full group name" do
+        expect(consumer_group.segment_origin).to eq("original-parallel-group")
+      end
+    end
   end
 
   describe "#to_h" do
