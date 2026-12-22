@@ -29,6 +29,9 @@ File.write(
     setup_karafka do |config|
       config.consumer_persistence = false
       config.max_messages = 1
+      # One worker thread: with several, jobs spread across threads, so a per-thread
+      # token does not prove each job got its own wrapper execution
+      config.concurrency = 1
     end
   BOOT
 )
