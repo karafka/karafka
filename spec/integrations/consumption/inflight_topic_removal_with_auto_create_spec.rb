@@ -95,6 +95,8 @@ error = DT[:errors].first
 
 exit unless error
 
+assert_equal(Rdkafka::RdkafkaError, error.class, error)
+
 assert(
   %i[unknown_partition unknown_topic_or_part].any?(error.code)
 )
