@@ -617,4 +617,51 @@ RSpec.describe_current do
     it { expect(manager.markable.first.offset).to eq(7) }
     it { expect(manager.markable.last).to eq("a") }
   end
+
+  context "when marking an offset that a later group registers after a lower offset" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([57])
+      manager.register([54, 57])
+
+      manager.mark(OpenStruct.new(offset: 57), "a")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(53) }
+    it { expect(manager.markable.last).to eq("a") }
+  end
+
+  context "when a later string mark fills a walked offset re-marked with false metadata" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([200])
+      manager.register([196, 202, 203])
+
+      manager.mark(OpenStruct.new(offset: 202), "b")
+      manager.mark(OpenStruct.new(offset: 196), false)
+      manager.mark(OpenStruct.new(offset: 203), "a")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(196) }
+    it { expect(manager.markable.last).to eq("a") }
+  end
+
+  context "when mark_until with false metadata leaves earlier offsets without it" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 7, 11])
+
+      manager.mark(OpenStruct.new(offset: 7), "b")
+      manager.mark_until(OpenStruct.new(offset: 5), false)
+      manager.mark(OpenStruct.new(offset: 11), "c")
+      manager.register([1])
+      manager.mark(OpenStruct.new(offset: 4), nil)
+    end
+
+    it { expect(manager.markable.first.offset).to eq(0) }
+    it { expect(manager.markable.last).to eq("c") }
+  end
 end
