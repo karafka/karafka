@@ -233,6 +233,10 @@ module Karafka
             # With a String, the earlier ones all have metadata already unless some marked offset
             # was given none. With `nil`, `||=` changes nothing unless one has `false`.
             #
+            # @note `@metadata_gaps` and `@false_metadata` stay set until `#clear`. Once
+            #   `@metadata_gaps` is set, every mark with metadata walks back to the start of its
+            #   group; once `@false_metadata` is set, every mark without metadata does
+            #
             # @param offset [Integer] marked offset the walk reached
             # @param offset_metadata [String, nil, false] metadata of the mark
             # @return [Boolean]
