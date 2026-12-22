@@ -54,8 +54,10 @@ module Karafka
           @mutex = Mutex.new
           @processing_times = Hash.new do |groups_hash, group_id|
             groups_hash[group_id] = Hash.new do |topics_hash, topic|
+              # Each partition keeps its samples twice: in arrival order (to drop the oldest one)
+              # and sorted (so the p95 is an index lookup instead of a sort per read)
               topics_hash[topic] = Hash.new do |partitions_hash, partition|
-                partitions_hash[partition] = []
+                partitions_hash[partition] = [[], []]
               end
             end
           end
@@ -67,14 +69,14 @@ module Karafka
         # @return [Float] p95 processing time of a single message from a single topic partition
         def processing_time_p95(group_id, topic_name, partition)
           @mutex.synchronize do
-            values = @processing_times[group_id][topic_name][partition]
+            sorted = @processing_times[group_id][topic_name][partition][1]
 
-            if values.empty?
+            if sorted.empty?
               0
-            elsif values.size == 1
-              values.first
+            elsif sorted.size == 1
+              sorted.first
             else
-              percentile(0.95, values)
+              percentile(0.95, sorted)
             end
           end
         end
@@ -90,9 +92,17 @@ module Karafka
           partition = messages.metadata.partition
 
           @mutex.synchronize do
-            samples = @processing_times[group_id][topic][partition]
-            samples << (event[:time] / messages.size)
-            samples.shift if samples.size > SAMPLES_COUNT
+            samples, sorted = @processing_times[group_id][topic][partition]
+            sample = event[:time] / messages.size
+
+            samples << sample
+            sorted.insert(sorted.bsearch_index { |value| value > sample } || sorted.size, sample)
+
+            next if samples.size <= SAMPLES_COUNT
+
+            # Any element equal to the oldest one can go, the sorted content stays the same
+            oldest = samples.shift
+            sorted.delete_at(sorted.bsearch_index { |value| value >= oldest })
           end
         end
 
@@ -128,11 +138,9 @@ module Karafka
 
         # Computers the requested percentile out of provided values
         # @param percentile [Float]
-        # @param values [Array<String>] all the values based on which we should
+        # @param values_sorted [Array<Numeric>] all the values, sorted ascending
         # @return [Float] computed percentile
-        def percentile(percentile, values)
-          values_sorted = values.sort
-
+        def percentile(percentile, values_sorted)
           floor = ((percentile * (values_sorted.length - 1)) + 1).floor - 1
           mod = ((percentile * (values_sorted.length - 1)) + 1).modulo(1)
 
