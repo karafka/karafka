@@ -269,6 +269,28 @@ RSpec.describe_current do
           end
         end
       end
+
+      context "when the consumer group id is a symbol" do
+        before do
+          builder.draw do
+            consumer_group :orders do
+              parallel_segments(
+                count: 2,
+                merge_key: "1",
+                partitioner: ->(message) { message.key }
+              )
+
+              topic "test" do
+                consumer Class.new(Karafka::BaseConsumer)
+              end
+            end
+          end
+        end
+
+        it "assigns each segment the origin consumer group name as a string" do
+          expect(builder.map(&:segment_origin)).to eq(%w[orders orders])
+        end
+      end
     end
   end
 end
