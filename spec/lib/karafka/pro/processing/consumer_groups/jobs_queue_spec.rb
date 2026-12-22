@@ -500,6 +500,46 @@ RSpec.describe_current do
       end
     end
 
+    context "when several threads keep adding async locks while a listener thread waits" do
+      # The JRuby race shape: #wait reads the group locks Hash while #lock_async inserts
+      # into it. MRI's GVL hides the mutation race, so this case is the specs_jruby cover
+      # for the Hash copy itself; the #hash-hook case above pins the lookup on MRI
+      let(:group) { 7 }
+      let(:state) { { stop: false } }
+      let(:threads) { [] }
+
+      before do
+        queue.register(group)
+        queue.lock_async(group, :keep, timeout: 30_000)
+      end
+
+      after do
+        state[:stop] = true
+        queue.clear(group)
+        threads.each { |thread| thread.join(5) if thread.alive? }
+      end
+
+      it "expect the wait loop and the writers to finish without raising" do
+        threads << Thread.new { queue.wait(group) }
+
+        3.times do |index|
+          threads << Thread.new do
+            counter = 0
+
+            until state[:stop]
+              counter += 1
+              queue.lock_async(group, "#{index}-#{counter}", timeout: 1)
+            end
+          end
+        end
+
+        sleep(2)
+        state[:stop] = true
+        queue.unlock_async(group, :keep)
+        threads.each { |thread| expect(thread.join(10)).not_to be_nil }
+      end
+    end
+
     context "when Karafka is stopping and the queue is empty" do
       before { allow(Karafka::App).to receive(:stopping?).and_return(true) }
 
