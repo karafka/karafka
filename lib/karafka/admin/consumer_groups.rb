@@ -444,8 +444,9 @@ module Karafka
       #
       # @return [void]
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when group is not found in
-      #   routing or has no topics
+      # @raise [Karafka::Errors::InvalidArgumentError] when the group is not found in routing
+      #
+      # @raise [Karafka::Errors::InvalidConfigurationError] when the group has no topics
       #
       # @note This method creates a temporary "fake" consumer that joins the group,
       #   triggering a rebalance when it joins and another when it leaves. This should only be
@@ -472,7 +473,7 @@ module Karafka
 
         unless group
           raise(
-            Errors::InvalidConfigurationError,
+            Errors::InvalidArgumentError,
             "Group '#{group_id}' not found in routing"
           )
         end

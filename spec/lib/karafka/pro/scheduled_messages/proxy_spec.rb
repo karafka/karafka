@@ -104,7 +104,7 @@ RSpec.describe_current do
     context "when trying to dispatch in past" do
       let(:epoch) { Time.now.to_i - 100 }
 
-      it { expect { proxy }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      it { expect { proxy }.to raise_error(Karafka::Errors::InvalidArgumentError) }
     end
 
     context "when envelope overrides headers with all the schedule headers" do
@@ -129,7 +129,7 @@ RSpec.describe_current do
         context "when #{header} is missing" do
           before { schedule_headers.delete(header) }
 
-          it { expect { proxy }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+          it { expect { proxy }.to raise_error(Karafka::Errors::InvalidArgumentError) }
         end
       end
     end
@@ -168,7 +168,7 @@ RSpec.describe_current do
         }
       end
 
-      it { expect { cancel_message }.to raise_error(Karafka::Errors::InvalidConfigurationError) }
+      it { expect { cancel_message }.to raise_error(Karafka::Errors::InvalidArgumentError) }
     end
   end
 
