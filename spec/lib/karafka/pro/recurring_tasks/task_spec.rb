@@ -85,10 +85,10 @@ RSpec.describe_current do
   end
 
   describe "#next_time" do
-    let(:previous_time) { Time.now }
+    let(:previous_time) { Time.utc(2024, 1, 1, 12, 30, 59) }
 
     it "calculates the next execution time correctly" do
-      expect(task.next_time > Time.now).to be(true)
+      expect(task.next_time.to_i).to eq(Time.utc(2024, 1, 1, 12, 31, 0).to_i)
     end
   end
 
