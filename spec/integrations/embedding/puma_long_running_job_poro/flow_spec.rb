@@ -11,9 +11,11 @@
 # When processing a single Kafka message that represents a large parquet log drop (400k entries)
 # takes far longer than Puma's allowed shutdown window, the worker is always killed.
 #
-# The spec drives the shutdown: it sends SIGTERM once the job-start signal appears and waits for
-# the master to exit. Every wait is gated on a state signal with a monotonic deadline, so the
-# outcome never depends on wall-clock sleeps racing Puma's worker_shutdown_timeout.
+# The spec drives the shutdown: it spawns Puma, waits for the job-start signal, sends SIGTERM and
+# waits for the master to exit. Every wait ends on a state signal or a monotonic deadline, and a
+# missed deadline or a failed check prints the state it saw before exiting 1. The remaining
+# wall-clock assumption is inherent to the scenario: the worker must reach its shutdown hook
+# within Puma's worker_shutdown_timeout.
 
 Bundler.require(:default)
 
@@ -92,7 +94,7 @@ result = File.exist?(result_file) ? File.read(result_file) : "no_result"
 # Verify:
 # 1. Puma master exited via SIGTERM (15) — our test trigger
 # 2. The shutdown hook started but never finished — proving the worker was SIGKILL'd while
-#    Embedded.stop waited on the never-finishing job
+#    Embedded.stop waited on the unfinished job
 unless status.to_i == 15
   warn "Puma master exited with #{status.to_i}, expected SIGTERM (15)"
   exit 1

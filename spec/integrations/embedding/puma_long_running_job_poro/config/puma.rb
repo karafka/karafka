@@ -2,12 +2,12 @@
 
 # Simulates the "ugly" scenario:
 # A single Kafka message fans out into a large batch of work (like parsing a 400k-entry parquet
-# log drop). The processing never finishes, so when Puma decides to shut down, the worker cannot
-# finish in time and Puma master sends SIGKILL.
+# log drop). The processing outlasts Puma's shutdown window, so when Puma decides to shut down,
+# the worker cannot finish in time and Puma master sends SIGKILL.
 #
-# In this test we simulate a consumer that blocks forever processing without checking
-# Karafka::App.stopping?. Puma's worker_shutdown_timeout is set low so the master
-# will SIGKILL the worker before processing completes.
+# In this test we simulate a consumer that blocks in processing far longer than the shutdown
+# timeout allows, without checking Karafka::App.stopping?. Puma's worker_shutdown_timeout is set
+# low so the master will SIGKILL the worker before processing completes.
 #
 # Expected outcome: Puma master kills the worker with SIGKILL because Embedded.stop blocks
 # longer than worker_shutdown_timeout allows.
@@ -41,7 +41,7 @@ class LongRunningConsumer < Karafka::BaseConsumer
     File.write(RESULT_FILE, "consume_started")
 
     messages.each do |_message|
-      # Simulate processing a huge log drop that never completes, without checking
+      # Simulate processing a huge log drop that outlasts the shutdown window, without checking
       # Karafka::App.stopping? — this is the problematic pattern.
       # In reality this would be downloading + parsing a parquet file with 400k entries,
       # deduplicating via Redis, and producing to another topic in batches.
