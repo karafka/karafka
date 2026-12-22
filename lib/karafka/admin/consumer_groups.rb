@@ -208,8 +208,8 @@ module Karafka
           end
         end
 
-        tpl_base.each_value do |partitions|
-          partitions.transform_values! do |position|
+        tpl_base.transform_values! do |partitions|
+          partitions.transform_values do |position|
             # Support both symbol and string based references
             casted_position = position.is_a?(Symbol) ? position.to_s : position
 

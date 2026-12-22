@@ -119,6 +119,28 @@ describe_current do
       end
     end
 
+    context "when seeking to a special offset value" do
+      let(:offset) { "earliest" }
+
+      it "does not change the caller partitions hash" do
+        seeking
+
+        assert_equal({ topic => { partition => "earliest" } }, map)
+      end
+    end
+
+    context "when the input hash is deeply frozen" do
+      let(:map) { { topic => { partition => 5 }.freeze }.freeze }
+
+      it "does not raise and moves the committed offset" do
+        seeking
+
+        committed = described_class.read_committed_offsets(cg_id)[cg_id][topic]
+
+        assert_equal({ partition => 5 }, committed)
+      end
+    end
+
     context "when altering the offsets" do
       let(:instance) { described_class.new }
       let(:admin) { stub.responds_like_instance_of(Rdkafka::Admin) }
