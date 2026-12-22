@@ -525,6 +525,22 @@ RSpec.describe_current do
     end
   end
 
+  describe "#in_processing" do
+    before { queue << job1 }
+
+    it "expect to return a frozen snapshot" do
+      expect(queue.in_processing).to be_frozen
+    end
+
+    it "expect to return a copy that later enqueued jobs do not change" do
+      snapshot = queue.in_processing
+      queue << job2
+
+      expect(snapshot[2]).to eq([job1])
+      expect(queue.in_processing[2]).to eq([job1, job2])
+    end
+  end
+
   describe "#empty?" do
     let(:job) { OpenStruct.new(group_id: 1, id: 1, call: true) }
 
