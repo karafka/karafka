@@ -120,6 +120,7 @@
 - [Fix] [Pro] Use the right origin consumer group in `karafka parallel_segments distribute` and `collapse` when the consumer group id contains the `merge_key` (e.g. `orders-parallel-svc`).
 - [Fix] [Pro] Use the right parallel segment id and origin consumer group when the parallel segments `merge_key` contains only digits (e.g. `merge_key: "1"`).
 - [Fix] [Pro] Fix a JRuby `NullPointerException` in the listener when async locking is in use, which reset the subscription group's connection and dropped its async locks.
+- [Fix] Stop `Admin::ConsumerGroups#seek` from changing the offsets Hash it receives. Special values like `'earliest'` are no longer replaced in the caller's Hash and a frozen Hash no longer raises `FrozenError`.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
