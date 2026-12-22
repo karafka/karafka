@@ -91,7 +91,7 @@ module Karafka
 
               # @return [String] original segment consumer group name
               def segment_origin
-                name.split(parallel_segments.merge_key).first
+                name.delete_suffix("#{parallel_segments.merge_key}#{segment_id}")
               end
 
               # @return [Hash] consumer group setup with the parallel segments definition in it

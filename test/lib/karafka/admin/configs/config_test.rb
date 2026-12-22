@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  let(:name) { "test_config" }
-  let(:value) { "test_value" }
+describe_current do
+  let(:config_name) { "test_config" }
+  let(:config_value) { "test_value" }
   let(:default) { -1 }
   let(:read_only) { -1 }
   let(:sensitive) { -1 }
@@ -11,8 +11,8 @@ RSpec.describe_current do
   let(:source) { :unknown_config }
   let(:config) do
     described_class.new(
-      name: name,
-      value: value,
+      name: config_name,
+      value: config_value,
       default: default,
       read_only: read_only,
       sensitive: sensitive,
@@ -23,7 +23,7 @@ RSpec.describe_current do
   end
 
   describe "#initialize" do
-    subject(:initialized_config) { config }
+    let(:initialized_config) { config }
 
     context "with minimum input" do
       let(:default) { 0 }
@@ -32,8 +32,8 @@ RSpec.describe_current do
       let(:synonym) { 0 }
 
       it "initializes correctly with name and value" do
-        expect(initialized_config.name).to eq(name)
-        expect(initialized_config.value).to eq(value)
+        assert_equal config_name, initialized_config.name
+        assert_equal config_value, initialized_config.value
       end
     end
 
@@ -44,98 +44,97 @@ RSpec.describe_current do
       let(:synonym) { 1 }
 
       it "initializes correctly with all attributes" do
-        expect(initialized_config.default?).to be true
-        expect(initialized_config.read_only?).to be true
-        expect(initialized_config.sensitive?).to be true
-        expect(initialized_config.synonym?).to be true
+        assert_same true, initialized_config.default?
+        assert_same true, initialized_config.read_only?
+        assert_same true, initialized_config.sensitive?
+        assert_same true, initialized_config.synonym?
       end
     end
   end
 
   describe "#default?" do
-    subject(:is_default) { config.default? }
+    let(:is_default) { config.default? }
 
     context "when config is default" do
       let(:default) { 1 }
 
-      it { is_expected.to be true }
+      it { assert_same true, is_default }
     end
 
     context "when config is not default" do
       let(:default) { 0 }
 
-      it { is_expected.to be false }
+      it { assert_same false, is_default }
     end
   end
 
   describe "#source" do
-    subject(:config_source) { config.source }
+    let(:config_source) { config.source }
 
     context "when source is not provided" do
-      let(:config) { described_class.new(name: name, value: value) }
+      let(:config) { described_class.new(name: config_name, value: config_value) }
 
-      it { is_expected.to eq(:unknown_config) }
+      it { assert_equal :unknown_config, config_source }
     end
 
     context "when source is provided" do
       let(:source) { :dynamic_topic_config }
 
-      it { is_expected.to eq(:dynamic_topic_config) }
+      it { assert_equal :dynamic_topic_config, config_source }
     end
   end
 
   describe "#read_only?" do
-    subject(:is_read_only) { config.read_only? }
+    let(:is_read_only) { config.read_only? }
 
     context "when config is read only" do
       let(:read_only) { 1 }
 
-      it { is_expected.to be true }
+      it { assert_same true, is_read_only }
     end
 
     context "when config is not read only" do
       let(:read_only) { 0 }
 
-      it { is_expected.to be false }
+      it { assert_same false, is_read_only }
     end
   end
 
   describe "#sensitive?" do
-    subject(:is_sensitive) { config.sensitive? }
+    let(:is_sensitive) { config.sensitive? }
 
     context "when config is sensitive" do
       let(:sensitive) { 1 }
 
-      it { is_expected.to be true }
+      it { assert_same true, is_sensitive }
     end
 
     context "when config is not sensitive" do
       let(:sensitive) { 0 }
 
-      it { is_expected.to be false }
+      it { assert_same false, is_sensitive }
     end
   end
 
   describe "#synonym?" do
-    subject(:is_synonym) { config.synonym? }
+    let(:is_synonym) { config.synonym? }
 
     context "when config is a synonym" do
       let(:synonym) { 1 }
 
-      it { is_expected.to be true }
+      it { assert_same true, is_synonym }
     end
 
     context "when config is not a synonym" do
       let(:synonym) { 0 }
 
-      it { is_expected.to be false }
+      it { assert_same false, is_synonym }
     end
   end
 
   describe ".from_rd_kafka" do
     let(:synonym_config) do
-      instance_double(
-        Rdkafka::Admin::ConfigBindingResult,
+      stub(
         name: "test_synonym",
         value: "synonym_value",
         read_only: 1,
@@ -144,35 +143,34 @@ RSpec.describe_current do
         synonym: 1,
         source: Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DEFAULT_CONFIG,
         synonyms: []
-      )
+      ).responds_like_instance_of(Rdkafka::Admin::ConfigBindingResult)
     end
 
     let(:rd_kafka_config) do
-      instance_double(
-        Rdkafka::Admin::ConfigBindingResult,
-        name: name,
-        value: value,
+      stub(
+        name: config_name,
+        value: config_value,
         read_only: 1,
         default: 1,
         sensitive: 1,
         synonym: 1,
         source: Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DYNAMIC_TOPIC_CONFIG,
         synonyms: [synonym_config]
-      )
+      ).responds_like_instance_of(Rdkafka::Admin::ConfigBindingResult)
     end
 
-    subject(:config_from_rd_kafka) { described_class.from_rd_kafka(rd_kafka_config) }
+    let(:config_from_rd_kafka) { described_class.from_rd_kafka(rd_kafka_config) }
 
     it "creates a config with synonyms correctly" do
-      expect(config_from_rd_kafka.name).to eq(name)
-      expect(config_from_rd_kafka.value).to eq(value)
-      expect(config_from_rd_kafka.synonyms.first.name).to eq("test_synonym")
-      expect(config_from_rd_kafka.synonyms.first.value).to eq("synonym_value")
+      assert_equal config_name, config_from_rd_kafka.name
+      assert_equal config_value, config_from_rd_kafka.value
+      assert_equal "test_synonym", config_from_rd_kafka.synonyms.first.name
+      assert_equal "synonym_value", config_from_rd_kafka.synonyms.first.value
     end
 
     it "maps the source codes to symbols" do
-      expect(config_from_rd_kafka.source).to eq(:dynamic_topic_config)
-      expect(config_from_rd_kafka.synonyms.first.source).to eq(:default_config)
+      assert_equal :dynamic_topic_config, config_from_rd_kafka.source
+      assert_equal :default_config, config_from_rd_kafka.synonyms.first.source
     end
 
     {
@@ -186,48 +184,46 @@ RSpec.describe_current do
     }.each do |constant, expected_source|
       context "when the source code is #{constant}" do
         let(:rd_kafka_config) do
-          instance_double(
-            Rdkafka::Admin::ConfigBindingResult,
-            name: name,
-            value: value,
+          stub(
+            name: config_name,
+            value: config_value,
             read_only: 0,
             default: 0,
             sensitive: 0,
             synonym: 0,
             source: Rdkafka::Bindings.const_get(constant),
             synonyms: []
-          )
+          ).responds_like_instance_of(Rdkafka::Admin::ConfigBindingResult)
         end
 
-        it { expect(config_from_rd_kafka.source).to eq(expected_source) }
+        it { assert_equal expected_source, config_from_rd_kafka.source }
       end
     end
 
     context "when the source code is not known" do
       let(:rd_kafka_config) do
-        instance_double(
-          Rdkafka::Admin::ConfigBindingResult,
-          name: name,
-          value: value,
+        stub(
+          name: config_name,
+          value: config_value,
           read_only: 0,
           default: 0,
           sensitive: 0,
           synonym: 0,
           source: 999,
           synonyms: []
-        )
+        ).responds_like_instance_of(Rdkafka::Admin::ConfigBindingResult)
       end
 
-      it { expect(config_from_rd_kafka.source).to eq(:unknown_config) }
+      it { assert_equal :unknown_config, config_from_rd_kafka.source }
     end
   end
 
   describe "#to_native_hash" do
-    subject(:native_hash) { config.to_native_hash }
+    let(:native_hash) { config.to_native_hash }
 
     it "returns a hash with name and value" do
-      expect(native_hash[:name]).to eq(name)
-      expect(native_hash[:value]).to eq(value)
+      assert_equal config_name, native_hash[:name]
+      assert_equal config_value, native_hash[:value]
     end
   end
 end

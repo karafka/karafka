@@ -40,8 +40,6 @@ module Karafka
         class JobsQueue < Karafka::Processing::ConsumerGroups::JobsQueue
           include Core::Helpers::Time
 
-          attr_accessor :in_processing
-
           # How long should we keep async lock (31 years)
           WAIT_TIMEOUT = 10_000_000_000
 
