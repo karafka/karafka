@@ -38,6 +38,16 @@ module Karafka
             # define them on the consumer group.
             # This module adds extra methods needed there to make it work
             module Group
+              # This method sets up the extra instance variables to nil before calling
+              # the parent class initializer. The explicit initialization
+              # to nil is included as an optimization for Ruby's object shapes system,
+              # which improves memory layout and access performance.
+              def initialize(...)
+                @segment_id = nil
+                @segment_origin = nil
+                super
+              end
+
               # @return [Config] parallel segments config
               def parallel_segments
                 # We initialize it as disabled if not configured by the user
@@ -77,21 +87,30 @@ module Karafka
                 parallel_segments.active?
               end
 
-              # @return [Integer] id of the segment (0 or bigger) or -1 if parallel segments are not
-              #   active
-              def segment_id
-                return @segment_id if @segment_id
+              # Saves the origin consumer group name and the id of a given parallel segment
+              #
+              # @param origin [String] name of the consumer group from which the segment was built
+              # @param id [Integer] id of the given segment
+              #
+              # @private
+              #
+              # @note The segment name alone is ambiguous when the merge key contains only digits:
+              #   `"app" + "1" + "1"` and `"app1" + "1" + "1"` both build `"app11"`, so the id and
+              #   the origin cannot be recovered from it.
+              def assign_segment(origin, id)
+                @segment_origin = origin
+                @segment_id = id
+              end
 
-                @segment_id = if parallel_segments?
-                  name.split(parallel_segments.merge_key).last.to_i
-                else
-                  -1
-                end
+              # @return [Integer] id of the segment (0 or bigger) or -1 when this consumer group
+              #   is not a parallel segment
+              def segment_id
+                @segment_id || -1
               end
 
               # @return [String] original segment consumer group name
               def segment_origin
-                name.delete_suffix("#{parallel_segments.merge_key}#{segment_id}")
+                @segment_origin || name
               end
 
               # @return [Hash] consumer group setup with the parallel segments definition in it

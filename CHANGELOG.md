@@ -116,6 +116,7 @@
 - [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
 - [Fix] Trap `SIGUSR1` under its real name in `Karafka::Process`: the callback is now `on_sigusr1`. The former `on_siguser1` made `supervise` raise `ArgumentError`.
 - [Fix] [Pro] Use the right origin consumer group in `karafka parallel_segments distribute` and `collapse` when the consumer group id contains the `merge_key` (e.g. `orders-parallel-svc`).
+- [Fix] [Pro] Use the right parallel segment id and origin consumer group when the parallel segments `merge_key` contains only digits (e.g. `merge_key: "1"`).
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

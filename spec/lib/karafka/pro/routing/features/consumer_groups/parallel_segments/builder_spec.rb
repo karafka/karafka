@@ -124,6 +124,15 @@ RSpec.describe_current do
           instance_double(Karafka::Routing::Proxy, target: temp_target)
         end
 
+        let(:segment_groups) do
+          (0...segments_count).map do |i|
+            instance_double(
+              Karafka::Routing::ConsumerGroups::Group,
+              name: "test-group-parallel-#{i}"
+            )
+          end
+        end
+
         before do
           allow(Karafka::Routing::ConsumerGroups::Group)
             .to receive(:new)
@@ -134,20 +143,20 @@ RSpec.describe_current do
             .with(temp_consumer_group, &proxy_block)
             .and_return(temp_proxy)
 
-          segments_count.times do |i|
-            group_name = "test-group-parallel-#{i}"
-            segment_group = instance_double(Karafka::Routing::ConsumerGroups::Group, name: group_name)
+          segment_groups.each_with_index do |segment_group, i|
             segment_proxy = instance_double(Karafka::Routing::Proxy, target: segment_group)
 
             allow(Karafka::Routing::ConsumerGroups::Group)
               .to receive(:new)
-              .with(group_name)
+              .with("test-group-parallel-#{i}")
               .and_return(segment_group)
 
             allow(Karafka::Routing::Proxy)
               .to receive(:new)
               .with(segment_group, &proxy_block)
               .and_return(segment_proxy)
+
+            allow(segment_group).to receive(:assign_segment)
           end
         end
 
@@ -155,6 +164,15 @@ RSpec.describe_current do
           allow(builder).to receive(:<<)
           builder.consumer_group("test-group", &proxy_block)
           expect(builder).to have_received(:<<).exactly(segments_count).times
+        end
+
+        it "assigns the origin and the id to each of the segment groups" do
+          allow(builder).to receive(:<<)
+          builder.consumer_group("test-group", &proxy_block)
+
+          segment_groups.each_with_index do |segment_group, i|
+            expect(segment_group).to have_received(:assign_segment).with("test-group", i)
+          end
         end
 
         it "uses the merge key in the group names" do
@@ -195,6 +213,8 @@ RSpec.describe_current do
               .to receive(:new)
               .with(segment_group, &proxy_block)
               .and_return(segment_proxy)
+
+            allow(segment_group).to receive(:assign_segment)
           end
 
           # Execute the action
@@ -204,6 +224,49 @@ RSpec.describe_current do
           expect(consumer_group_class_spy).to have_received(:new).with("test-group-parallel-0")
           expect(consumer_group_class_spy).to have_received(:new).with("test-group-parallel-1")
           expect(consumer_group_class_spy).to have_received(:new).with("test-group-parallel-2")
+        end
+      end
+    end
+
+    context "with a real builder and real groups" do
+      subject(:builder) { Karafka::App.config.internal.routing.builder.class.new }
+
+      after { builder.clear }
+
+      %w[-parallel- -seg- 0 1 11].each do |key|
+        context "when the merge_key is #{key.inspect}" do
+          let(:origin) { (key == "-seg-") ? "orders-seg-svc" : "orders" }
+
+          before do
+            group_name = origin
+            merge_key = key
+
+            builder.draw do
+              consumer_group group_name do
+                parallel_segments(
+                  count: 3,
+                  merge_key: merge_key,
+                  partitioner: ->(message) { message.key }
+                )
+
+                topic "test" do
+                  consumer Class.new(Karafka::BaseConsumer)
+                end
+              end
+            end
+          end
+
+          it "builds the segment names out of the origin, the merge_key and the index" do
+            expect(builder.map(&:name)).to eq((0..2).map { |i| "#{origin}#{key}#{i}" })
+          end
+
+          it "assigns each segment its id" do
+            expect(builder.map(&:segment_id)).to eq([0, 1, 2])
+          end
+
+          it "assigns each segment the origin consumer group name" do
+            expect(builder.map(&:segment_origin).uniq).to eq([origin])
+          end
         end
       end
     end
