@@ -95,8 +95,8 @@ module Karafka
               # @private
               #
               # @note The segment name alone is ambiguous when the merge key contains only digits:
-              #   `"app" + "1" + "1"` and `"app1" + "1" + "1"` both build `"app11"`, so the id and
-              #   the origin cannot be recovered from it.
+              #   with key `"1"`, the origin `"app"` with id `11` and the origin `"app1"` with id
+              #   `1` both build `"app111"`, so the id and the origin cannot be recovered from it.
               def assign_segment(origin, id)
                 @segment_origin = origin
                 @segment_id = id
