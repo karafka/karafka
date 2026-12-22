@@ -558,4 +558,63 @@ RSpec.describe_current do
     it { expect(manager.markable.first.offset).to eq(9) }
     it { expect(manager.markable.last).to eq("b") }
   end
+
+  context "when marking the last offset after a group re-registers an earlier offset" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([30])
+      manager.register([29, 30, 38])
+
+      manager.mark(OpenStruct.new(offset: 38), "")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(38) }
+    it { expect(manager.markable.last).to eq("") }
+  end
+
+  context "when marking an unsorted group after marking until one of its offsets" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([102, 100, 81])
+
+      manager.mark_until(OpenStruct.new(offset: 101), nil)
+      manager.mark(OpenStruct.new(offset: 81), nil)
+    end
+
+    it { expect(manager.markable.first.offset).to eq(102) }
+    it { expect(manager.markable.last).to be_nil }
+  end
+
+  context "when a later string mark fills a walked offset re-marked with no metadata" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([200])
+      manager.register([196, 202, 203])
+
+      manager.mark(OpenStruct.new(offset: 202), "b")
+      manager.mark(OpenStruct.new(offset: 196), nil)
+      manager.mark(OpenStruct.new(offset: 203), "a")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(196) }
+    it { expect(manager.markable.last).to eq("a") }
+  end
+
+  context "when re-marking the same offset with no metadata and then with a string" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([8])
+      manager.register([7, 9])
+
+      manager.mark(OpenStruct.new(offset: 9), nil)
+      manager.mark(OpenStruct.new(offset: 9), "a")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(7) }
+    it { expect(manager.markable.last).to eq("a") }
+  end
 end
