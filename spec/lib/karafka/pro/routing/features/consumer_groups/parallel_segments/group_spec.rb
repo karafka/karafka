@@ -113,95 +113,84 @@ RSpec.describe_current do
   end
 
   describe "#segment_id" do
-    context "when parallel segments are not active" do
-      before { consumer_group.public_send(:parallel_segments=, count: 1) }
-
-      it "returns nil" do
+    context "when a segment is not assigned" do
+      it "returns -1 even when the name ends with the merge_key and a number" do
         expect(consumer_group.segment_id).to eq(-1)
+      end
+
+      context "when parallel segments are not active" do
+        before { consumer_group.public_send(:parallel_segments=, count: 1) }
+
+        it "returns -1" do
+          expect(consumer_group.segment_id).to eq(-1)
+        end
       end
     end
 
-    context "when parallel segments are active" do
+    context "when a segment is assigned" do
       before do
-        consumer_group.public_send(:parallel_segments=, count: 5)
-        allow(consumer_group).to receive(:name).and_return("test-group")
+        allow(consumer_group).to receive(:name).and_return("app11")
+        consumer_group.public_send(:parallel_segments=, count: 2, merge_key: "1")
+        consumer_group.assign_segment("app", 1)
       end
 
-      it "returns consumer group name with segment index appended using merge_key" do
-        expect(consumer_group.segment_id).to eq(0)
+      it "returns the assigned id" do
+        expect(consumer_group.segment_id).to eq(1)
+      end
+    end
+
+    context "when a segment with the default merge_key is assigned" do
+      before do
+        allow(consumer_group).to receive(:name).and_return("test-group-parallel-2")
+        consumer_group.public_send(:parallel_segments=, count: 3)
+        consumer_group.assign_segment("test-group", 2)
       end
 
-      it "uses custom merge_key when specified" do
-        consumer_group.public_send(:parallel_segments=, count: 5, merge_key: "--seg--")
-        expect(consumer_group.segment_id).to eq(0)
+      it "returns the assigned id" do
+        expect(consumer_group.segment_id).to eq(2)
       end
     end
   end
 
   describe "#segment_origin" do
-    context "when group name does not contain merge_key" do
+    context "when a segment is not assigned" do
+      it "returns the group name" do
+        expect(consumer_group.segment_origin).to eq("test-group-parallel-1")
+      end
+
+      context "when the name contains the merge_key" do
+        before do
+          allow(consumer_group).to receive(:name).and_return("original-parallel-group")
+          consumer_group.public_send(:parallel_segments=, count: 3)
+        end
+
+        it "returns the full group name" do
+          expect(consumer_group.segment_origin).to eq("original-parallel-group")
+        end
+      end
+    end
+
+    context "when a segment is assigned" do
       before do
-        allow(consumer_group).to receive(:name).and_return("original-group")
+        allow(consumer_group).to receive(:name).and_return("app11")
+        consumer_group.public_send(:parallel_segments=, count: 2, merge_key: "1")
+        consumer_group.assign_segment("app", 1)
+      end
+
+      it "returns the assigned origin" do
+        expect(consumer_group.segment_origin).to eq("app")
+      end
+    end
+
+    context "when a segment with the default merge_key is assigned" do
+      before do
+        allow(consumer_group).to receive(:name).and_return("orders-parallel-svc-parallel-2")
         consumer_group.public_send(:parallel_segments=, count: 3)
+        consumer_group.assign_segment("orders-parallel-svc", 2)
       end
 
-      it "returns the original group name" do
-        expect(consumer_group.segment_origin).to eq("original-group")
-      end
-    end
-
-    context "when group name contains default merge_key" do
-      before do
-        allow(consumer_group).to receive(:name).and_return("original-group-parallel-2")
-        consumer_group.public_send(:parallel_segments=, count: 3)
-      end
-
-      it "returns the group name without segment part" do
-        expect(consumer_group.segment_origin).to eq("original-group")
-      end
-    end
-
-    context "when group name contains custom merge_key" do
-      before do
-        allow(consumer_group).to receive(:name).and_return("original-group--custom--2")
-        consumer_group.public_send(:parallel_segments=, count: 3, merge_key: "--custom--")
-      end
-
-      it "returns the group name without segment part" do
-        expect(consumer_group.segment_origin).to eq("original-group")
-      end
-    end
-
-    context "when merge_key appears multiple times in the name" do
-      before do
-        allow(consumer_group).to receive(:name).and_return("original-parallel-group-parallel-2")
-        consumer_group.public_send(:parallel_segments=, count: 3)
-      end
-
-      it "returns the group name without the last segment part" do
-        expect(consumer_group.segment_origin).to eq("original-parallel-group")
-      end
-    end
-
-    context "when custom merge_key appears multiple times in the name" do
-      before do
-        allow(consumer_group).to receive(:name).and_return("orders-seg-svc-seg-2")
-        consumer_group.public_send(:parallel_segments=, count: 3, merge_key: "-seg-")
-      end
-
-      it "returns the group name without the last segment part" do
-        expect(consumer_group.segment_origin).to eq("orders-seg-svc")
-      end
-    end
-
-    context "when parallel segments are not active and the name contains the merge_key" do
-      before do
-        allow(consumer_group).to receive(:name).and_return("original-parallel-group")
-        consumer_group.public_send(:parallel_segments=, count: 1)
-      end
-
-      it "returns the full group name" do
-        expect(consumer_group.segment_origin).to eq("original-parallel-group")
+      it "returns the assigned origin" do
+        expect(consumer_group.segment_origin).to eq("orders-parallel-svc")
       end
     end
   end
