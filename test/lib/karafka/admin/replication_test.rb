@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe Karafka::Admin::Replication do
+describe_current do
   let(:topic_name) { "test-topic" }
   let(:mock_topic_info) do
     {
@@ -58,9 +58,12 @@ RSpec.describe Karafka::Admin::Replication do
 
   describe ".plan" do
     before do
-      allow_any_instance_of(described_class).to receive(:fetch_topic_info)
-        .with(topic_name).and_return(mock_topic_info)
-      allow_any_instance_of(described_class).to receive(:fetch_cluster_info).and_return(
+      described_class
+        .any_instance
+        .stubs(:fetch_topic_info)
+        .with(topic_name)
+        .returns(mock_topic_info)
+      described_class.any_instance.stubs(:fetch_cluster_info).returns(
         {
           brokers: mock_cluster_info.brokers.map do |broker|
             { node_id: broker.node_id, host: "#{broker.host}:#{broker.port}" }
@@ -73,88 +76,86 @@ RSpec.describe Karafka::Admin::Replication do
       let(:plan) { described_class.plan(topic: topic_name, to: 3) }
 
       it "returns a Replication object" do
-        expect(plan).to be_a(described_class)
+        assert_kind_of described_class, plan
       end
 
       it "correctly identifies current and target replication factors" do
-        expect(plan.current_replication_factor).to eq(2)
-        expect(plan.target_replication_factor).to eq(3)
-        expect(plan.topic).to eq(topic_name)
+        assert_equal 2, plan.current_replication_factor
+        assert_equal 3, plan.target_replication_factor
+        assert_equal topic_name, plan.topic
       end
 
       it "generates partition assignments with additional replicas" do
         assignments = plan.partitions_assignment
-        expect(assignments[0]).to include(1, 2) # Original replicas
-        expect(assignments[0].size).to eq(3) # Now has 3 replicas
-        expect(assignments[1]).to include(2, 3) # Original replicas
-        expect(assignments[1].size).to eq(3) # Now has 3 replicas
+        # Original replicas
+        assert_includes assignments[0], 1
+        assert_includes assignments[0], 2
+        assert_equal 3, assignments[0].size # Now has 3 replicas
+        # Original replicas
+        assert_includes assignments[1], 2
+        assert_includes assignments[1], 3
+        assert_equal 3, assignments[1].size # Now has 3 replicas
       end
 
       it "generates valid reassignment JSON" do
         json_data = JSON.parse(plan.reassignment_json)
-        expect(json_data["version"]).to eq(1)
-        expect(json_data["partitions"]).to be_an(Array)
-        expect(json_data["partitions"].size).to eq(2)
+        assert_equal 1, json_data["version"]
+        assert_kind_of Array, json_data["partitions"]
+        assert_equal 2, json_data["partitions"].size
 
         partition_0 = json_data["partitions"].find { |p| p["partition"] == 0 }
-        expect(partition_0["topic"]).to eq(topic_name)
-        expect(partition_0["replicas"].size).to eq(3)
+        assert_equal topic_name, partition_0["topic"]
+        assert_equal 3, partition_0["replicas"].size
       end
 
       it "includes execution commands" do
         commands = plan.execution_commands
-        expect(commands).to have_key(:generate)
-        expect(commands).to have_key(:execute)
-        expect(commands).to have_key(:verify)
+        assert_includes commands, :generate
+        assert_includes commands, :execute
+        assert_includes commands, :verify
 
-        expect(commands[:execute]).to include("kafka-reassign-partitions.sh")
-        expect(commands[:execute]).to include("--execute")
+        assert_includes commands[:execute], "kafka-reassign-partitions.sh"
+        assert_includes commands[:execute], "--execute"
       end
 
       it "provides step-by-step instructions" do
-        expect(plan.steps).to be_an(Array)
-        expect(plan.steps.join(" ")).to include("export")
-        expect(plan.steps.join(" ")).to include("execute")
-        expect(plan.steps.join(" ")).to include("verify")
+        assert_kind_of Array, plan.steps
+        assert_includes plan.steps.join(" "), "export"
+        assert_includes plan.steps.join(" "), "execute"
+        assert_includes plan.steps.join(" "), "verify"
       end
 
       it "generates informative summary" do
         summary = plan.summary
-        expect(summary).to include(topic_name)
-        expect(summary).to include("Current replication factor: 2")
-        expect(summary).to include("Target replication factor: 3")
-        expect(summary).to include("Total partitions: 2")
+        assert_includes summary, topic_name
+        assert_includes summary, "Current replication factor: 2"
+        assert_includes summary, "Target replication factor: 3"
+        assert_includes summary, "Total partitions: 2"
       end
     end
 
     context "when target replication factor is not higher than current" do
       it "raises InvalidArgumentError for equal replication factor" do
-        expect do
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
           described_class.plan(topic: topic_name, to: 2)
-        end.to raise_error(
-          Karafka::Errors::InvalidArgumentError,
-          /target replication factor must be higher than current/
-        )
+        end
+        assert_match(/target replication factor must be higher than current/, error.message)
       end
 
       it "raises InvalidArgumentError for lower replication factor" do
-        expect do
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
           described_class.plan(topic: topic_name, to: 1)
-        end.to raise_error(
-          Karafka::Errors::InvalidArgumentError,
-          /target replication factor must be higher than current/
-        )
+        end
+        assert_match(/target replication factor must be higher than current/, error.message)
       end
     end
 
     context "when target replication factor exceeds available brokers" do
       it "raises InvalidArgumentError" do
-        expect do
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
           described_class.plan(topic: topic_name, to: 5)
-        end.to raise_error(
-          Karafka::Errors::InvalidArgumentError,
-          /target replication factor cannot exceed available broker count/
-        )
+        end
+        assert_match(/target replication factor cannot exceed available broker count/, error.message)
       end
     end
 
@@ -169,24 +170,22 @@ RSpec.describe Karafka::Admin::Replication do
       let(:plan) { described_class.plan(topic: topic_name, to: 3, brokers: manual_brokers) }
 
       it "uses the specified broker assignments" do
-        expect(plan.partitions_assignment).to eq(manual_brokers)
+        assert_equal manual_brokers, plan.partitions_assignment
       end
 
       it "returns a valid Replication object" do
-        expect(plan).to be_a(described_class)
-        expect(plan.target_replication_factor).to eq(3)
+        assert_kind_of described_class, plan
+        assert_equal 3, plan.target_replication_factor
       end
 
       context "when manual assignment is missing partitions" do
         let(:incomplete_brokers) { { 0 => [1, 2, 3] } }
 
         it "raises InvalidArgumentError" do
-          expect do
+          error = assert_raises(Karafka::Errors::InvalidArgumentError) do
             described_class.plan(topic: topic_name, to: 3, brokers: incomplete_brokers)
-          end.to raise_error(
-            Karafka::Errors::InvalidArgumentError,
-            /manual assignment missing partitions/
-          )
+          end
+          assert_match(/manual assignment missing partitions/, error.message)
         end
       end
 
@@ -199,12 +198,10 @@ RSpec.describe Karafka::Admin::Replication do
         end
 
         it "raises InvalidArgumentError" do
-          expect do
+          error = assert_raises(Karafka::Errors::InvalidArgumentError) do
             described_class.plan(topic: topic_name, to: 3, brokers: wrong_count_brokers)
-          end.to raise_error(
-            Karafka::Errors::InvalidArgumentError,
-            /partition broker count does not match target replication factor/
-          )
+          end
+          assert_match(/partition broker count does not match target replication factor/, error.message)
         end
       end
 
@@ -217,12 +214,10 @@ RSpec.describe Karafka::Admin::Replication do
         end
 
         it "raises InvalidArgumentError" do
-          expect do
+          error = assert_raises(Karafka::Errors::InvalidArgumentError) do
             described_class.plan(topic: topic_name, to: 3, brokers: duplicate_brokers)
-          end.to raise_error(
-            Karafka::Errors::InvalidArgumentError,
-            /partition has duplicate brokers/
-          )
+          end
+          assert_match(/partition has duplicate brokers/, error.message)
         end
       end
 
@@ -235,12 +230,10 @@ RSpec.describe Karafka::Admin::Replication do
         end
 
         it "raises InvalidArgumentError" do
-          expect do
+          error = assert_raises(Karafka::Errors::InvalidArgumentError) do
             described_class.plan(topic: topic_name, to: 3, brokers: invalid_brokers)
-          end.to raise_error(
-            Karafka::Errors::InvalidArgumentError,
-            /partition references non-existent brokers/
-          )
+          end
+          assert_match(/partition references non-existent brokers/, error.message)
         end
       end
     end
@@ -248,9 +241,12 @@ RSpec.describe Karafka::Admin::Replication do
 
   describe ".rebalance" do
     before do
-      allow_any_instance_of(described_class).to receive(:fetch_topic_info)
-        .with(topic_name).and_return(mock_topic_info)
-      allow_any_instance_of(described_class).to receive(:fetch_cluster_info).and_return(
+      described_class
+        .any_instance
+        .stubs(:fetch_topic_info)
+        .with(topic_name)
+        .returns(mock_topic_info)
+      described_class.any_instance.stubs(:fetch_cluster_info).returns(
         {
           brokers: mock_cluster_info.brokers.map do |broker|
             { node_id: broker.node_id, host: "#{broker.host}:#{broker.port}" }
@@ -262,9 +258,9 @@ RSpec.describe Karafka::Admin::Replication do
     it "generates a rebalancing plan without changing replication factor" do
       plan = described_class.rebalance(topic: topic_name)
 
-      expect(plan.current_replication_factor).to eq(2)
-      expect(plan.target_replication_factor).to eq(2)
-      expect(plan.partitions_assignment.values.all? { |replicas| replicas.size == 2 }).to be(true)
+      assert_equal 2, plan.current_replication_factor
+      assert_equal 2, plan.target_replication_factor
+      assert_same true, plan.partitions_assignment.values.all? { |replicas| replicas.size == 2 }
     end
   end
 
@@ -276,13 +272,13 @@ RSpec.describe Karafka::Admin::Replication do
     it "exports JSON to specified file" do
       file_path = plan_instance.export_to_file(temp_file.path)
 
-      expect(file_path).to eq(temp_file.path)
-      expect(File.exist?(temp_file.path)).to be(true)
+      assert_equal temp_file.path, file_path
+      assert_same true, File.exist?(temp_file.path)
 
       content = File.read(temp_file.path)
       json_data = JSON.parse(content)
-      expect(json_data["version"]).to eq(1)
-      expect(json_data["partitions"]).to be_an(Array)
+      assert_equal 1, json_data["version"]
+      assert_kind_of Array, json_data["partitions"]
     end
   end
 
@@ -290,7 +286,7 @@ RSpec.describe Karafka::Admin::Replication do
     it "generates valid Kafka topics-to-move JSON format" do
       json_data = JSON.parse(plan_instance.topics_to_move_json)
 
-      expect(json_data).to eq("version" => 1, "topics" => [{ "topic" => topic_name }])
+      assert_equal({ "version" => 1, "topics" => [{ "topic" => topic_name }] }, json_data)
     end
   end
 
@@ -302,12 +298,12 @@ RSpec.describe Karafka::Admin::Replication do
     it "exports topics-to-move JSON to specified file" do
       file_path = plan_instance.export_topics_to_move_file(temp_file.path)
 
-      expect(file_path).to eq(temp_file.path)
-      expect(File.exist?(temp_file.path)).to be(true)
+      assert_equal temp_file.path, file_path
+      assert_same true, File.exist?(temp_file.path)
 
       json_data = JSON.parse(File.read(temp_file.path))
-      expect(json_data["version"]).to eq(1)
-      expect(json_data["topics"]).to eq([{ "topic" => topic_name }])
+      assert_equal 1, json_data["version"]
+      assert_equal [{ "topic" => topic_name }], json_data["topics"]
     end
   end
 
@@ -315,12 +311,12 @@ RSpec.describe Karafka::Admin::Replication do
     it "provides comprehensive plan summary" do
       summary = plan_instance.summary
 
-      expect(summary).to include("test-topic")
-      expect(summary).to include("Current replication factor: 2")
-      expect(summary).to include("Target replication factor: 3")
-      expect(summary).to include("Total partitions: 2")
-      expect(summary).to include("Available brokers: 3")
-      expect(summary).to include("increase replication by adding 1 replica")
+      assert_includes summary, "test-topic"
+      assert_includes summary, "Current replication factor: 2"
+      assert_includes summary, "Target replication factor: 3"
+      assert_includes summary, "Total partitions: 2"
+      assert_includes summary, "Available brokers: 3"
+      assert_includes summary, "increase replication by adding 1 replica"
     end
   end
 
@@ -328,14 +324,17 @@ RSpec.describe Karafka::Admin::Replication do
     it "generates valid Kafka reassignment JSON format" do
       json_data = JSON.parse(plan_instance.reassignment_json)
 
-      expect(json_data).to include("version" => 1, "partitions" => anything)
-      expect(json_data["partitions"]).to be_an(Array)
-      expect(json_data["partitions"].size).to eq(2)
+      assert_equal 1, json_data["version"]
+      assert_includes json_data, "partitions"
+      assert_kind_of Array, json_data["partitions"]
+      assert_equal 2, json_data["partitions"].size
 
       partition_data = json_data["partitions"].first
-      expect(partition_data).to include("topic", "partition", "replicas")
-      expect(partition_data["topic"]).to eq(topic_name)
-      expect(partition_data["replicas"]).to be_an(Array)
+      assert_includes partition_data, "topic"
+      assert_includes partition_data, "partition"
+      assert_includes partition_data, "replicas"
+      assert_equal topic_name, partition_data["topic"]
+      assert_kind_of Array, partition_data["replicas"]
     end
   end
 
@@ -343,25 +342,30 @@ RSpec.describe Karafka::Admin::Replication do
     it "provides all necessary Kafka commands" do
       commands = plan_instance.execution_commands
 
-      expect(commands).to include(:generate, :execute, :verify)
+      assert_includes commands, :generate
+      assert_includes commands, :execute
+      assert_includes commands, :verify
 
       commands.each_value do |command|
-        expect(command).to include("kafka-reassign-partitions.sh")
-        expect(command).to include("--bootstrap-server")
+        assert_includes command, "kafka-reassign-partitions.sh"
+        assert_includes command, "--bootstrap-server"
       end
 
-      expect(commands[:generate]).to include("--topics-to-move-json-file")
-      expect(commands[:generate]).to include("--broker-list")
-      expect(commands[:execute]).to include("--reassignment-json-file")
-      expect(commands[:verify]).to include("--reassignment-json-file")
+      assert_includes commands[:generate], "--topics-to-move-json-file"
+      assert_includes commands[:generate], "--broker-list"
+      assert_includes commands[:execute], "--reassignment-json-file"
+      assert_includes commands[:verify], "--reassignment-json-file"
     end
   end
 
   describe "Karafka::Admin.plan_topic_replication" do
     before do
-      allow_any_instance_of(described_class).to receive(:fetch_topic_info)
-        .with(topic_name).and_return(mock_topic_info)
-      allow_any_instance_of(described_class).to receive(:fetch_cluster_info).and_return(
+      described_class
+        .any_instance
+        .stubs(:fetch_topic_info)
+        .with(topic_name)
+        .returns(mock_topic_info)
+      described_class.any_instance.stubs(:fetch_cluster_info).returns(
         {
           brokers: mock_cluster_info.brokers.map do |broker|
             { node_id: broker.node_id, host: "#{broker.host}:#{broker.port}" }
@@ -373,9 +377,9 @@ RSpec.describe Karafka::Admin::Replication do
     it "delegates to Replication correctly" do
       result = Karafka::Admin.plan_topic_replication(topic: topic_name, replication_factor: 3)
 
-      expect(result).to be_a(described_class)
-      expect(result.topic).to eq(topic_name)
-      expect(result.target_replication_factor).to eq(3)
+      assert_kind_of described_class, result
+      assert_equal topic_name, result.topic
+      assert_equal 3, result.target_replication_factor
     end
 
     it "passes manual broker assignments when provided" do
@@ -387,8 +391,8 @@ RSpec.describe Karafka::Admin::Replication do
         brokers: manual_brokers
       )
 
-      expect(result).to be_a(described_class)
-      expect(result.partitions_assignment).to eq(manual_brokers)
+      assert_kind_of described_class, result
+      assert_equal manual_brokers, result.partitions_assignment
     end
   end
 end
