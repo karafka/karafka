@@ -116,6 +116,7 @@
 - [Fix] [Pro] Report a partition assigned to more than one swarm direct-assignment node as a validation error (e.g. `swarm(nodes: { 0 => 0..2, 1 => 2..4 })`).
 - [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
 - [Fix] Trap `SIGUSR1` under its real name in `Karafka::Process`: the callback is now `on_sigusr1`. The former `on_siguser1` made `supervise` raise `ArgumentError`.
+- [Fix] [Pro] The `app.stopping.error` report now carries a frozen snapshot of the jobs in processing, not the live Hash that workers were still changing. Enqueuing the first job of a subscription group while that report is built no longer raises `can't add a new key into hash during iteration`.
 - [Fix] [Pro] Use the right origin consumer group in `karafka parallel_segments distribute` and `collapse` when the consumer group id contains the `merge_key` (e.g. `orders-parallel-svc`).
 
 ## 2.6.1 (2026-08-24)
