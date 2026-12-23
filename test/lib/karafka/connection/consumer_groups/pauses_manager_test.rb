@@ -53,6 +53,69 @@ describe_current do
         assert_equal [[topic, partition]], yielded
       end
     end
+
+    context "when only some of the paused partitions are expired" do
+      let(:other_topic) { build(:routing_topic) }
+
+      before do
+        manager.fetch(topic, 1).pause(100_000)
+        manager.fetch(topic, 2).pause(100_000)
+        manager.fetch(topic, 2).expire
+        manager.fetch(other_topic, 3).pause(100_000)
+        manager.fetch(other_topic, 3).expire
+      end
+
+      it "expect to resume and yield only the expired ones" do
+        manager.resume { |*args| yielded << args }
+
+        assert_equal [[topic, 2], [other_topic, 3]], yielded
+        assert_same true, manager.fetch(topic, 1).paused?
+        assert_same false, manager.fetch(topic, 2).paused?
+        assert_same false, manager.fetch(other_topic, 3).paused?
+      end
+    end
+
+    context "when a new pause starts right after the expiry check" do
+      before do
+        fetched_pause.pause(100_000)
+        fetched_pause.expire
+
+        fetched_pause.stubs(:expired?).with do
+          fetched_pause.hold
+
+          true
+        end.returns(true)
+      end
+
+      it "expect not to resume it nor to yield" do
+        manager.resume { |*args| yielded << args }
+
+        assert_empty yielded
+        assert_same true, fetched_pause.paused?
+      end
+    end
+
+    context "when a pause starts from another thread while we yield" do
+      let(:pausing) { [] }
+
+      before do
+        fetched_pause.pause(100_000)
+        fetched_pause.expire
+      end
+
+      it "expect it to wait until the yield ends and to stay paused" do
+        manager.resume do
+          pausing << Thread.new { fetched_pause.pause(100_000) }
+
+          assert_nil pausing.first.join(0.2)
+        end
+
+        pausing.each(&:join)
+
+        assert_same true, fetched_pause.paused?
+        assert_same false, fetched_pause.expired?
+      end
+    end
   end
 
   describe "#revoke" do
