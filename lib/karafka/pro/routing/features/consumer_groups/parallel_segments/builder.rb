@@ -59,6 +59,7 @@ module Karafka
                     config.count.times do |i|
                       sub_name = [group_id, config.merge_key, i.to_s].join
                       sub_group = Karafka::Routing::ConsumerGroups::Group.new(sub_name)
+                      sub_group.assign_segment(group_id.to_s, i)
                       self << Karafka::Routing::Proxy.new(sub_group, &block).target
                     end
                   # If not parallel segments are not active we go with the default flow
