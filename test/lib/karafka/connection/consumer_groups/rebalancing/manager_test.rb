@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 describe_current do
-  let(:manager) { described_class.new(subscription_group_id, buffer) }
+  let(:manager) { described_class.new(subscription_group_id) }
 
   let(:partition1) { Rdkafka::Consumer::Partition.new(1, "topic_name") }
   let(:partition2) { Rdkafka::Consumer::Partition.new(4, "topic_name") }
@@ -9,7 +9,6 @@ describe_current do
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:subscription_group_id) { subscription_group.id }
   let(:event) { { subscription_group_id: subscription_group_id, tpl: partitions } }
-  let(:buffer) { Karafka::Connection::RawMessagesBuffer.new }
 
   describe "#revoked_partitions, #on_rebalance_partitions_revoked and #changed?" do
     it { assert_same false, manager.active? }
