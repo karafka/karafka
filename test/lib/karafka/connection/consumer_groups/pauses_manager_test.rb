@@ -75,6 +75,35 @@ describe_current do
       end
     end
 
+    context "when there are many partitions and none has an expired pause" do
+      let(:pauses) { Array.new(100) { |i| manager.fetch(topic, i) } }
+
+      let(:allocated) do
+        # Warm up, so one-time allocations are not counted
+        manager.resume { nil }
+
+        before = GC.stat(:total_allocated_objects)
+        manager.resume { nil }
+        GC.stat(:total_allocated_objects) - before
+      end
+
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+
+        pauses
+      end
+
+      it "expect not to allocate per partition that is not paused" do
+        assert_operator allocated, :<, 10
+      end
+
+      it "expect not to allocate per paused partition" do
+        pauses.each { |pause| pause.pause(100_000) }
+
+        assert_operator allocated, :<, 10
+      end
+    end
+
     context "when a new pause starts right after the expiry check" do
       before do
         fetched_pause.pause(100_000)
