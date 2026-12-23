@@ -62,7 +62,8 @@ module Karafka
           @closed = false
           @subscription_group = subscription_group
           @buffer = RawMessagesBuffer.new
-          @rebalance_manager = RebalanceManager.new(@subscription_group, @buffer)
+          @rebalance_manager = RebalanceManager.new(@subscription_group.id)
+          @rebalance_buffer_cleaner = RebalanceBufferCleaner.new(@subscription_group, @buffer)
           @poll_error_classifier = PollErrorClassifier.new(
             auto_create_topics: Karafka::Core::Helpers::Kafka::Config.enabled?(
               @subscription_group.kafka[:"allow.auto.create.topics"]

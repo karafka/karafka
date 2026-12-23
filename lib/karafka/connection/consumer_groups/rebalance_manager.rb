@@ -6,12 +6,13 @@ module Karafka
     # connection mode and rebalance handling driven by the consumer group protocol). Parallel
     # `ShareGroups` will live next to this namespace once KIP-932 lands.
     module ConsumerGroups
-      # Manager for tracking changes in the partitions assignment after the assignment is done and
-      # for ensuring, that proper buffer related operations that may be impacted by the rebalance
-      # state are applied.
+      # Manager for tracking changes in the partitions assignment after the assignment is done.
       #
       # We need tracking of those to clean up consumers that will no longer process given
       # partitions as they were taken away.
+      #
+      # @note It only tracks the state. Removing messages impacted by a rebalance from the buffer is
+      #   the responsibility of the `RebalanceBufferCleaner`
       #
       # @note Since this does not happen really often, we try to stick with same objects for the
       #   empty states most of the time, so we don't create many objects during the manager life
@@ -35,17 +36,14 @@ module Karafka
 
         private_constant :EMPTY_ARRAY
 
-        # @param subscription_group [Karafka::Routing::SubscriptionGroup] subscription group
-        # @param buffer [Karafka::Connection::RawMessagesBuffer]
+        # @param subscription_group_id [String] subscription group id
         # @return [RebalanceManager]
-        def initialize(subscription_group, buffer)
+        def initialize(subscription_group_id)
           @assigned_partitions = {}
           @revoked_partitions = {}
           @changed = false
           @active = false
-          @subscription_group_id = subscription_group.id
-          @eager = eager?(subscription_group.kafka)
-          @buffer = buffer
+          @subscription_group_id = subscription_group_id
 
           # Connects itself to the instrumentation pipeline so rebalances can be tracked
           Karafka.monitor.subscribe(self)
@@ -84,8 +82,6 @@ module Karafka
           @active = true
           @assigned_partitions = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
           @changed = true
-
-          remove_reassigned_messages if @eager
         end
 
         # Callback that kicks in inside of rdkafka, when partitions were revoked.
@@ -99,61 +95,6 @@ module Karafka
           @active = true
           @revoked_partitions = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
           @changed = true
-
-          remove_revoked_and_duplicated_messages
-        end
-
-        private
-
-        # Removes the buffered messages of the assigned partitions.
-        #
-        # librdkafka can assign an eager member's partitions again without revoking them first:
-        # a metadata change while the member waits for its assign call makes it rejoin without a
-        # revoke (`rd_kafka_cgrp_revoke_all_rejoin`, rdkafka_cgrp.c). The new assignment restarts
-        # each partition fetch from its committed offset (`rd_kafka_cgrp_assign`, rdkafka_cgrp.c),
-        # so what was taken under the previous assignment would be handed over again, going back
-        # in offsets. The callback runs before the poll that queued it returns, so messages
-        # buffered after it belong to the new assignment and stay.
-        #
-        # Incremental assigns (cooperative-sticky, KIP-848) never list partitions the member
-        # already owns (`rd_kafka_cgrp_handle_assignment_cooperative`, rdkafka_cgrp.c), so there
-        # is nothing to remove there and the ignored `__CONFLICT` return of
-        # `rd_kafka_incremental_assign` in `on_cooperative_rebalance`
-        # (patches/rdkafka/bindings.rb) could make us drop messages that are not fetched again.
-        def remove_reassigned_messages
-          @assigned_partitions.each do |topic, partitions|
-            partitions.each do |partition|
-              @buffer.delete(topic, partition)
-            end
-          end
-        end
-
-        # @param kafka [Hash] Kafka settings of the subscription group
-        # @return [Boolean] true when the subscription group rebalances eagerly
-        # @note librdkafka rejects assignor lists that mix eager and cooperative strategies
-        #   (`rd_kafka_assignor_rebalance_protocol_check`, rdkafka_assignor.c) and the KIP-848
-        #   consumer protocol is always cooperative (`rd_kafka_cgrp_rebalance_protocol`,
-        #   rdkafka_cgrp.c), so the config decides the rebalance protocol without waiting for
-        #   the first rebalance
-        def eager?(kafka)
-          return false if kafka[:"group.protocol"].to_s.casecmp?("consumer")
-          return false if kafka[:"partition.assignment.strategy"].to_s.include?("cooperative")
-
-          true
-        end
-
-        # We may have a case where in the middle of data polling, we've lost a partition.
-        # In a case like this we should remove all the pre-buffered messages from list partitions
-        # as we are no longer responsible in a given process for processing those messages and
-        # they should have been picked up by a different process.
-        def remove_revoked_and_duplicated_messages
-          @revoked_partitions.each do |topic, partitions|
-            partitions.each do |partition|
-              @buffer.delete(topic, partition)
-            end
-          end
-
-          @buffer.uniq!
         end
       end
     end
