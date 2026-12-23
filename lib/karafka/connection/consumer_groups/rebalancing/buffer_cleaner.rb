@@ -12,6 +12,9 @@ module Karafka
         #   the new assignment. Cleaning after the poll could remove it and it would not be fetched
         #   again.
         #
+        # @note It does not subscribe itself to the instrumentation pipeline. The client that
+        #   creates it does that
+        #
         # @note We have to have the subscription group id because we have a global pipeline for
         #   notifications and we need to clean only upon rebalances of our subscription group
         class BufferCleaner
@@ -22,9 +25,6 @@ module Karafka
             @subscription_group_id = subscription_group.id
             @eager = subscription_group.eager_rebalance?
             @buffer = buffer
-
-            # Connects itself to the instrumentation pipeline so rebalances can be tracked
-            Karafka.monitor.subscribe(self)
           end
 
           # Removes the buffered messages of the assigned partitions.

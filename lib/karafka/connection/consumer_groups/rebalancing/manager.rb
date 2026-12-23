@@ -17,6 +17,9 @@ module Karafka
         # @note It only tracks the state. Removing messages impacted by a rebalance from the buffer
         #   is the responsibility of the `BufferCleaner`
         #
+        # @note It does not subscribe itself to the instrumentation pipeline. The client that
+        #   creates it does that
+        #
         # @note Since this does not happen really often, we try to stick with same objects for the
         #   empty states most of the time, so we don't create many objects during the manager life
         #
@@ -47,9 +50,6 @@ module Karafka
             @changed = false
             @active = false
             @subscription_group_id = subscription_group_id
-
-            # Connects itself to the instrumentation pipeline so rebalances can be tracked
-            Karafka.monitor.subscribe(self)
           end
 
           # Resets the rebalance manager state
