@@ -65,18 +65,14 @@ module Karafka
               @real_offset = -1
               @offset_metadata_strategy = offset_metadata_strategy
               @current_offset_metadata = nil
-              # offset => offset right before it in its group (`nil` for the first one)
-              @previous = {}
+              # offset => first group that has it and its position there
+              @locations = {}
               # sorted offsets the real offset did not move past yet, `nil` when we need to rebuild
               @pending = nil
-              # was `false` (not only `nil`) ever given as metadata
-              @false_metadata = false
-              # was a marked offset given `nil` or `false` metadata, so an offset with metadata may
-              # have earlier ones without it
-              @metadata_gaps = false
-              # an offset was registered more than once or a group was not sorted: marks scan the
-              # groups as before
-              @overlap = false
+              # group => how many of its leading offsets are already marked
+              @marked_counts = Hash.new(0).compare_by_identity
+              # group => how many of its leading offsets are already marked and have metadata
+              @filled_counts = Hash.new(0).compare_by_identity
             end
 
             # Clears the manager for a next collective operation
@@ -86,11 +82,10 @@ module Karafka
               @current_offset_metadata = nil
               @marked.clear
               @real_offset = -1
-              @previous.clear
+              @locations.clear
               @pending = nil
-              @false_metadata = false
-              @metadata_gaps = false
-              @overlap = false
+              @marked_counts.clear
+              @filled_counts.clear
             end
 
             # Registers an offset group coming from one virtual consumer. In order to move the real
@@ -98,26 +93,18 @@ module Karafka
             # offsets groups independently and only materialize the end result.
             #
             # @param offsets_group [Array<Integer>] offsets from one virtual consumer
-            #
-            # @note VP registers sorted, disjoint slices of one batch. When an offset is registered
-            #   again or a group is not sorted, marks scan the groups as before until the next
-            #   `#clear`
             def register(offsets_group)
               @groups << offsets_group
 
-              previous = nil
-
-              offsets_group.each do |offset|
-                @marked[offset] = false
-
-                if @previous.key?(offset)
-                  @overlap = true
-                else
-                  @previous[offset] = previous
-                  @overlap = true if previous && offset < previous
+              offsets_group.each_with_index do |offset, position|
+                # Registering a marked offset again unmarks it, so groups need to be walked again
+                if @marked[offset]
+                  @marked_counts.clear
+                  @filled_counts.clear
                 end
 
-                previous = offset
+                @marked[offset] = false
+                @locations[offset] ||= [offsets_group, position]
               end
 
               @pending = nil
@@ -134,31 +121,26 @@ module Karafka
 
               # This case can happen when someone uses MoM and wants to mark message from a previous
               # batch as consumed. We can add it, since the real offset refresh will point to it
-              register([offset]) unless @previous.key?(offset)
+              register([offset]) unless @locations.key?(offset)
 
-              @false_metadata = true if offset_metadata == false
-              @metadata_gaps = true if !offset_metadata && @marked[offset]
+              # Removing metadata leaves a gap that a later mark with metadata has to fill
+              @filled_counts.clear if !offset_metadata && @offsets_metadata[offset]
 
               # Store metadata when we materialize the most stable offset
               @offsets_metadata[offset] = offset_metadata
               @current_offset_metadata = offset_metadata
 
-              if @overlap
-                mark_first_group_prefix(offset, offset_metadata)
-              else
-                @marked[offset] = true
+              group, position = @locations[offset]
+              counts = offset_metadata ? @filled_counts : @marked_counts
 
-                # Mark all previous messages from the same group also as virtually consumed
-                while (offset = @previous[offset])
-                  # Everything before a marked offset is marked as well, so we can stop there unless
-                  # the `||=` below could still change the metadata of an earlier one
-                  break if @marked[offset] && metadata_settled?(offset, offset_metadata)
-
-                  # Set previous messages metadata offset as the offset of higher one for overwrites
-                  # unless a different metadata were set explicitely
-                  @offsets_metadata[offset] ||= offset_metadata
-                  @marked[offset] = true
-                end
+              # Mark all previous messages from the same group also as virtually consumed, skipping
+              # the leading ones for which this would not change anything
+              counts[group].upto(position) do |index|
+                # Set previous messages metadata offset as the offset of higher one for overwrites
+                # unless a different metadata were set explicitly
+                @offsets_metadata[group[index]] ||= offset_metadata
+                @marked[group[index]] = true
+                counts[group] = index + 1
               end
 
               # Recompute the real offset representation
@@ -172,8 +154,8 @@ module Karafka
             def mark_until(message, offset_metadata)
               mark(message, offset_metadata)
 
-              # Offsets after the message keep their metadata, so earlier ones may now lack it
-              @metadata_gaps = true unless offset_metadata
+              # The loop below may remove metadata from offsets of any group
+              @filled_counts.clear unless offset_metadata
 
               @groups.each do |group|
                 group.each do |offset|
@@ -226,48 +208,6 @@ module Karafka
             end
 
             private
-
-            # Whether walking past the marked `offset` could not change the metadata of any offset
-            # before it in its group
-            #
-            # With a String, the earlier ones all have metadata already unless some marked offset
-            # was given none. With `nil`, `||=` changes nothing unless one has `false`.
-            #
-            # @note `@metadata_gaps` and `@false_metadata` stay set until `#clear`. Once
-            #   `@metadata_gaps` is set, every mark with metadata walks back to the start of its
-            #   group; once `@false_metadata` is set, every mark without metadata does
-            #
-            # @param offset [Integer] marked offset the walk reached
-            # @param offset_metadata [String, nil, false] metadata of the mark
-            # @return [Boolean]
-            def metadata_settled?(offset, offset_metadata)
-              if offset_metadata
-                @offsets_metadata[offset] && !@metadata_gaps
-              else
-                !@false_metadata
-              end
-            end
-
-            # Marks the offset and the ones before it in the first group that has it, the way all
-            # marks did before the per-offset links. Used once an offset is in more than one group
-            # or a group is not sorted.
-            #
-            # @param offset [Integer]
-            # @param offset_metadata [String, nil, false]
-            def mark_first_group_prefix(offset, offset_metadata)
-              @groups.each do |group|
-                position = group.index(offset)
-
-                next unless position
-
-                group[0..position].each do |markable_offset|
-                  @offsets_metadata[markable_offset] ||= offset_metadata
-                  @marked[markable_offset] = true
-                end
-
-                break
-              end
-            end
 
             # Recomputes the biggest possible real offset we can have.
             # It picks the biggest offset that has uninterrupted stream of virtually marked as

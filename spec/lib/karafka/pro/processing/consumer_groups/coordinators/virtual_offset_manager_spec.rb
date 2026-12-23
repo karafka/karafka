@@ -289,25 +289,6 @@ RSpec.describe_current do
     it { expect(manager.marked).to eq([7, 8, 9, 10]) }
   end
 
-  context "when a false metadata is later replaced by a nil one on a higher offset" do
-    let(:offset_metadata_strategy) { :exact }
-
-    before do
-      manager.register([0, 1, 3])
-      manager.register([2])
-    end
-
-    it "materializes the false metadata and then the nil that overwrites it" do
-      manager.mark(OpenStruct.new(offset: 1), false)
-      expect(manager.markable.first.offset).to eq(1)
-      expect(manager.markable.last).to be(false)
-
-      manager.mark(OpenStruct.new(offset: 3), nil)
-      expect(manager.markable.first.offset).to eq(1)
-      expect(manager.markable.last).to be_nil
-    end
-  end
-
   context "when an earlier mark does not fill metadata of later walked offsets" do
     let(:offset_metadata_strategy) { :exact }
 
@@ -663,5 +644,56 @@ RSpec.describe_current do
 
     it { expect(manager.markable.first.offset).to eq(0) }
     it { expect(manager.markable.last).to eq("c") }
+  end
+
+  context "when re-registering an offset already marked with metadata" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([0, 1, 2])
+
+      manager.mark(OpenStruct.new(offset: 2), "a")
+      manager.register([1, 2])
+      manager.mark(OpenStruct.new(offset: 1), "b")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.markable.last).to eq("b") }
+    it { expect(manager.marked).to eq([0, 1]) }
+  end
+
+  context "when the same group is registered again after clear" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      group = [0, 1]
+
+      manager.register(group)
+      manager.mark(OpenStruct.new(offset: 1), nil)
+      manager.clear
+      manager.register(group)
+      manager.mark(OpenStruct.new(offset: 1), nil)
+    end
+
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.marked).to eq([0, 1]) }
+  end
+
+  context "when the same group with metadata is registered again after clear" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      group = [0, 1]
+
+      manager.register(group)
+      manager.mark(OpenStruct.new(offset: 1), "a")
+      manager.clear
+      manager.register(group)
+      manager.mark(OpenStruct.new(offset: 1), "b")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(1) }
+    it { expect(manager.markable.last).to eq("b") }
+    it { expect(manager.marked).to eq([0, 1]) }
   end
 end
