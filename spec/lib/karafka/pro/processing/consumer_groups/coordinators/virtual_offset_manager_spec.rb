@@ -696,4 +696,35 @@ RSpec.describe_current do
     it { expect(manager.markable.last).to eq("b") }
     it { expect(manager.marked).to eq([0, 1]) }
   end
+
+  context "when re-registering a marked offset shared with another group" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([11])
+      manager.register([11, 13])
+
+      manager.mark(OpenStruct.new(offset: 13), "b")
+      manager.register([11])
+      manager.mark(OpenStruct.new(offset: 13), "b")
+    end
+
+    it { expect(manager.marked).to eq([11, 13]) }
+  end
+
+  context "when a metadata removing mark lands on an offset shared with another group" do
+    let(:offset_metadata_strategy) { :exact }
+
+    before do
+      manager.register([12, 13])
+      manager.register([12, 14])
+
+      manager.mark(OpenStruct.new(offset: 14), "a")
+      manager.mark(OpenStruct.new(offset: 12), nil)
+      manager.mark(OpenStruct.new(offset: 14), "a")
+    end
+
+    it { expect(manager.markable.first.offset).to eq(12) }
+    it { expect(manager.markable.last).to eq("a") }
+  end
 end
