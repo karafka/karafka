@@ -32,10 +32,6 @@ module Karafka
   module Pro
     # Recurring tasks functionality
     module RecurringTasks
-      extend Helpers::ConfigImporter.new(
-        recurring_tasks_logging: %i[recurring_tasks logging]
-      )
-
       class << self
         # @return [Schedule, nil] current defined schedule or nil if not defined
         def schedule
@@ -109,7 +105,7 @@ module Karafka
           Karafka.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
 
           # User can disable logging of executions, in which case we don't track them
-          return unless recurring_tasks_logging
+          return unless config.recurring_tasks.logging
 
           Karafka.monitor.subscribe(Listener.new)
         end

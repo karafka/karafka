@@ -44,16 +44,11 @@ RSpec.describe_current do
     let(:original_monitor) { Karafka::App.config.monitor }
 
     before do
+      # Read the value before an example changes it, so `after` can restore it.
       original_logging
-      # `recurring_tasks_logging` is memoized on the module via ConfigImporter, so we clear it to
-      # ensure each example reads the freshly assigned config value regardless of run order.
-      described_class.instance_variable_set(:@recurring_tasks_logging, nil)
     end
 
-    after do
-      Karafka::App.config.recurring_tasks.logging = original_logging
-      described_class.instance_variable_set(:@recurring_tasks_logging, nil)
-    end
+    after { Karafka::App.config.recurring_tasks.logging = original_logging }
 
     # @return [Array] this feature's listeners subscribed to the given event on the monitor
     def subscribed_listeners(event)
@@ -98,6 +93,34 @@ RSpec.describe_current do
         described_class.post_setup(Karafka::App.config)
 
         Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
+    context "when a non-listener subscriber is already on the executions event" do
+      it "expect to still subscribe one executions listener when logging turns on" do
+        Karafka::App.config.recurring_tasks.logging = false
+        described_class.post_setup(Karafka::App.config)
+
+        Karafka.monitor.subscribe("recurring_tasks.task.executed") { nil }
+
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
+    context "when a setup raises before subscribing" do
+      before { Karafka::App.config.recurring_tasks.logging = true }
+
+      it "expect a later setup to subscribe one executions listener" do
+        allow(described_class).to receive(:schedule).and_raise(StandardError)
+        expect { described_class.post_setup(Karafka::App.config) }.to raise_error(StandardError)
+
+        allow(described_class).to receive(:schedule).and_call_original
         described_class.post_setup(Karafka::App.config)
 
         expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)

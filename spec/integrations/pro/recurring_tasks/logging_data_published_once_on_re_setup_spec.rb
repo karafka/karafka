@@ -33,7 +33,7 @@
 
 setup_karafka(allow_errors: %w[recurring_tasks.task.execute.error])
 
-# Run the setup a second time, the way an app that re-runs setup (e.g. a Rails reload) does.
+# Run the setup a second time, the way an app that calls setup more than once does.
 Karafka::App.setup
 
 class CountConsumer < Karafka::BaseConsumer
