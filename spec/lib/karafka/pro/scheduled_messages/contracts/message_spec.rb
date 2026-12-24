@@ -186,13 +186,13 @@ RSpec.describe_current do
 
   context "when a regular consumer group is drawn before the scheduled messages group" do
     before do
-      sclass = consumer_class
+      cclass = consumer_class
 
       Karafka::App.routes.clear
 
       Karafka::App.config.internal.routing.builder.draw do
         consumer_group("plain_group") do
-          topic(:plain_topic) { consumer sclass }
+          topic(:plain_topic) { consumer cclass }
         end
 
         scheduled_messages(:proxy_topic)
@@ -204,11 +204,11 @@ RSpec.describe_current do
 
   context "when the message topic is a regular consumer-group topic" do
     before do
-      sclass = consumer_class
+      cclass = consumer_class
 
       Karafka::App.config.internal.routing.builder.draw do
         consumer_group("plain_group") do
-          topic(:plain_topic) { consumer sclass }
+          topic(:plain_topic) { consumer cclass }
         end
       end
 
