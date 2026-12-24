@@ -51,10 +51,15 @@ module Karafka
         rebalance_in_progress
       ].freeze
 
+      # Longest wait (in ms) between retries for the new generation. It usually arrives within
+      # milliseconds and the listener waits for our job, so a longer wait delays the rebalance
+      COMMIT_GENERATION_WAIT_STEP = 100
+
       private_constant(
         :RETRYABLE_DEFAULT_ERRORS,
         :COMMIT_ASSIGNMENT_LOST_ERRORS,
-        :COMMIT_GENERATION_ERRORS
+        :COMMIT_GENERATION_ERRORS,
+        :COMMIT_GENERATION_WAIT_STEP
       )
 
       attr_accessor :wrapped
@@ -218,10 +223,13 @@ module Karafka
         if !async && block_given? && generation_error?(e, generation_retries)
           return false unless yield
 
-          raise if generation_retries >= c_config.max_attempts
+          # Split each configured wait into steps, so the total wait stays the same
+          steps = [(c_config.wait_time / COMMIT_GENERATION_WAIT_STEP.to_f).ceil, 1].max
+
+          raise if generation_retries >= c_config.max_attempts * steps
 
           generation_retries += 1
-          sleep(c_config.wait_time / 1_000.to_f)
+          sleep(c_config.wait_time / 1_000.to_f / steps)
           retry
         end
 

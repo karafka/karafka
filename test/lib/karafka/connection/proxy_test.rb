@@ -432,6 +432,24 @@ describe_current do
         assert_equal commit_config.max_attempts + 1, calls.size
       end
 
+      it "splits a long wait into short steps with the same total" do
+        commit_config.wait_time = 250
+        commit_results(illegal_generation)
+        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+        assert_raises(Rdkafka::RdkafkaError) { commit(*Array.new(10, true)) }
+
+        assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at, :>=, 0.75
+        assert_equal 10, calls.size
+      end
+
+      it "still retries when there is no wait time" do
+        commit_config.wait_time = 0
+        commit_results(illegal_generation, nil)
+
+        assert_same true, commit(true, true)
+      end
+
       it "does not retry without an ownership check" do
         commit_results(illegal_generation, nil)
 
