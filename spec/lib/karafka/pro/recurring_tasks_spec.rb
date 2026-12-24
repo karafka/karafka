@@ -138,6 +138,20 @@ RSpec.describe_current do
       end
     end
 
+    context "when the subscription itself raises" do
+      before { Karafka::App.config.recurring_tasks.logging = true }
+
+      it "expect a later setup to subscribe one executions listener" do
+        allow(fresh_monitor).to receive(:subscribe).and_raise(StandardError)
+        expect { described_class.post_setup(Karafka::App.config) }.to raise_error(StandardError)
+
+        allow(fresh_monitor).to receive(:subscribe).and_call_original
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
     context "when the monitor is replaced between setups" do
       let(:new_monitor) { Karafka::Instrumentation::Monitor.new }
 

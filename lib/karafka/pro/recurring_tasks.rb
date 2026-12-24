@@ -101,9 +101,9 @@ module Karafka
           # deal with a case where there is no schedule
           RecurringTasks.schedule
 
-          # Subscribe one listener per monitor: a second setup must not add another, or each
-          # task run is logged twice. Skip re-registering too: on karafka-core before 2.6.10
-          # a second register_event resets the event's listeners and would drop the first.
+          # A second setup must not subscribe another listener, or each task run is logged
+          # twice. Skip re-registering too: on karafka-core before 2.6.10 a second
+          # register_event resets the event's listeners and would drop the first.
           return if @subscribed_monitor == config.monitor
 
           # Published after task is successfully executed
