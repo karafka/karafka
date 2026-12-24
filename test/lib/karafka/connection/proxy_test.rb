@@ -433,14 +433,16 @@ describe_current do
       end
 
       it "splits a long wait into short steps with the same total" do
+        waits = []
         commit_config.wait_time = 250
+        described_class.any_instance.stubs(:sleep).with { |time| waits << time }
         commit_results(illegal_generation)
-        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         assert_raises(Rdkafka::RdkafkaError) { commit(*Array.new(10, true)) }
 
-        assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at, :>=, 0.75
-        assert_equal 10, calls.size
+        assert_equal 9, waits.size
+        assert_operator waits.max, :<=, 0.1
+        assert_in_delta 0.75, waits.sum
       end
 
       it "still retries when there is no wait time" do
