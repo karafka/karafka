@@ -31,10 +31,7 @@
 # A second Karafka setup must not subscribe a second recurring-tasks logging listener, or
 # every task run is written to the logs topic twice.
 
-setup_karafka(
-  allow_errors: %w[recurring_tasks.task.execute.error],
-  duplications_detection: false
-)
+setup_karafka(allow_errors: %w[recurring_tasks.task.execute.error])
 
 # Run the setup a second time, the way an app that re-runs setup (e.g. a Rails reload) does.
 Karafka::App.setup
