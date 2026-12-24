@@ -203,6 +203,16 @@ module Karafka
           kafka.assignment_lost?
         end
 
+        # @param topic_name [String] topic name
+        # @param partition [Integer] partition number
+        # @return [Boolean] true if the given partition is in our current, not lost assignment
+        # @note It asks librdkafka, so it is up to date also before the listener handles a rebalance
+        def assigned?(topic_name, partition)
+          return false if assignment_lost?
+
+          assignment.to_h.fetch(topic_name, []).any? { |details| details.partition == partition }
+        end
+
         # @return [Rdkafka::Consumer::TopicPartitionList] current active assignment
         def assignment
           kafka.assignment
@@ -211,8 +221,10 @@ module Karafka
         # Commits the offset on a current consumer in a non-blocking or blocking way.
         #
         # @param async [Boolean] should the commit happen async or sync (async by default)
+        # @param block [Proc] optional ownership check of the partition for which we commit
         # @return [Boolean] did committing was successful. It may be not, when we no longer own
         #   given partition.
+        # @see `Connection::Proxy#commit_offsets` for the ownership check details
         #
         # @note This will commit all the offsets for the whole consumer. In order to achieve
         #   granular control over where the offset should be for particular topic partitions, the
@@ -221,15 +233,15 @@ module Karafka
         # @note This method for async may return `true` despite involuntary partition revocation as
         #   it does **not** resolve to `lost_assignment?`. It returns only the commit state
         #   operation result.
-        def commit_offsets(async: true)
-          internal_commit_offsets(async: async)
+        def commit_offsets(async: true, &block)
+          internal_commit_offsets(async: async, &block)
         end
 
         # Commits offset in a synchronous way.
         #
         # @see `#commit_offset` for more details
-        def commit_offsets!
-          commit_offsets(async: false)
+        def commit_offsets!(&)
+          commit_offsets(async: false, &)
         end
 
         # Seek to a particular message. The next poll on the topic/partition will return the
@@ -388,7 +400,7 @@ module Karafka
         def mark_as_consumed!(message, metadata = nil)
           return false unless mark_as_consumed(message, metadata)
 
-          commit_offsets!
+          commit_offsets! { assigned?(message.topic, message.partition) }
         end
 
         # Closes and resets the client completely.
@@ -529,12 +541,13 @@ module Karafka
 
         # Non thread-safe message committing method
         # @param async [Boolean] should the commit happen async or sync (async by default)
+        # @param block [Proc] optional ownership check of the partition for which we commit
         # @return [Boolean] true if offset commit worked, false if we've lost the assignment
         # @note We do **not** consider `no_offset` as any problem and we allow to commit offsets
         #   even when no stored, because with sync commit, it refreshes the ownership state of the
         #   consumer in a sync way.
-        def internal_commit_offsets(async: true)
-          @wrapped_kafka.commit_offsets(async: async)
+        def internal_commit_offsets(async: true, &block)
+          @wrapped_kafka.commit_offsets(async: async, &block)
         end
 
         # Non-mutexed seek that should be used only internally. Outside we expose `#seek` that is

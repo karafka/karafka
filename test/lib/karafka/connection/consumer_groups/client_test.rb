@@ -161,6 +161,64 @@ describe_current do
     end
   end
 
+  describe "#assigned?" do
+    let(:kafka) { stub.responds_like_instance_of(Rdkafka::Consumer) }
+    let(:lost) { false }
+    let(:tpl) do
+      Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
+        list.add_topic("topic_name", [1, 3])
+      end
+    end
+
+    before do
+      client.stubs(:kafka).returns(kafka)
+      kafka.stubs(:assignment).returns(tpl)
+      kafka.stubs(:assignment_lost?).returns(lost)
+    end
+
+    it "expect to find only the assigned topic partitions" do
+      assert_same true, client.assigned?("topic_name", 3)
+      assert_same false, client.assigned?("topic_name", 2)
+      assert_same false, client.assigned?("other_name", 3)
+    end
+
+    context "when the assignment is lost" do
+      let(:lost) { true }
+
+      it "expect not to be assigned" do
+        assert_same false, client.assigned?("topic_name", 3)
+      end
+    end
+  end
+
+  describe "#mark_as_consumed!" do
+    let(:kafka) { client.wrapped_kafka.wrapped }
+    let(:checks) { [] }
+    let(:illegal_generation) { Rdkafka::RdkafkaError.new(22) }
+    let(:marked_message) do
+      build(
+        :messages_message,
+        metadata: build(:messages_metadata, topic: "topic_name", partition: 3)
+      )
+    end
+
+    before do
+      client.events_poll
+
+      kafka.stubs(:store_offset)
+      kafka.stubs(:assignment_lost?).returns(false)
+      kafka.stubs(:commit).raises(illegal_generation)
+      client.stubs(:assigned?).with { |*args| checks << args }.returns(false)
+    end
+
+    after { client.stop }
+
+    it "expect to check the ownership of the message partition when the generation is old" do
+      assert_same false, client.mark_as_consumed!(marked_message)
+      assert_equal [["topic_name", 3]], checks
+    end
+  end
+
   describe "#query_watermark_offsets" do
     let(:topic) { "test_topic" }
     let(:partition) { 0 }

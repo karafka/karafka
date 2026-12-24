@@ -119,7 +119,6 @@ RSpec.describe_current do
       end
 
       context "when the client commit fails but the partition was retained" do
-        # Cooperative rebalance generation bump: commit rejected, assignment kept
         before do
           allow(client).to receive_messages(commit_offsets: false, assignment_lost?: false)
         end
@@ -133,6 +132,21 @@ RSpec.describe_current do
         before { allow(client).to receive(:commit_offsets).and_return(true) }
 
         it { expect(consumer.commit_offsets!).to be(true) }
+      end
+
+      context "when the client checks the partition ownership" do
+        before do
+          allow(client).to receive(:commit_offsets).with(async: false).and_yield
+          allow(client).to receive(:assigned?).and_return(true)
+
+          consumer.commit_offsets!
+        end
+
+        it "expect to check the partition of this consumer" do
+          expect(client)
+            .to have_received(:assigned?)
+            .with(coordinator.topic.name, coordinator.partition)
+        end
       end
 
       context "when the partition was already revoked" do

@@ -344,6 +344,125 @@ describe_current do
       end
     end
 
+    context "when the consumer group generation changes" do
+      let(:commit_config) { Karafka::App.config.internal.connection.proxy.commit }
+      let(:original_wait_time) { commit_config.wait_time }
+      let(:illegal_generation) { Rdkafka::RdkafkaError.new(22) }
+      let(:unknown_member_id) { Rdkafka::RdkafkaError.new(25) }
+      let(:rebalance_in_progress) { Rdkafka::RdkafkaError.new(27) }
+      let(:no_offset) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__NO_OFFSET) }
+      let(:checks) { [] }
+
+      before do
+        original_wait_time
+        commit_config.wait_time = 1
+      end
+
+      after { commit_config.wait_time = original_wait_time }
+
+      def commit_results(*results)
+        stub = wrapped_object.stubs(:commit).with { |*args| calls << args }
+
+        results.each_with_index do |result, index|
+          stub = stub.then if index.positive?
+          stub = result.is_a?(Exception) ? stub.raises(result) : stub.returns(result)
+        end
+      end
+
+      def commit(*owned, async: false)
+        proxy.commit_offsets(async: async) do
+          checks << true
+          owned.fetch(checks.size - 1)
+        end
+      end
+
+      it "retries a sync commit while the partition is owned" do
+        commit_results(illegal_generation, nil)
+
+        assert_same true, commit(true, true)
+        assert_equal [[nil, false], [nil, false]], calls
+      end
+
+      it "keeps retrying until the new generation is assigned" do
+        commit_results(illegal_generation, rebalance_in_progress, nil)
+
+        assert_same true, commit(true, true, true)
+        assert_equal 3, calls.size
+      end
+
+      it "returns false without a retry when the partition is lost" do
+        commit_results(illegal_generation, nil)
+
+        assert_same false, commit(false)
+        assert_equal 1, calls.size
+      end
+
+      it "returns false when the partition is lost before the retry succeeds" do
+        commit_results(illegal_generation, nil)
+
+        assert_same false, commit(true, false)
+        assert_equal 2, calls.size
+      end
+
+      it "returns false when the partition is lost and the retry has nothing to commit" do
+        commit_results(illegal_generation, no_offset)
+
+        assert_same false, commit(true, false)
+      end
+
+      it "returns true when the partition is owned and the retry has nothing to commit" do
+        commit_results(illegal_generation, no_offset)
+
+        assert_same true, commit(true, true)
+      end
+
+      it "returns false when the retry reports a lost assignment" do
+        commit_results(illegal_generation, unknown_member_id)
+
+        assert_same false, commit(true)
+        assert_equal 2, calls.size
+      end
+
+      it "raises when the attempts end while the partition is still owned" do
+        commit_results(illegal_generation)
+
+        error = assert_raises(Rdkafka::RdkafkaError) { commit(true, true, true, true) }
+
+        assert_equal :illegal_generation, error.code
+        assert_equal commit_config.max_attempts + 1, calls.size
+      end
+
+      it "does not retry without an ownership check" do
+        commit_results(illegal_generation, nil)
+
+        assert_same false, proxy.commit_offsets(async: false)
+        assert_equal 1, calls.size
+      end
+
+      it "does not retry an async commit" do
+        commit_results(illegal_generation, nil)
+
+        assert_same false, commit(true, true, async: true)
+        assert_equal 1, calls.size
+      end
+
+      it "raises rebalance_in_progress that did not follow illegal_generation" do
+        commit_results(rebalance_in_progress, nil)
+
+        error = assert_raises(Rdkafka::RdkafkaError) { commit(true, true) }
+
+        assert_equal :rebalance_in_progress, error.code
+        assert_equal 1, calls.size
+      end
+
+      it "does not check the ownership when the first commit works" do
+        commit_results(nil)
+
+        assert_same true, commit
+        assert_empty checks
+      end
+    end
+
     context "when another RdkafkaError occurs" do
       let(:other_error) { Rdkafka::RdkafkaError.new(13) }
 
