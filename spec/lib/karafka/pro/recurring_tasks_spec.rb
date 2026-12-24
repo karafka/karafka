@@ -42,13 +42,24 @@ RSpec.describe_current do
   describe "#post_setup" do
     let(:original_logging) { Karafka::App.config.recurring_tasks.logging }
     let(:original_monitor) { Karafka::App.config.monitor }
+    let(:fresh_monitor) { Karafka::Instrumentation::Monitor.new }
 
     before do
-      # Read the value before an example changes it, so `after` can restore it.
+      # Read the values before this hook changes them, so `after` can restore them.
       original_logging
+      original_monitor
+      # The subscription memo is module state and survives the per-example notifications bus
+      # clear, so each example gets a monitor the memo has never seen.
+      Karafka::App.config.monitor = fresh_monitor
+      Karafka.refresh!
     end
 
-    after { Karafka::App.config.recurring_tasks.logging = original_logging }
+    after do
+      Karafka::App.config.recurring_tasks.logging = original_logging
+      Karafka::App.config.monitor = original_monitor
+      Karafka.refresh!
+      Karafka.monitor.notifications_bus.clear
+    end
 
     # @return [Array] this feature's listeners subscribed to the given event on the monitor
     def subscribed_listeners(event)
@@ -130,16 +141,7 @@ RSpec.describe_current do
     context "when the monitor is replaced between setups" do
       let(:new_monitor) { Karafka::Instrumentation::Monitor.new }
 
-      before do
-        original_monitor
-        Karafka::App.config.recurring_tasks.logging = true
-      end
-
-      after do
-        Karafka::App.config.monitor = original_monitor
-        Karafka.refresh!
-        Karafka.monitor.notifications_bus.clear
-      end
+      before { Karafka::App.config.recurring_tasks.logging = true }
 
       it "expect to subscribe the executions listener to the new monitor" do
         described_class.post_setup(Karafka::App.config)
