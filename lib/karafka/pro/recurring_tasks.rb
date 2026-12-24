@@ -95,12 +95,18 @@ module Karafka
             scope: %w[config]
           )
 
-          # Published after task is successfully executed
-          Karafka.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
-
           # Initialize empty dummy schedule, so we always have one and so we do not have to
           # deal with a case where there is no schedule
           RecurringTasks.schedule
+
+          # Subscribe one listener per monitor: a second setup must not add another, or each
+          # task run is logged twice. Skip re-registering too: on karafka-core before 2.6.10
+          # a second register_event resets the event's listeners and would drop the first.
+          listeners = Karafka.monitor.listeners["recurring_tasks.task.executed"]
+          return if listeners && listeners.any? { |listener| listener.is_a?(Listener) }
+
+          # Published after task is successfully executed
+          Karafka.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
 
           # User can disable logging of executions, in which case we don't track them
           return unless recurring_tasks_logging
