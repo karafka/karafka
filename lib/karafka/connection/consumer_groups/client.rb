@@ -205,9 +205,13 @@ module Karafka
 
         # @param topic_name [String] topic name
         # @param partition [Integer] partition number
-        # @return [Boolean] true if the given partition is in our current, not lost assignment
+        # @return [Boolean] true if the given partition is in our current, not lost assignment and
+        #   we can keep it when the consumer group rebalances
         # @note It asks librdkafka, so it is up to date also before the listener handles a rebalance
-        def assigned?(topic_name, partition)
+        # @note Always false for eager rebalancing. An eager member has to give up its partitions to
+        #   join the next generation, even when librdkafka still reports them as assigned
+        def cooperatively_assigned?(topic_name, partition)
+          return false if @subscription_group.eager_rebalance?
           return false if assignment_lost?
 
           assignment.to_h.fetch(topic_name, []).any? { |details| details.partition == partition }
@@ -400,7 +404,7 @@ module Karafka
         def mark_as_consumed!(message, metadata = nil)
           return false unless mark_as_consumed(message, metadata)
 
-          commit_offsets! { assigned?(message.topic, message.partition) }
+          commit_offsets! { cooperatively_assigned?(message.topic, message.partition) }
         end
 
         # Closes and resets the client completely.

@@ -197,8 +197,9 @@ module Karafka
       # Non thread-safe message committing method
       # @param tpl [Rdkafka::Consumer::TopicPartitionList, nil] tpl or nil
       # @param async [Boolean] should the commit happen async or sync (async by default)
-      # @yieldreturn [Boolean] do we still own the partition for which we commit. When given, a sync
-      #   commit rejected with `illegal_generation` is retried as long as we own it
+      # @yieldreturn [Boolean] do we still own the partition for which we commit and keep it in the
+      #   next generation. When given, a sync commit rejected with `illegal_generation` is retried
+      #   as long as this is true
       # @return [Boolean] true if offset commit worked, false if we've lost the assignment
       # @note We do **not** consider `no_offset` as any problem and we allow to commit offsets
       #   even when no stored, because with sync commit, it refreshes the ownership state of the

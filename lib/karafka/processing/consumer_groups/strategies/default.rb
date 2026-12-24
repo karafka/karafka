@@ -120,7 +120,7 @@ module Karafka
             # Do not commit if we already lost the assignment
             return false if revoked?
             return true if client.commit_offsets(async: async) do
-              client.assigned?(topic.name, partition)
+              client.cooperatively_assigned?(topic.name, partition)
             end
 
             # Evaluate ownership once more for its coordinator-revoking side effect: all

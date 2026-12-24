@@ -137,14 +137,14 @@ RSpec.describe_current do
       context "when the client checks the partition ownership" do
         before do
           allow(client).to receive(:commit_offsets).with(async: false).and_yield
-          allow(client).to receive(:assigned?).and_return(true)
+          allow(client).to receive(:cooperatively_assigned?).and_return(true)
 
           consumer.commit_offsets!
         end
 
         it "expect to check the partition of this consumer" do
           expect(client)
-            .to have_received(:assigned?)
+            .to have_received(:cooperatively_assigned?)
             .with(coordinator.topic.name, coordinator.partition)
         end
       end
