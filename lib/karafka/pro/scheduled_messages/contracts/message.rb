@@ -108,8 +108,11 @@ module Karafka
           virtual do |data, errors|
             next unless errors.empty?
 
+            # Scheduled messages is a consumer-group feature, so only consumer-group topics are
+            # considered: share-group topics do not respond to `scheduled_messages?`.
             scheduled_topics = Karafka::App
               .routes
+              .consumer_groups
               .flat_map(&:topics)
               .flat_map(&:to_a)
               .select(&:scheduled_messages?)
