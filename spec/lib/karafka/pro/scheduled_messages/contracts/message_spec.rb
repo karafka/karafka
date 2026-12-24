@@ -31,6 +31,9 @@
 RSpec.describe_current do
   subject(:contract) { described_class.new }
 
+  let(:consumer_class) { Class.new(Karafka::BaseConsumer) }
+  let(:share_consumer_class) { Class.new(Karafka::ShareConsumer) }
+
   let(:message) do
     {
       key: "message_key",
@@ -147,5 +150,99 @@ RSpec.describe_current do
     end
 
     it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when routing also has a share group drawn after the scheduled messages group" do
+    before do
+      sclass = share_consumer_class
+
+      Karafka::App.config.internal.routing.builder.draw do
+        share_group("share_group") do
+          topic(:shared_topic) { consumer sclass }
+        end
+      end
+    end
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when routing also has a share group drawn before the scheduled messages group" do
+    before do
+      sclass = share_consumer_class
+
+      Karafka::App.routes.clear
+
+      Karafka::App.config.internal.routing.builder.draw do
+        share_group("share_group") do
+          topic(:shared_topic) { consumer sclass }
+        end
+
+        scheduled_messages(:proxy_topic)
+      end
+    end
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when a regular consumer group is drawn before the scheduled messages group" do
+    before do
+      cclass = consumer_class
+
+      Karafka::App.routes.clear
+
+      Karafka::App.config.internal.routing.builder.draw do
+        consumer_group("plain_group") do
+          topic(:plain_topic) { consumer cclass }
+        end
+
+        scheduled_messages(:proxy_topic)
+      end
+    end
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when the message topic is a regular consumer-group topic" do
+    before do
+      cclass = consumer_class
+
+      Karafka::App.config.internal.routing.builder.draw do
+        consumer_group("plain_group") do
+          topic(:plain_topic) { consumer cclass }
+        end
+      end
+
+      message[:topic] = "plain_topic"
+    end
+
+    it "fails with the envelope topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic is not a scheduled messages topic")
+    end
+  end
+
+  context "when the message topic is a share group topic" do
+    before do
+      sclass = share_consumer_class
+
+      Karafka::App.config.internal.routing.builder.draw do
+        share_group("share_group") do
+          topic(:shared_topic) { consumer sclass }
+        end
+      end
+
+      message[:topic] = "shared_topic"
+    end
+
+    it "fails with the envelope topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic is not a scheduled messages topic")
+    end
   end
 end
