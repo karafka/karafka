@@ -6,6 +6,9 @@ on:
   push:
     branches: [master]
 
+# The job dispatches with its own PAT and never uses the workflow token
+permissions: {}
+
 jobs:
   trigger-wiki-refresh:
     runs-on: ubuntu-latest
