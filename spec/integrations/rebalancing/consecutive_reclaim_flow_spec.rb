@@ -66,6 +66,10 @@ end
 consumer = setup_rdkafka_consumer
 
 other = Thread.new do
+  # Start the attempts only once Karafka consumed from both partitions, so the run cannot
+  # end before both lists have data
+  sleep(0.1) until DT[:all].values.size >= 2 && DT[:all].values.none?(&:empty?)
+
   loop do
     consumer.subscribe(DT.topic)
     consumer.each { break }
@@ -88,6 +92,9 @@ end
 other.join(10) || raise
 
 consumer.close
+
+# Both partitions must have data, otherwise the checks below prove nothing
+assert_equal([0, 1], DT[:all].keys.sort, DT[:all].transform_values(&:size))
 
 # This ensures we do not skip over offsets
 DT[:all].each do |partition, offsets|
