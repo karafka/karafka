@@ -317,6 +317,7 @@ describe_current do
       stub_steps(:poll_batch_nb, drains, steps)
     end
 
+    # Records the arguments of each call and runs the steps in order, the last one for all later calls
     def stub_steps(name, calls, steps)
       # Ruby warns when a method is redefined
       kafka.singleton_class.remove_method(name) if kafka.singleton_methods(false).include?(name)
