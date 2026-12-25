@@ -124,12 +124,16 @@ module Karafka
               def dispatch_expired_messages
                 return nil if revoked?
 
+                expirer = expiring_filter
+                pending = expirer.pending
+
+                # Pending messages are cleared only after they are acknowledged, so empty means
+                # there is nothing to wait for and most batches can skip the lock
+                return nil if pending.empty?
+
                 # Virtual partitions of one partition share the filter: the first one dispatches
                 # and the others find nothing pending
                 coordinator.shared_mutex.synchronize do
-                  expirer = expiring_filter
-                  pending = expirer.pending
-
                   return nil if pending.empty?
 
                   dispatch_to = topic.expiring.dispatch_to

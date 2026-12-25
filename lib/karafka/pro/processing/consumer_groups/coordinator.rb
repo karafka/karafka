@@ -54,8 +54,8 @@ module Karafka
             # Lock for user code synchronization
             # We do not want to mix coordinator lock with the user lock not to create cases where
             # user imposed lock would lock the internal operations of Karafka
-            # This shared lock can be used by the end user as it is not used internally by the
-            # framework and can be used for user-facing locking
+            # This shared lock can be used by the end user for user-facing locking. The framework
+            # takes it only to forward expired messages, before the user code runs
             @shared_mutex = Mutex.new
             @collapser = Collapser.new
             @filter = Coordinators::FiltersApplier.new(self)
