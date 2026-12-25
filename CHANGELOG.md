@@ -130,6 +130,7 @@
 - [Fix] [Pro] Stop recurring task executions from being logged twice to the recurring tasks log when the app runs its setup more than once.
 - [Fix] [Pro] Stop querying Kafka twice per interval for the lags of long-paused partitions when the app runs its setup more than once with lag compensation enabled.
 - [Fix] [Pro] A later setup that disables lag compensation or recurring tasks executions logging now unsubscribes the refresher and the logging listener an earlier setup had subscribed, so a disabled feature no longer queries Kafka on every poll or keeps writing task runs to the logs topic.
+- [Fix] [Pro] Stop a repeated setup from dropping listeners users subscribed to the `recurring_tasks.task.executed` event when recurring tasks executions logging is off.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

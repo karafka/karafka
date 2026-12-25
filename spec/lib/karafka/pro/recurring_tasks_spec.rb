@@ -162,6 +162,22 @@ RSpec.describe_current do
       end
     end
 
+    context "when logging is off in every setup and a user listener is on the executions event" do
+      it "expect the user listener to survive a second setup" do
+        Karafka::App.config.recurring_tasks.logging = false
+        described_class.post_setup(Karafka::App.config)
+
+        user_listener = proc {}
+        Karafka.monitor.subscribe("recurring_tasks.task.executed", &user_listener)
+
+        # A second register_event on this setup would reset the event's listeners and
+        # drop the user's one
+        described_class.post_setup(Karafka::App.config)
+
+        expect(Karafka.monitor.listeners["recurring_tasks.task.executed"]).to include(user_listener)
+      end
+    end
+
     context "when a non-listener subscriber is already on the executions event" do
       it "expect to still subscribe one executions listener when logging turns on" do
         Karafka::App.config.recurring_tasks.logging = false

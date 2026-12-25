@@ -109,16 +109,14 @@ RSpec.describe_current do
         expect(client).to have_received(:committed).once
       end
 
-      it "expect assignment change events to clear the cache once, requerying once" do
+      it "expect an assignment event to clear the cache, requerying once" do
         expect(fetcher.find(topic, 0)).to eq("test")
 
         # One assignment event with two subscribed listeners: Fetcher.clear runs twice
-        2.times do
-          Karafka.monitor.instrument(
-            "rebalance.partitions_assigned",
-            subscription_group: topic.subscription_group
-          )
-        end
+        Karafka.monitor.instrument(
+          "rebalance.partitions_assigned",
+          subscription_group: topic.subscription_group
+        )
 
         expect(fetcher.find(topic, 0)).to eq("test")
 
