@@ -34,17 +34,11 @@ module Karafka
       # Remembers which one-time setup steps already ran for a monitor, so a repeated
       # `Karafka::App.setup` does not run them twice.
       #
-      # Each step remembers the monitor it last ran for instead of a plain flag, so a replaced
-      # monitor gets its own run of every step. What a step does and when a feature needs it
-      # stays with the feature that uses it.
+      # A step is remembered per monitor, so a replaced monitor gets its own run of every step
+      # and a monitor that comes back is not run again. What a step does and when a feature
+      # needs it stays with the feature that uses it.
       class Once
         include Singleton
-
-        # Monitor a step last ran for and the listener it subscribed to that monitor. The
-        # listener is nil for a step that is not a subscription.
-        State = Struct.new(:monitor, :listener)
-
-        private_constant :State
 
         # Subscribes the listener built in the block to the monitor, unless this step already
         # subscribed one to it.
@@ -56,12 +50,12 @@ module Karafka
         #   subscribed to this monitor. Nothing is remembered when the subscription raises, so
         #   a later setup tries again.
         def subscribe(monitor, step)
-          state = @steps[step]
-          return if state && state.monitor == monitor
+          key = [monitor, step]
+          return if @steps.key?(key)
 
           listener = yield
           monitor.subscribe(listener)
-          @steps[step] = State.new(monitor, listener)
+          @steps[key] = listener
         end
 
         # Unsubscribes the listener this step subscribed to the monitor and forgets it, so a
@@ -71,11 +65,11 @@ module Karafka
         # @param monitor [Karafka::Instrumentation::Monitor] monitor of the config being set up
         # @param step [Symbol] name of this step, unique across the features using it
         def unsubscribe(monitor, step)
-          state = @steps[step]
-          return unless state && state.monitor == monitor
+          key = [monitor, step]
+          return unless @steps.key?(key)
 
-          monitor.unsubscribe(state.listener)
-          @steps.delete(step)
+          listener = @steps.delete(key)
+          monitor.unsubscribe(listener)
         end
 
         # Runs the block for the monitor, unless this step already ran for it.
@@ -85,16 +79,18 @@ module Karafka
         #
         # @note Nothing is remembered when the block raises, so a later setup tries again.
         def run(monitor, step)
-          state = @steps[step]
-          return if state && state.monitor == monitor
+          key = [monitor, step]
+          return if @steps.key?(key)
 
           yield
-          @steps[step] = State.new(monitor, nil)
+          @steps[key] = nil
         end
 
         private
 
-        # Initializes the memo with no step recorded yet
+        # Initializes the memo with no step recorded yet. Each key is a step and the monitor it
+        # ran for, and the value is the listener a subscribed step built, nil for a step that is
+        # not a subscription.
         def initialize
           @steps = {}
         end

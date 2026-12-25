@@ -84,6 +84,29 @@ RSpec.describe_current do
       expect(subscribed_listeners(other_monitor)).to eq([other_listener])
     end
 
+    it "expect a monitor that comes back not to get a second listener" do
+      builds = 0
+
+      once.subscribe(monitor, :step) do
+        builds += 1
+        listener
+      end
+
+      once.subscribe(other_monitor, :step) do
+        builds += 1
+        other_listener
+      end
+
+      once.subscribe(monitor, :step) do
+        builds += 1
+        other_listener
+      end
+
+      expect(builds).to eq(2)
+      expect(subscribed_listeners(monitor)).to eq([listener])
+      expect(subscribed_listeners(other_monitor)).to eq([other_listener])
+    end
+
     it "expect a step that failed to subscribe to try again on a later setup" do
       allow(monitor).to receive(:subscribe).and_raise(StandardError)
 
@@ -127,6 +150,16 @@ RSpec.describe_current do
       expect(subscribed_listeners(other_monitor)).to be_empty
     end
 
+    it "expect to unsubscribe the listener of the given monitor and keep the other monitor's" do
+      once.subscribe(monitor, :step) { listener }
+      once.subscribe(other_monitor, :step) { other_listener }
+
+      once.unsubscribe(monitor, :step)
+
+      expect(subscribed_listeners(monitor)).to be_empty
+      expect(subscribed_listeners(other_monitor)).to eq([other_listener])
+    end
+
     it "expect to do nothing when this step subscribed nothing" do
       once.unsubscribe(monitor, :step)
 
@@ -159,6 +192,16 @@ RSpec.describe_current do
 
       once.run(monitor, :step) { runs += 1 }
       once.run(other_monitor, :step) { runs += 1 }
+
+      expect(runs).to eq(2)
+    end
+
+    it "expect a monitor that comes back not to run the block again" do
+      runs = 0
+
+      once.run(monitor, :step) { runs += 1 }
+      once.run(other_monitor, :step) { runs += 1 }
+      once.run(monitor, :step) { runs += 1 }
 
       expect(runs).to eq(2)
     end
