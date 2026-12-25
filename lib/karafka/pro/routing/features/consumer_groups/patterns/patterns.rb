@@ -43,7 +43,7 @@ module Karafka
               # @note Please keep in mind, that there may be many patterns matching given topic name
               #   and we always pick the first one (defined first)
               def find(topic_name)
-                @accumulator.find { |pattern| pattern.matcher.match?(topic_name) }
+                @accumulator.find { |pattern| pattern.lookup_regexp.match?(topic_name) }
               end
             end
           end

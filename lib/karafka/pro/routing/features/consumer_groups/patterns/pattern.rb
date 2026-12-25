@@ -42,10 +42,10 @@ module Karafka
               # Pattern regexp
               attr_accessor :regexp
 
-              # Regexp used to match topic names on the Ruby side. Built from `regexp_string` so
-              # it anchors exactly like the subscription librdkafka gets: a topic is routed
+              # Regexp used by the Ruby lookup to match topic names. Built from `regexp_string`
+              # so it anchors exactly like the subscription librdkafka gets: a topic is routed
               # through a pattern only when Kafka can deliver it to that pattern.
-              attr_reader :matcher
+              attr_reader :lookup_regexp
 
               # Each pattern has its own "topic" that we use as a routing reference that we define
               # with non-existing topic for the routing to correctly pick it up for operations
@@ -64,7 +64,7 @@ module Karafka
               # @param config [Proc] config for topic bootstrap
               def initialize(name, regexp, config)
                 @regexp = regexp
-                @matcher = Regexp.new(regexp_string, safe_regexp.options)
+                @lookup_regexp = Regexp.new(regexp_string, safe_regexp.options)
                 # This name is also used as the underlying matcher topic name
                 #
                 # It can be used provided by the user in case user wants to use exclusions of topics

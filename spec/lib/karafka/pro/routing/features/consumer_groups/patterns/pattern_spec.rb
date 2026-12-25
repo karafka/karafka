@@ -58,21 +58,21 @@ RSpec.describe_current do
     end
   end
 
-  describe "#matcher" do
+  describe "#lookup_regexp" do
     it "expect to anchor the regexp the same way librdkafka gets it" do
-      expect(pattern.matcher).to eq(/^test_/)
+      expect(pattern.lookup_regexp).to eq(/^test_/)
     end
 
     it "expect to match topic names only from their beginning" do
-      expect(pattern.matcher.match?("test_topic")).to be(true)
-      expect(pattern.matcher.match?("x_test_topic")).to be(false)
+      expect(pattern.lookup_regexp.match?("test_topic")).to be(true)
+      expect(pattern.lookup_regexp.match?("x_test_topic")).to be(false)
     end
 
     context "when the regexp uses options" do
       let(:regexp) { /test_/i }
 
       it "expect to keep them" do
-        expect(pattern.matcher.match?("TEST_topic")).to be(true)
+        expect(pattern.lookup_regexp.match?("TEST_topic")).to be(true)
       end
     end
 
@@ -80,8 +80,8 @@ RSpec.describe_current do
       let(:regexp) { /^test_/ }
 
       it "expect to match topic names only from their beginning" do
-        expect(pattern.matcher.match?("test_topic")).to be(true)
-        expect(pattern.matcher.match?("x_test_topic")).to be(false)
+        expect(pattern.lookup_regexp.match?("test_topic")).to be(true)
+        expect(pattern.lookup_regexp.match?("x_test_topic")).to be(false)
       end
     end
   end
