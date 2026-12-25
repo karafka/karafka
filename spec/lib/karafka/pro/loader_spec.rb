@@ -62,4 +62,113 @@ RSpec.describe_current do
       end
     end
   end
+
+  describe "#post_setup_all" do
+    let(:original_monitor) { Karafka::App.config.monitor }
+    let(:original_interval) do
+      Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval
+    end
+    let(:fresh_monitor) { Karafka::Instrumentation::Monitor.new }
+
+    before do
+      # Read the values before this hook changes them, so `after` can restore them.
+      original_monitor
+      original_interval
+      # The subscription memo is class state and survives the per-example notifications bus
+      # clear, so each example gets a monitor the memo has never seen.
+      Karafka::App.config.monitor = fresh_monitor
+      Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 1_000
+      Karafka.refresh!
+    end
+
+    after do
+      Karafka::App.config.monitor = original_monitor
+      Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = original_interval
+      Karafka.refresh!
+      Karafka.monitor.notifications_bus.clear
+    end
+
+    # @return [Array] lag-compensation refreshers subscribed on the monitor
+    def subscribed_refreshers
+      listeners = Karafka.monitor.listeners.values.flat_map(&:itself).uniq
+      listeners.select do |listener|
+        listener.is_a?(Karafka::Pro::Instrumentation::ConsumerGroups::LagCompensation::Refresher)
+      end
+    end
+
+    context "when the lag compensation interval is enabled" do
+      it "expect to subscribe one refresher on a single setup" do
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers.size).to eq(1)
+      end
+
+      it "expect not to subscribe a second refresher on a second setup" do
+        loader.post_setup_all(Karafka::App.config)
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers.size).to eq(1)
+      end
+    end
+
+    context "when the lag compensation interval is disabled" do
+      before do
+        Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 0
+      end
+
+      it "expect not to subscribe a refresher" do
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers).to be_empty
+      end
+    end
+
+    context "when a later setup disables the lag compensation interval" do
+      it "expect to keep the refresher subscribed by the first setup" do
+        loader.post_setup_all(Karafka::App.config)
+
+        Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 0
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers.size).to eq(1)
+      end
+    end
+
+    context "when the monitor is replaced between setups" do
+      let(:new_monitor) { Karafka::Instrumentation::Monitor.new }
+
+      it "expect to subscribe the refresher to the new monitor" do
+        loader.post_setup_all(Karafka::App.config)
+
+        Karafka::App.config.monitor = new_monitor
+        Karafka.refresh!
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers.size).to eq(1)
+      end
+    end
+
+    context "when the refresher subscription raises" do
+      let(:original_logging) { Karafka::App.config.recurring_tasks.logging }
+
+      before do
+        original_logging
+        # With the recurring tasks listener off, the refresher is the only subscription made
+        # here, so the raise lands on it.
+        Karafka::App.config.recurring_tasks.logging = false
+        allow(fresh_monitor).to receive(:subscribe).and_raise(StandardError)
+      end
+
+      after { Karafka::App.config.recurring_tasks.logging = original_logging }
+
+      it "expect a later setup to subscribe one refresher" do
+        expect { loader.post_setup_all(Karafka::App.config) }.to raise_error(StandardError)
+
+        allow(fresh_monitor).to receive(:subscribe).and_call_original
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers.size).to eq(1)
+      end
+    end
+  end
 end

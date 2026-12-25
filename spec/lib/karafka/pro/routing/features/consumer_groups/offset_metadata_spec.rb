@@ -30,4 +30,34 @@
 
 RSpec.describe_current do
   it { expect(described_class).to be < Karafka::Pro::Routing::Features::Base }
+
+  describe "#post_setup" do
+    after { Karafka.monitor.notifications_bus.clear }
+
+    # @return [Array] offset metadata listeners subscribed to the client lifecycle event
+    def subscribed_listeners
+      listeners = Karafka.monitor.listeners["connection.listener.before_fetch_loop"]
+      return [] unless listeners
+
+      listeners.select do |listener|
+        listener.is_a?(Karafka::Pro::Processing::ConsumerGroups::OffsetMetadata::Listener)
+      end
+    end
+
+    context "when a second setup runs before the app is running" do
+      before do
+        described_class.post_setup(Karafka::App.config)
+        described_class.post_setup(Karafka::App.config)
+        Karafka.monitor.instrument("app.running")
+      end
+
+      # The second setup adds a second app.running handler, so app.running subscribes a second
+      # listener. Both listeners only call Fetcher.register and Fetcher.clear, which keep the
+      # same state for the same client and subscription group, so the duplication has no
+      # observable effect and is left as is.
+      it "expect to subscribe one offset metadata listener per setup" do
+        expect(subscribed_listeners.size).to eq(2)
+      end
+    end
+  end
 end

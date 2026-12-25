@@ -128,6 +128,7 @@
 - [Fix] Stop `Admin::ConsumerGroups#seek` from changing the offsets Hash it receives. Special values like `'earliest'` are no longer replaced in the caller's Hash and a frozen Hash no longer raises `FrozenError`.
 - [Fix] [Pro] Stop losing a Long-Running Jobs consumer pause made just as the previous pause of the same partition ends. Its messages were consumed again right away instead of after the new pause.
 - [Fix] [Pro] Stop recurring task executions from being logged twice to the recurring tasks log when the app runs its setup more than once.
+- [Fix] [Pro] Stop querying Kafka twice per interval for the lags of long-paused partitions when the app runs its setup more than once with lag compensation enabled.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

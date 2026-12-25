@@ -54,6 +54,12 @@ module Karafka
 
       private_constant :PRO_LOADER
 
+      # Monitor to which the lag-compensation refresher was subscribed, or nil when no setup
+      # has subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
+      # gets its own refresher. Written only after a successful subscription, so a setup that
+      # fails before it can still subscribe on a later run.
+      @refresher_monitor = nil
+
       class << self
         # Requires all the components without using them anywhere
         def require_all
@@ -88,9 +94,14 @@ module Karafka
           # Subscribe the paused partitions lags refresher only when the feature is enabled.
           # It is checked post setup as the interval is user-configurable during setup
           unless config.internal.statistics.consumer_groups.lag_compensation.interval.zero?
+            # A second setup must not subscribe another refresher, or every interval would
+            # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
+            return if @refresher_monitor == config.monitor
+
             config.monitor.subscribe(
               Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
             )
+            @refresher_monitor = config.monitor
           end
         end
 

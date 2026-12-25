@@ -110,6 +110,18 @@ RSpec.describe_current do
       end
     end
 
+    context "when logging is enabled and then disabled on a later setup" do
+      it "expect to keep the first setup executions listener" do
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        Karafka::App.config.recurring_tasks.logging = false
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
     context "when a non-listener subscriber is already on the executions event" do
       it "expect to still subscribe one executions listener when logging turns on" do
         Karafka::App.config.recurring_tasks.logging = false

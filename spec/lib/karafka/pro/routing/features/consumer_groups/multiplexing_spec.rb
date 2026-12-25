@@ -30,4 +30,46 @@
 
 RSpec.describe_current do
   it { expect(described_class).to be < Karafka::Routing::Features::Base }
+
+  describe "#post_setup" do
+    let(:consumer_group) { build(:routing_consumer_group) }
+    let(:subscription_group) { build(:routing_subscription_group) }
+
+    before do
+      subscription_group.topics.first.subscription_group_details.merge!(
+        multiplexing_max: 2,
+        multiplexing_min: 1
+      )
+      allow(Karafka::App).to receive(:subscription_groups).and_return(
+        consumer_group => [subscription_group]
+      )
+    end
+
+    after { Karafka.monitor.notifications_bus.clear }
+
+    # @return [Array] multiplexing listeners subscribed to the statistics event
+    def subscribed_listeners
+      listeners = Karafka.monitor.listeners["statistics.emitted"]
+      return [] unless listeners
+
+      listeners.select do |listener|
+        listener.is_a?(Karafka::Pro::Connection::ConsumerGroups::Multiplexing::Listener)
+      end
+    end
+
+    context "when a second setup runs before the app is running" do
+      before do
+        described_class.post_setup(Karafka::App.config)
+        described_class.post_setup(Karafka::App.config)
+        Karafka.monitor.instrument("app.running")
+      end
+
+      # The second setup adds a second app.running handler, so app.running subscribes a second
+      # listener. Both listeners only call Manager#notice, which merges the same statistics to
+      # the same state, so the duplication has no observable effect and is left as is.
+      it "expect to subscribe one multiplexing listener per setup" do
+        expect(subscribed_listeners.size).to eq(2)
+      end
+    end
+  end
 end
