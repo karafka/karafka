@@ -48,11 +48,61 @@ RSpec.describe_current do
     end
 
     context "when multiple patterns match" do
-      let(:another_matching_pattern) { pattern_class.new(nil, /_topic/, -> {}) }
+      let(:another_matching_pattern) { pattern_class.new(nil, /test_t/, -> {}) }
 
       before { patterns << another_matching_pattern }
 
       it "expects to return the first matching pattern" do
+        expect(patterns.find(topic_name)).to eq(matching_pattern)
+      end
+    end
+
+    context "when an earlier pattern matches the topic name only in the middle of it" do
+      let(:topic_name) { "tenant_admin_x" }
+      let(:mid_name_pattern) { pattern_class.new(nil, /admin_.*/, -> {}) }
+      let(:anchored_pattern) { pattern_class.new(nil, /tenant_.*/, -> {}) }
+
+      before do
+        patterns << mid_name_pattern
+        patterns << anchored_pattern
+      end
+
+      it "expects to skip the mid-name match and return the anchored pattern" do
+        expect(patterns.find(topic_name)).to eq(anchored_pattern)
+      end
+    end
+
+    context "when an earlier pattern with options matches the topic name mid-name" do
+      let(:topic_name) { "tenant_admin_x" }
+      let(:ignore_case_pattern) { pattern_class.new(nil, /ADMIN_.*/i, -> {}) }
+      let(:anchored_pattern) { pattern_class.new(nil, /tenant_.*/, -> {}) }
+
+      before do
+        patterns << ignore_case_pattern
+        patterns << anchored_pattern
+      end
+
+      it "expects to keep the options and skip the mid-name match" do
+        expect(patterns.find(topic_name)).to eq(anchored_pattern)
+      end
+    end
+
+    context "when a topic name matches an options pattern from its beginning" do
+      let(:topic_name) { "admin_x" }
+      let(:ignore_case_pattern) { pattern_class.new(nil, /ADMIN_.*/i, -> {}) }
+
+      before { patterns << ignore_case_pattern }
+
+      it "expects to find it" do
+        expect(patterns.find(topic_name)).to eq(ignore_case_pattern)
+      end
+    end
+
+    context "when a pattern regexp is already anchored" do
+      let(:topic_name) { "test_topic" }
+      let(:matching_pattern) { pattern_class.new(nil, /^test_/, -> {}) }
+
+      it "expects to find the pattern" do
         expect(patterns.find(topic_name)).to eq(matching_pattern)
       end
     end

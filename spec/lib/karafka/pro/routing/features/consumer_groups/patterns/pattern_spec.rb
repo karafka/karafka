@@ -58,6 +58,34 @@ RSpec.describe_current do
     end
   end
 
+  describe "#matcher" do
+    it "expect to anchor the regexp the same way librdkafka gets it" do
+      expect(pattern.matcher).to eq(/^test_/)
+    end
+
+    it "expect to match topic names only from their beginning" do
+      expect(pattern.matcher.match?("test_topic")).to be(true)
+      expect(pattern.matcher.match?("x_test_topic")).to be(false)
+    end
+
+    context "when the regexp uses options" do
+      let(:regexp) { /test_/i }
+
+      it "expect to keep them" do
+        expect(pattern.matcher.match?("TEST_topic")).to be(true)
+      end
+    end
+
+    context "when the regexp is already anchored" do
+      let(:regexp) { /^test_/ }
+
+      it "expect to match topic names only from their beginning" do
+        expect(pattern.matcher.match?("test_topic")).to be(true)
+        expect(pattern.matcher.match?("x_test_topic")).to be(false)
+      end
+    end
+  end
+
   describe "#to_h" do
     it "expect to return a hash representation of the pattern" do
       expect(pattern.to_h).to eq(
