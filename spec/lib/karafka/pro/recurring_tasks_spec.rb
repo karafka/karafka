@@ -48,8 +48,8 @@ RSpec.describe_current do
       # Read the values before this hook changes them, so `after` can restore them.
       original_logging
       original_monitor
-      # The subscription memo is module state and survives the per-example notifications bus
-      # clear, so each example gets a monitor the memo has never seen.
+      # The one-time setup memo is process-wide state and survives the per-example
+      # notifications bus clear, so each example gets a monitor the memo has never seen.
       Karafka::App.config.monitor = fresh_monitor
       Karafka.refresh!
     end

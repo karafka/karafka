@@ -54,17 +54,6 @@ module Karafka
 
       private_constant :PRO_LOADER
 
-      # Monitor to which the lag-compensation refresher is subscribed, or nil when none is:
-      # no setup has subscribed it yet, or a later setup unsubscribed it. Keyed on the
-      # monitor and not on a flag, so a replaced monitor gets its own refresher. Written
-      # only after a successful subscription, so a setup that fails before it can still
-      # subscribe on a later run.
-      @subscribed_monitor = nil
-
-      # Refresher subscribed on @subscribed_monitor, kept so a later setup that disables the
-      # feature can unsubscribe it. nil together with @subscribed_monitor.
-      @subscribed_refresher = nil
-
       class << self
         # Requires all the components without using them anywhere
         def require_all
@@ -102,23 +91,16 @@ module Karafka
             # A later setup that disables the feature must unsubscribe the refresher an
             # earlier setup subscribed, or it would keep refreshing the long-paused
             # partitions, on every events poll when the interval is 0.
-            if @subscribed_monitor == config.monitor
-              config.monitor.unsubscribe(@subscribed_refresher)
-              @subscribed_monitor = nil
-              @subscribed_refresher = nil
-            end
+            Karafka::Pro::Setup::Once.instance.unsubscribe(config.monitor, :lag_compensation)
 
             return
           end
 
           # A second setup must not subscribe another refresher, or every interval would
           # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
-          return if @subscribed_monitor == config.monitor
-
-          refresher = Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
-          config.monitor.subscribe(refresher)
-          @subscribed_monitor = config.monitor
-          @subscribed_refresher = refresher
+          Karafka::Pro::Setup::Once.instance.subscribe(config.monitor, :lag_compensation) do
+            Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
+          end
         end
 
         # Runs operations needed after fork in swarm for features that need it

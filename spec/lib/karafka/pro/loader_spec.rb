@@ -74,8 +74,8 @@ RSpec.describe_current do
       # Read the values before this hook changes them, so `after` can restore them.
       original_monitor
       original_interval
-      # The subscription memo is class state and survives the per-example notifications bus
-      # clear, so each example gets a monitor the memo has never seen.
+      # The one-time setup memo is process-wide state and survives the per-example
+      # notifications bus clear, so each example gets a monitor the memo has never seen.
       Karafka::App.config.monitor = fresh_monitor
       Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 1_000
       Karafka.refresh!
