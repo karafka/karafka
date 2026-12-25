@@ -217,6 +217,16 @@ RSpec.describe_current do
           expect(client).to have_received(:pause).with("events", 0, 9, anything)
         end
       end
+
+      context "when the cursor of another filter is after the first pending message" do
+        let(:cursor) { Karafka::Messages::Seek.new("events", 0, 11) }
+
+        it "expect to go back to the first pending message" do
+          consumer.handle_idle
+
+          expect(client).to have_received(:pause).with("events", 0, 10, anything)
+        end
+      end
     end
   end
 end

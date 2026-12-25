@@ -86,18 +86,17 @@ module Karafka
               # @return [Boolean] true when the flow can continue, false when the dispatch failed
               #   and the partition was paused to retry it
               def handle_idle_expired_dispatch
-                first_pending = expiring_filter.pending.first
-                cursor = coordinator.filter.cursor
-
                 dispatched = dispatch_expired_messages
 
                 # With manual offset management, the user owns the offsets
                 if dispatched && !topic.manual_offset_management?
+                  cursor = coordinator.filter.cursor
+
                   # Other filters (delaying, throttling) need messages from their cursor on again,
                   # so expired messages placed after it cannot move the offset
-                  markable = dispatched.reverse_each.find { |message| before_filtering_cursor?(message, cursor) }
+                  index = dispatched.rindex { |message| before_filtering_cursor?(message, cursor) }
 
-                  mark_as_consumed(markable) if markable
+                  mark_as_consumed(dispatched[index]) if index
                 end
 
                 true
@@ -108,6 +107,9 @@ module Karafka
                   error: e,
                   type: "consumer.expired.dispatch.error"
                 )
+
+                first_pending = expiring_filter.pending.first
+                cursor = coordinator.filter.cursor
 
                 # Without seeking back, the next poll would return newer messages and marking them
                 # would commit past the messages that were not forwarded or not processed yet
