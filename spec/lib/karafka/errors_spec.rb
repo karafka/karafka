@@ -19,6 +19,12 @@ RSpec.describe_current do
     specify { expect(error).to be < described_class::BaseError }
   end
 
+  describe "InvalidArgumentError" do
+    subject(:error) { described_class::InvalidArgumentError }
+
+    specify { expect(error).to be < described_class::InvalidConfigurationError }
+  end
+
   describe "MissingBootFileError" do
     subject(:error) { described_class::MissingBootFileError }
 

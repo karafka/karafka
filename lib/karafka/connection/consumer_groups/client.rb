@@ -66,7 +66,13 @@ module Karafka
           @offset_regression_tracker = OffsetRegressionTracker.new
           @drain_seek_planner = DrainSeekPlanner.new
           @batch_polling = batch_polling
-          @rebalance_manager = RebalanceManager.new(@subscription_group.id, @buffer)
+          @rebalance_manager = Rebalancing::Manager.new(@subscription_group.id)
+          @rebalance_buffer_cleaner = Rebalancing::BufferCleaner.new(@subscription_group, @buffer)
+
+          # Connect them to the instrumentation pipeline, so they are notified about rebalances
+          Karafka.monitor.subscribe(@rebalance_manager)
+          Karafka.monitor.subscribe(@rebalance_buffer_cleaner)
+
           @poll_error_classifier = PollErrorClassifier.new(
             auto_create_topics: Karafka::Core::Helpers::Kafka::Config.enabled?(
               @subscription_group.kafka[:"allow.auto.create.topics"]
@@ -843,7 +849,9 @@ module Karafka
               @rebalance_manager.assigned_partitions
             )
 
-            @rebalance_manager.remove_revoked_and_duplicated_messages
+            @rebalance_buffer_cleaner.remove_revoked_and_duplicated_messages(
+              @rebalance_manager.revoked_partitions
+            )
           end
 
           rewound = @offset_regression_tracker.rewound

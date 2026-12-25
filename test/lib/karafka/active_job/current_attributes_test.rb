@@ -186,7 +186,7 @@ describe_current do
         let(:cattrs) { { "cattr_0" => [["user_id", 1], ["nope", 2]] } }
 
         it "expect to raise and leave no values behind" do
-          assert_raises(Karafka::Errors::InvalidConfigurationError) { consumer.consume }
+          assert_raises(Karafka::Errors::InvalidArgumentError) { consumer.consume }
           assert_empty executed
           assert_nil Karafka::CurrentAttrTest.user_id
         end
@@ -197,7 +197,7 @@ describe_current do
           let(:cattrs) { { "cattr_0" => attributes } }
 
           it "expect to raise" do
-            assert_raises(Karafka::Errors::InvalidConfigurationError) { consumer.consume }
+            assert_raises(Karafka::Errors::InvalidArgumentError) { consumer.consume }
             assert_empty executed
           end
         end

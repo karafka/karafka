@@ -32,16 +32,16 @@ RSpec.describe_current do
           2,
           1,
           validate_only: true,
-          operation_timeout_ms: 1_000,
-          request_timeout_ms: 2_000
+          operation_timeout: 1_000,
+          request_timeout: 2_000
         )
       described_class.create_topic(
         name,
         2,
         1,
         validate_only: true,
-        operation_timeout_ms: 1_000,
-        request_timeout_ms: 2_000
+        operation_timeout: 1_000,
+        request_timeout: 2_000
       )
     end
   end
@@ -90,15 +90,15 @@ RSpec.describe_current do
           name,
           partitions,
           validate_only: true,
-          operation_timeout_ms: 1_000,
-          request_timeout_ms: 2_000
+          operation_timeout: 1_000,
+          request_timeout: 2_000
         )
       described_class.create_partitions(
         name,
         partitions,
         validate_only: true,
-        operation_timeout_ms: 1_000,
-        request_timeout_ms: 2_000
+        operation_timeout: 1_000,
+        request_timeout: 2_000
       )
     end
   end

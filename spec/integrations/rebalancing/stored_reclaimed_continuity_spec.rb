@@ -64,8 +64,9 @@ Thread.new do
 end
 
 other = Thread.new do
-  # Join only once Karafka consumes, so our first commit is not hit by its group join
-  sleep(0.1) until DT.key?(:running)
+  # Join only once Karafka consumed from both partitions, so our attempts cannot end the
+  # run before both lists have data and its group join does not hit our first commit
+  sleep(0.1) until DT[:all].values.none?(&:empty?)
 
   loop do
     consumer = setup_rdkafka_consumer

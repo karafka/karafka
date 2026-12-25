@@ -61,12 +61,15 @@ DT = DataCollector
 #   or a given types (array with types)
 # @param pro [Boolean] is it a pro spec
 # @param log_messages [Boolean] should we log payloads in WaterDrop for the default producer
+# @param duplications_detection [Boolean] should we fail on repeated offsets or topic/partition
+#   mix-ups in fetched data
 # @param consumer_group_protocol [Boolean] use KIP-848 consumer group protocol
 def setup_karafka(
   allow_errors: false,
   # automatically load pro for all the pro specs unless stated otherwise
   pro: caller_locations(1..1).first.path.include?("integrations/pro/"),
   log_messages: true,
+  duplications_detection: true,
   consumer_group_protocol: false
 )
   # Auto-skip multi-broker tests when running on single-broker setup
@@ -170,7 +173,7 @@ def setup_karafka(
   Karafka.producer.monitor.subscribe(listener)
 
   # Ensure there are no duplicates in the fetched data
-  Karafka::App.monitor.subscribe(DuplicationsDetector.new(self))
+  Karafka::App.monitor.subscribe(DuplicationsDetector.new(self)) if duplications_detection
 
   return if allow_errors == true
 

@@ -132,8 +132,10 @@ module Karafka
       #   automatic distribution (usually fine) will be used
       # @return [Replication] plan object containing JSON, commands, and instructions
       #
-      # @raise [ArgumentError] if target replication factor is not higher than current
-      # @raise [ArgumentError] if target replication factor exceeds available broker count
+      # @raise [Karafka::Errors::InvalidArgumentError] if target replication factor is not
+      #   higher than current
+      # @raise [Karafka::Errors::InvalidArgumentError] if target replication factor exceeds
+      #   available broker count
       # @raise [Rdkafka::RdkafkaError] if topic metadata cannot be fetched
       #
       # @example Increase replication from 1 to 3 with automatic distribution
@@ -186,7 +188,7 @@ module Karafka
           cluster_info: fetched_cluster_info
         }
 
-        Contracts::Replication.new.validate!(validation_data)
+        Contracts::Replication.new.validate!(validation_data, Errors::InvalidArgumentError)
 
         partitions_assignment = brokers || generate_partitions_assignment(
           topic_info: topic_info,

@@ -131,7 +131,7 @@ RSpec.describe_current do
           .to raise_error(
             Karafka::Errors::CommandValidationError,
             {
-              format_version: "needs to match the format this Karafka version builds. " \
+              format_version: "must match the format this Karafka version builds. " \
                 "Generate the report again with this Karafka version"
             }.to_s
           )
@@ -150,8 +150,8 @@ RSpec.describe_current do
           .to raise_error(
             Karafka::Errors::CommandValidationError,
             {
-              settings: "needs to be an object",
-              partitions: "needs to be an object with an object per partition"
+              settings: "must be an object",
+              partitions: "must be an object with an object per partition"
             }.to_s
           )
           .and output("").to_stdout

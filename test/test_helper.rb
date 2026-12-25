@@ -15,6 +15,9 @@ Warning.process do |warning|
   next if warning.include?("OpenStruct use") &&
     (warning.include?("/test/") || warning.include?("/spec/"))
   next if warning.include?("vendor/")
+  # Mocha keeps its mock in `@mocha` on each object it stubs, so the stubbed clients get instance
+  # variable layouts that the code itself never creates
+  next if warning.include?("class Karafka::Connection::ConsumerGroups::Client reached")
 
   raise "Warning in your code: #{warning}"
 end
@@ -154,6 +157,23 @@ end
 require "karafka/core/helpers/minitest_locator"
 extend Karafka::Core::Helpers::MinitestLocator.new(__FILE__)
 
+# Alias for two producers that we need in tests. Regular one that is not transactional and the
+# other one that is transactional for transactional tests
+Producers = Struct.new(:regular, :transactional, keyword_init: true)
+PRODUCERS = Producers.new(
+  regular: Karafka.producer,
+  transactional: WaterDrop::Producer.new do |p_config|
+    p_config.kafka = Karafka::Setup::AttributesMap.producer(Karafka::App.config.kafka.dup)
+    p_config.kafka[:"transactional.id"] = SecureRandom.uuid
+    p_config.logger = Karafka::App.config.logger
+  end
+).freeze
+
+Minitest.after_run do
+  PRODUCERS.regular.close
+  PRODUCERS.transactional.close
+end
+
 # We by default use the default listeners for tests to check how they work and that
 # they don't not break anything
 Karafka.monitor.subscribe(Karafka::Instrumentation::LoggerListener.new)
@@ -171,4 +191,15 @@ def generate_topic_name
   relative_path = test_file.sub("#{Karafka.gem_root}/", "")
   hash = Digest::MD5.hexdigest(relative_path)[0, 6]
   "it-#{hash}-#{SecureRandom.uuid}"
+end
+
+# Some operations in Kafka, like topics creation can finish successfully but cluster on a loaded
+# machine may still perform some internal operations. In such cases, when using transactional
+# producer, state may be refreshed during transaction causing critical errors.
+#
+# We can run this when waiting is needed to ensure state stability.
+def wait_if_needed
+  return unless ENV.key?("CI")
+
+  sleep(1)
 end

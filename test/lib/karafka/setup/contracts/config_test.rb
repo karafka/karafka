@@ -510,7 +510,7 @@ describe_current do
 
       it "states the minimum in the error message" do
         assert_equal(
-          "needs to be an integer bigger or equal to 10",
+          "must be an integer bigger or equal to 10",
           contract.call(config).errors.to_h[:max_wait_time]
         )
       end

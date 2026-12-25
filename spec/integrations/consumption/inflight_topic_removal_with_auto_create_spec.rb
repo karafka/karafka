@@ -3,7 +3,9 @@
 # When topic in use is removed, Karafka may issue an `unknown_partition` error but even if, it
 # should re-create the topic and move on.
 
-setup_karafka(allow_errors: true) do |config|
+# Auto-create re-creates the topic with offsets starting from 0 again, so one poll batch can hold
+# the same offset from the deleted topic and from the re-created one.
+setup_karafka(allow_errors: true, duplications_detection: false) do |config|
   config.kafka[:"allow.auto.create.topics"] = true
   # Auto-create re-creates the topic, so deletion never becomes visible and admin gives up
   config.admin.max_retries_duration = 10_000
@@ -92,6 +94,8 @@ assert DT[:delete_time] <= upper_bound, DT[:delete_time]
 error = DT[:errors].first
 
 exit unless error
+
+assert_equal(Rdkafka::RdkafkaError, error.class, error)
 
 assert(
   %i[unknown_partition unknown_topic_or_part].any?(error.code)

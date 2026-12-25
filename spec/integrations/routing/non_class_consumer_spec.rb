@@ -21,5 +21,5 @@ consumer_class = Class.new(Karafka::BaseConsumer)
     message = e.message
   end
 
-  assert message.to_s.include?("needs to be a consumer class or its name"), message
+  assert message.to_s.include?("must be a consumer class or its name"), message
 end
