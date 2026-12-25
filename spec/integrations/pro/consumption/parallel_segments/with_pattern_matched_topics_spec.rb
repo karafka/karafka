@@ -93,6 +93,8 @@ start_karafka_and_wait_until do
     # Create first dynamically matched topic
     topic1 = "#{pattern_base}-first-topic"
 
+    Karafka::Admin.create_topic(topic1, 1, 1)
+
     # Create and send messages to first topic
     messages1 = topic1_group0_keys.map do |key|
       { topic: topic1, key: key, payload: "topic1-#{key}" }
