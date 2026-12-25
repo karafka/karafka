@@ -43,6 +43,19 @@ RSpec.describe_current do
 
   before { coordinator.start(messages) }
 
+  describe "#expired_dispatch_mutex" do
+    it { expect(coordinator.expired_dispatch_mutex).to be_nil }
+
+    context "when expired messages are forwarded" do
+      let(:topic) do
+        build(:routing_topic).tap { |topic| topic.expire_in(60_000, dispatch_to: "late_events") }
+      end
+
+      it { expect(coordinator.expired_dispatch_mutex).to be_a(Mutex) }
+      it { expect(coordinator.expired_dispatch_mutex).not_to be(coordinator.shared_mutex) }
+    end
+  end
+
   describe "#start" do
     context "when we start in a non-collapsed state" do
       before { coordinator.start(messages) }

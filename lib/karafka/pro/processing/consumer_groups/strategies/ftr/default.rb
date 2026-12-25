@@ -81,22 +81,23 @@ module Karafka
                 end
               end
 
-              # Forwards expired messages of a batch in which all messages expired.
+              # Forwards expired messages of a batch from which all messages were filtered out.
               #
               # @return [Boolean] true when the flow can continue, false when the dispatch failed
               #   and the partition was paused to retry it
               def handle_idle_expired_dispatch
                 first_pending = expiring_filter.pending.first
+                cursor = coordinator.filter.cursor
 
-                last_dispatched = dispatch_expired_messages
+                dispatched = dispatch_expired_messages
 
-                # With manual offset management, the user owns the offsets. With virtual
-                # partitions marking goes through the virtual offset manager, which does not
-                # know messages that never reached any consumer
-                if last_dispatched &&
-                    !topic.manual_offset_management? &&
-                    !topic.virtual_partitions?
-                  mark_as_consumed(last_dispatched)
+                # With manual offset management, the user owns the offsets
+                if dispatched && !topic.manual_offset_management?
+                  # Other filters (delaying, throttling) need messages from their cursor on again,
+                  # so expired messages placed after it cannot move the offset
+                  markable = dispatched.reverse_each.find { |message| before_filtering_cursor?(message, cursor) }
+
+                  mark_as_consumed(markable) if markable
                 end
 
                 true
@@ -109,16 +110,28 @@ module Karafka
                 )
 
                 # Without seeking back, the next poll would return newer messages and marking them
-                # would commit past the expired messages that were not forwarded
-                pause(first_pending.offset, nil, false)
+                # would commit past the messages that were not forwarded or not processed yet
+                retry_from = before_filtering_cursor?(first_pending, cursor) ? first_pending : cursor
+                pause(retry_from.offset, nil, false)
 
                 false
+              end
+
+              # @param message [Karafka::Messages::Message]
+              # @param cursor [Karafka::Messages::Message, Karafka::Messages::Seek, nil] filters
+              #   cursor. Its offset can be a time
+              # @return [Boolean] is the message placed before the cursor
+              def before_filtering_cursor?(message, cursor)
+                return true unless cursor
+                return message.timestamp < cursor.offset if cursor.offset.is_a?(Time)
+
+                message.offset < cursor.offset
               end
 
               # Produces expired messages of the current batch to the expiring `dispatch_to` topic
               # and waits for the acknowledgements.
               #
-              # @return [Karafka::Messages::Message, nil] last forwarded message or nil if there
+              # @return [Array<Karafka::Messages::Message>, nil] forwarded messages or nil if there
               #   was nothing to forward
               # @raise [Karafka::Errors::ExpiredDispatchError] when the dispatch failed
               def dispatch_expired_messages
@@ -133,7 +146,7 @@ module Karafka
 
                 # Virtual partitions of one partition share the filter: the first one dispatches
                 # and the others find nothing pending
-                coordinator.shared_mutex.synchronize do
+                coordinator.expired_dispatch_mutex.synchronize do
                   return nil if pending.empty?
 
                   dispatch_to = topic.expiring.dispatch_to
@@ -171,7 +184,7 @@ module Karafka
                     messages: dispatched
                   )
 
-                  dispatched.last
+                  dispatched
                 end
               end
 

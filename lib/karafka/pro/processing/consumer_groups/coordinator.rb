@@ -44,6 +44,10 @@ module Karafka
 
           attr_reader :filter, :virtual_offset_manager, :shared_mutex, :errors_tracker
 
+          # @return [Mutex, nil] lock of the expired messages dispatch or nil without the expiring
+          #   `dispatch_to`
+          attr_reader :expired_dispatch_mutex
+
           # @param args [Object] anything the base coordinator accepts
           def initialize(*args)
             super
@@ -54,9 +58,12 @@ module Karafka
             # Lock for user code synchronization
             # We do not want to mix coordinator lock with the user lock not to create cases where
             # user imposed lock would lock the internal operations of Karafka
-            # This shared lock can be used by the end user for user-facing locking. The framework
-            # takes it only to forward expired messages, before the user code runs
+            # This shared lock can be used by the end user as it is not used internally by the
+            # framework and can be used for user-facing locking
             @shared_mutex = Mutex.new
+            # Separate from the other locks: user code may already hold the shared one around the
+            # whole job (`#wrap`) and the flow one must not be held during a sync dispatch
+            @expired_dispatch_mutex = topic.expiring.dispatch_to ? Mutex.new : nil
             @collapser = Collapser.new
             @filter = Coordinators::FiltersApplier.new(self)
 
