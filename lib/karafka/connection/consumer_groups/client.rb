@@ -841,7 +841,9 @@ module Karafka
 
           # Revocation callbacks run inside of the drain call, before its messages reach the buffer.
           # The drain runs only without an earlier rebalance in this batch, so all the revocations
-          # are from the drain itself
+          # are from the drain itself. Partitions assigned without a revoke need no clean-up here:
+          # librdkafka drops what the drain took before the assign
+          # (`rd_kafka_purge_outdated_messages`, rdkafka_queue.c)
           if @rebalance_manager.changed?
             rewinds = @drain_seek_planner.rewinds(
               @buffer,

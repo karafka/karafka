@@ -69,7 +69,9 @@ module Karafka
           end
 
           # A drain takes many messages in one call, so messages of partitions revoked within it
-          # reach the buffer only after the revocation callback has cleaned it.
+          # reach the buffer only after the revocation callback has cleaned it. What it removes from
+          # a partition assigned back within that drain is fetched again only because the client
+          # seeks it back.
           #
           # @param revoked_partitions [Hash{String => Array<Integer>}] revoked partitions per topic
           def remove_revoked_and_duplicated_messages(revoked_partitions)
