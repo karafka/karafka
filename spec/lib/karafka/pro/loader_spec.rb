@@ -124,10 +124,36 @@ RSpec.describe_current do
     end
 
     context "when a later setup disables the lag compensation interval" do
-      it "expect to keep the refresher subscribed by the first setup" do
+      it "expect to unsubscribe the refresher subscribed by the first setup" do
         loader.post_setup_all(Karafka::App.config)
 
         Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 0
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers).to be_empty
+      end
+    end
+
+    context "when a later setup enables the lag compensation interval" do
+      it "expect to subscribe one refresher once the interval is on" do
+        Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 0
+        loader.post_setup_all(Karafka::App.config)
+
+        Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 1_000
+        loader.post_setup_all(Karafka::App.config)
+
+        expect(subscribed_refreshers.size).to eq(1)
+      end
+    end
+
+    context "when a later setup re-enables the lag compensation interval after disabling it" do
+      it "expect to subscribe one refresher, not keep the first one and add a second" do
+        loader.post_setup_all(Karafka::App.config)
+
+        Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 0
+        loader.post_setup_all(Karafka::App.config)
+
+        Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 1_000
         loader.post_setup_all(Karafka::App.config)
 
         expect(subscribed_refreshers.size).to eq(1)

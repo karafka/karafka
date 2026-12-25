@@ -111,13 +111,53 @@ RSpec.describe_current do
     end
 
     context "when logging is enabled and then disabled on a later setup" do
-      it "expect to keep the first setup executions listener" do
+      it "expect to unsubscribe the listener subscribed by the first setup" do
         Karafka::App.config.recurring_tasks.logging = true
         described_class.post_setup(Karafka::App.config)
 
         Karafka::App.config.recurring_tasks.logging = false
         described_class.post_setup(Karafka::App.config)
 
+        expect(subscribed_listeners("recurring_tasks.task.executed")).to be_empty
+        expect(subscribed_listeners("error.occurred")).to be_empty
+      end
+    end
+
+    context "when logging is disabled and then enabled again on a later setup" do
+      it "expect to subscribe one executions listener, not keep the first and add a second" do
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        Karafka::App.config.recurring_tasks.logging = false
+        described_class.post_setup(Karafka::App.config)
+
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+        expect(subscribed_listeners("error.occurred").size).to eq(1)
+      end
+    end
+
+    context "when a user listener is subscribed to the executions event across a logging off" do
+      it "expect the user listener to survive logging going off and on" do
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        user_listener = proc {}
+        Karafka.monitor.subscribe("recurring_tasks.task.executed", &user_listener)
+
+        Karafka::App.config.recurring_tasks.logging = false
+        described_class.post_setup(Karafka::App.config)
+
+        # The off setup must remove only our listener, not what the user subscribed
+        expect(Karafka.monitor.listeners["recurring_tasks.task.executed"]).to include(user_listener)
+
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        # A second register_event on the on setup would have dropped the user listener
+        expect(Karafka.monitor.listeners["recurring_tasks.task.executed"]).to include(user_listener)
         expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
       end
     end

@@ -60,6 +60,10 @@ module Karafka
       # fails before it can still subscribe on a later run.
       @subscribed_monitor = nil
 
+      # Refresher subscribed on @subscribed_monitor, kept so a later setup that disables the
+      # feature can unsubscribe it. nil together with @subscribed_monitor.
+      @subscribed_refresher = nil
+
       class << self
         # Requires all the components without using them anywhere
         def require_all
@@ -93,16 +97,27 @@ module Karafka
 
           # Subscribe the paused partitions lags refresher only when the feature is enabled.
           # It is checked post setup as the interval is user-configurable during setup
-          unless config.internal.statistics.consumer_groups.lag_compensation.interval.zero?
-            # A second setup must not subscribe another refresher, or every interval would
-            # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
-            return if @subscribed_monitor == config.monitor
+          if config.internal.statistics.consumer_groups.lag_compensation.interval.zero?
+            # A later setup that disables the feature must unsubscribe the refresher an
+            # earlier setup subscribed, or it would keep refreshing the long-paused
+            # partitions, on every events poll when the interval is 0.
+            if @subscribed_monitor == config.monitor
+              config.monitor.unsubscribe(@subscribed_refresher)
+              @subscribed_monitor = nil
+              @subscribed_refresher = nil
+            end
 
-            config.monitor.subscribe(
-              Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
-            )
-            @subscribed_monitor = config.monitor
+            return
           end
+
+          # A second setup must not subscribe another refresher, or every interval would
+          # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
+          return if @subscribed_monitor == config.monitor
+
+          refresher = Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
+          config.monitor.subscribe(refresher)
+          @subscribed_monitor = config.monitor
+          @subscribed_refresher = refresher
         end
 
         # Runs operations needed after fork in swarm for features that need it

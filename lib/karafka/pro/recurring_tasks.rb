@@ -38,6 +38,16 @@ module Karafka
       # fails before it can still subscribe on a later run.
       @subscribed_monitor = nil
 
+      # Executions logging listener subscribed on @subscribed_monitor, kept so a later setup
+      # that disables logging can unsubscribe it. nil together with @subscribed_monitor.
+      @subscribed_listener = nil
+
+      # Monitor on which the executed event was registered, or nil when no setup registered
+      # it yet. On karafka-core before 2.6.10 a second register_event resets the event's
+      # listeners and would drop the ones users subscribed, so it runs at most once per
+      # monitor, no matter whether logging is on.
+      @registered_monitor = nil
+
       class << self
         # @return [Schedule, nil] current defined schedule or nil if not defined
         def schedule
@@ -101,19 +111,31 @@ module Karafka
           # deal with a case where there is no schedule
           RecurringTasks.schedule
 
-          # A second setup must not subscribe another listener, or each task run is logged
-          # twice. Skip re-registering too: on karafka-core before 2.6.10 a second
-          # register_event resets the event's listeners and would drop the first.
-          return if @subscribed_monitor == config.monitor
+          # Published after task is successfully executed. Register it at most once per
+          # monitor: on karafka-core before 2.6.10 a second register_event resets the
+          # event's listeners and would drop the ones users subscribed themselves.
+          unless @registered_monitor == config.monitor
+            config.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
+            @registered_monitor = config.monitor
+          end
 
-          # Published after task is successfully executed
-          config.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
+          if config.recurring_tasks.logging
+            # A second setup must not subscribe another listener, or each task run is
+            # logged twice.
+            return if @subscribed_monitor == config.monitor
 
-          # User can disable logging of executions, in which case we don't track them
-          return unless config.recurring_tasks.logging
-
-          config.monitor.subscribe(Listener.new)
-          @subscribed_monitor = config.monitor
+            listener = Listener.new
+            config.monitor.subscribe(listener)
+            @subscribed_monitor = config.monitor
+            @subscribed_listener = listener
+          elsif @subscribed_monitor == config.monitor
+            # A later setup that disables logging must unsubscribe the listener an earlier
+            # setup subscribed, or executions would keep being logged despite the setting
+            # being off.
+            config.monitor.unsubscribe(@subscribed_listener)
+            @subscribed_monitor = nil
+            @subscribed_listener = nil
+          end
         end
 
         # Basically since we may have custom producers configured that are not the same as the
