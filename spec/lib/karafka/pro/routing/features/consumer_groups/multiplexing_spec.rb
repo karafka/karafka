@@ -71,5 +71,98 @@ RSpec.describe_current do
         expect(subscribed_listeners.size).to eq(2)
       end
     end
+
+    context "when a second setup runs after the app is running" do
+      before do
+        described_class.post_setup(Karafka::App.config)
+        Karafka.monitor.instrument("app.running")
+        described_class.post_setup(Karafka::App.config)
+      end
+
+      # The second setup only adds another app.running handler. The event already passed, so
+      # nothing is subscribed for this run. Only a later app.running would subscribe one
+      # listener per handler.
+      it "expect no extra listener until the next app running, then one per handler" do
+        expect(subscribed_listeners.size).to eq(1)
+
+        Karafka.monitor.instrument("app.running")
+
+        expect(subscribed_listeners.size).to eq(3)
+      end
+    end
+
+    context "when two listeners notice the same statistics" do
+      subject(:manager) { Karafka::Pro::Connection::ConsumerGroups::Manager.new }
+
+      let(:statistics) { JSON.parse(fixture_file("statistics.json")) }
+      let(:jobs_queue) { Karafka::Processing::ConsumerGroups::JobsQueue.new }
+      let(:routing_topic1) { build(:routing_topic) }
+      let(:routing_topic2) { build(:routing_topic) }
+      let(:second_consumer_group) { build(:routing_consumer_group) }
+
+      let(:subscription_group1) do
+        build(:routing_subscription_group, name: "g1", topics: [routing_topic1])
+      end
+
+      let(:subscription_group2) do
+        build(:routing_subscription_group, name: "g1", topics: [routing_topic2])
+      end
+
+      it "expect the second listener notice to leave the scaling decision unchanged" do
+        # Above the state age of the statistics fixture but below its double, so a notice
+        # that would add up state ages instead of merging it would change the decision
+        scale_delay = 20_000
+
+        [subscription_group1, subscription_group2].each do |group|
+          group.multiplexing.active = true
+          group.multiplexing.min = 1
+          group.multiplexing.max = 2
+          group.multiplexing.boot = 1
+          group.multiplexing.scale_delay = scale_delay
+        end
+
+        allow(Karafka::App).to receive_messages(
+          subscription_groups: { second_consumer_group => [subscription_group1, subscription_group2] },
+          assignments: { routing_topic1 => [0, 1] }
+        )
+
+        listeners = Karafka::Connection::ListenersBatch.new(jobs_queue)
+        boot_listener, scaled_listener = listeners.to_a
+        listeners.each { |listener| allow(listener).to receive(:start!) }
+        boot_listener.running!
+
+        original_manager = Karafka::App.config.internal.connection.manager
+        Karafka::App.config.internal.connection.manager = manager
+
+        begin
+          described_class.post_setup(Karafka::App.config)
+          described_class.post_setup(Karafka::App.config)
+          Karafka.monitor.instrument("app.running")
+        ensure
+          Karafka::App.config.internal.connection.manager = original_manager
+        end
+
+        manager.register(listeners)
+
+        # One statistics event with two subscribed listeners: Manager#notice runs twice
+        # with the same data, the way a second setup makes it.
+        Karafka.monitor.instrument(
+          "statistics.emitted",
+          subscription_group_id: subscription_group1.id,
+          statistics: statistics
+        )
+
+        # Past the scale delay so only the state age can keep the family from scaling
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
+        allow(manager).to receive(:monotonic_now).and_return(now + scale_delay * 3)
+
+        manager.control
+
+        # The boot listener started one listener of the family. The second notice of the
+        # same statistics must not start the second one.
+        expect(boot_listener).to have_received(:start!).once
+        expect(scaled_listener).not_to have_received(:start!)
+      end
+    end
   end
 end

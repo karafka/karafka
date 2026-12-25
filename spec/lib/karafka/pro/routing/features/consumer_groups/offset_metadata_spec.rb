@@ -59,5 +59,71 @@ RSpec.describe_current do
         expect(subscribed_listeners.size).to eq(2)
       end
     end
+
+    context "when a second setup runs after the app is running" do
+      before do
+        described_class.post_setup(Karafka::App.config)
+        Karafka.monitor.instrument("app.running")
+        described_class.post_setup(Karafka::App.config)
+      end
+
+      # The second setup only adds another app.running handler. The event already passed, so
+      # nothing is subscribed for this run. Only a later app.running would subscribe one
+      # listener per handler.
+      it "expect no extra listener until the next app running, then one per handler" do
+        expect(subscribed_listeners.size).to eq(1)
+
+        Karafka.monitor.instrument("app.running")
+
+        expect(subscribed_listeners.size).to eq(3)
+      end
+    end
+
+    context "when two listeners handle the same client and assignment events" do
+      let(:fetcher) { Karafka::Pro::Processing::ConsumerGroups::OffsetMetadata::Fetcher }
+      let(:client) { instance_double(Karafka::Connection::ConsumerGroups::Client) }
+      let(:topic) { build(:routing_topic) }
+
+      before do
+        allow(client).to receive_messages(
+          subscription_group: topic.subscription_group,
+          assignment: { topic.name => [Rdkafka::Consumer::Partition.new(0, 0)] },
+          committed: { topic.name => [Rdkafka::Consumer::Partition.new(0, 0, 0, "test")] }
+        )
+
+        described_class.post_setup(Karafka::App.config)
+        described_class.post_setup(Karafka::App.config)
+        Karafka.monitor.instrument("app.running")
+
+        # One event with two subscribed listeners: Fetcher.register runs twice for the
+        # same client, the way a second setup makes it.
+        Karafka.monitor.instrument("connection.listener.before_fetch_loop", client: client)
+      end
+
+      after { fetcher.clear(topic.subscription_group) }
+
+      it "expect cached finds to query the committed offsets once" do
+        expect(fetcher.find(topic, 0)).to eq("test")
+        expect(fetcher.find(topic, 0)).to eq("test")
+
+        expect(client).to have_received(:committed).once
+      end
+
+      it "expect assignment change events to clear the cache once, requerying once" do
+        expect(fetcher.find(topic, 0)).to eq("test")
+
+        # One assignment event with two subscribed listeners: Fetcher.clear runs twice
+        2.times do
+          Karafka.monitor.instrument(
+            "rebalance.partitions_assigned",
+            subscription_group: topic.subscription_group
+          )
+        end
+
+        expect(fetcher.find(topic, 0)).to eq("test")
+
+        expect(client).to have_received(:committed).twice
+      end
+    end
   end
 end
