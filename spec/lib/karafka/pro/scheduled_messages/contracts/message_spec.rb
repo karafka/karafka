@@ -31,6 +31,9 @@
 RSpec.describe_current do
   subject(:contract) { described_class.new }
 
+  let(:consumer_class) { Class.new(Karafka::BaseConsumer) }
+  let(:share_consumer_class) { Class.new(Karafka::ShareConsumer) }
+
   let(:message) do
     {
       key: "message_key",
@@ -147,5 +150,217 @@ RSpec.describe_current do
     end
 
     it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when routing also has a share group drawn after the scheduled messages group" do
+    before do
+      sclass = share_consumer_class
+
+      Karafka::App.config.internal.routing.builder.draw do
+        share_group("share_group") do
+          topic(:shared_topic) { consumer sclass }
+        end
+      end
+    end
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when routing also has a share group drawn before the scheduled messages group" do
+    before do
+      sclass = share_consumer_class
+
+      Karafka::App.routes.clear
+
+      Karafka::App.config.internal.routing.builder.draw do
+        share_group("share_group") do
+          topic(:shared_topic) { consumer sclass }
+        end
+
+        scheduled_messages(:proxy_topic)
+      end
+    end
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when a regular consumer group is drawn before the scheduled messages group" do
+    before do
+      cclass = consumer_class
+
+      Karafka::App.routes.clear
+
+      Karafka::App.config.internal.routing.builder.draw do
+        consumer_group("plain_group") do
+          topic(:plain_topic) { consumer cclass }
+        end
+
+        scheduled_messages(:proxy_topic)
+      end
+    end
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when the message topic is a regular consumer-group topic" do
+    before do
+      cclass = consumer_class
+
+      Karafka::App.config.internal.routing.builder.draw do
+        consumer_group("plain_group") do
+          topic(:plain_topic) { consumer cclass }
+        end
+      end
+
+      message[:topic] = "plain_topic"
+    end
+
+    it "fails with the envelope topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic is not a scheduled messages topic")
+    end
+  end
+
+  context "when the message topic is a share group topic" do
+    before do
+      sclass = share_consumer_class
+
+      Karafka::App.config.internal.routing.builder.draw do
+        share_group("share_group") do
+          topic(:shared_topic) { consumer sclass }
+        end
+      end
+
+      message[:topic] = "shared_topic"
+    end
+
+    it "fails with the envelope topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic is not a scheduled messages topic")
+    end
+  end
+
+  context "when the message topic is a states topic" do
+    before { message[:topic] = "proxy_topic_states" }
+
+    it "fails with the states topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic must be the messages topic, not the states topic")
+    end
+  end
+
+  context "when the message topic is a messages topic Symbol" do
+    before { message[:topic] = :proxy_topic }
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when the message topic is a states topic Symbol" do
+    before { message[:topic] = :proxy_topic_states }
+
+    it "fails with the states topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic must be the messages topic, not the states topic")
+    end
+  end
+
+  context "when the cancel message topic is a states topic" do
+    before do
+      message[:topic] = "proxy_topic_states"
+      message[:headers] = {
+        "schedule_schema_version" => "1.0",
+        "schedule_source_type" => "cancel"
+      }
+    end
+
+    it "fails with the states topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic must be the messages topic, not the states topic")
+    end
+  end
+
+  context "when the messages topic name itself resembles a states topic name" do
+    before do
+      Karafka::App.routes.clear
+
+      Karafka::App.config.internal.routing.builder.draw do
+        scheduled_messages(:proxy_topic_states)
+      end
+
+      message[:topic] = "proxy_topic_states"
+    end
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when there are multiple scheduled messages flows" do
+    before do
+      Karafka::App.routes.clear
+
+      Karafka::App.config.internal.routing.builder.draw do
+        scheduled_messages(:proxy_topic)
+        scheduled_messages(:second_topic)
+      end
+    end
+
+    it "accepts the messages topic of the second flow" do
+      message[:topic] = "second_topic"
+
+      expect(contract.call(message)).to be_success
+    end
+
+    it "refuses the states topic of the second flow" do
+      message[:topic] = "second_topic_states"
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic must be the messages topic, not the states topic")
+    end
+  end
+
+  context "when a custom states postfix is configured" do
+    let(:original_states_postfix) { Karafka::App.config.scheduled_messages.states_postfix }
+
+    before do
+      original_states_postfix
+
+      Karafka::App.routes.clear
+      Karafka::App.config.scheduled_messages.states_postfix = "_custom"
+
+      Karafka::App.config.internal.routing.builder.draw do
+        scheduled_messages(:proxy_topic)
+      end
+    end
+
+    after { Karafka::App.config.scheduled_messages.states_postfix = original_states_postfix }
+
+    it "accepts the messages topic" do
+      expect(contract.call(message)).to be_success
+    end
+
+    it "refuses the states topic built with the custom postfix" do
+      message[:topic] = "proxy_topic_custom"
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic must be the messages topic, not the states topic")
+    end
   end
 end

@@ -30,6 +30,11 @@
 - [Enhancement] Speed up `Admin::ConsumerGroups#seek` on topics with many partitions.
 - [Enhancement] Raise `Karafka::Errors::InvalidArgumentError` (a subclass of `InvalidConfigurationError`) for invalid Admin arguments and invalid ActiveJob current attributes, so the error names the bad input instead of the configuration.
 - [Enhancement] [Pro] Raise `Karafka::Errors::InvalidArgumentError` for invalid `Karafka::Pro::Admin::DeadLetterQueues.copy` arguments.
+- [Enhancement] Add opt-in `statistics_ttl` to the Kubernetes `LivenessListener`: report a subscription group as not live when its listener keeps looping but its client stopped emitting statistics (e.g. a frozen librdkafka main thread). Requires `statistics.interval.ms`.
+- [Enhancement] Raise `Karafka::Errors::InvalidArgumentError` (a subclass of `InvalidConfigurationError`) for invalid Admin arguments (including a `trigger_rebalance` group missing from routing) and invalid ActiveJob current attributes, so the error names the bad input instead of the configuration.
+- [Enhancement] [Pro] Raise `Karafka::Errors::InvalidArgumentError` for invalid `Karafka::Pro::Admin::DeadLetterQueues.copy` arguments and for a `Karafka::Pro::ScheduledMessages` schedule or cancel with an invalid key, missing schedule headers, a rejected epoch or a wrong envelope topic.
+- [Enhancement] [Pro] Use less CPU and hold the performance tracker lock for less time per consume job once a partition has collected processing-time samples.
+- [Enhancement] [Pro] Keep the cost of marking every message as consumed with Virtual Partitions constant per message in the common case (each virtual partition marking its messages in order), instead of growing with the batch size.
 - [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.2`: lag and offset reads pass the partition list of `Admin#list_consumer_group_offsets` as the `topic_partition_list:` keyword, required since 0.32.1 (0.32.2 is the same code, released with Sigstore attestations).
@@ -46,7 +51,7 @@
 - [Change] Fail setup when the root `max_wait_time` is below 10, the minimum routing already requires, instead of failing later on every topic that inherits it.
 - [Change] Reword contract error messages to the `must ...` wording, with `must be present` for missing keys and `must be true or false` for booleans. Specs that match the exact error text may need updating.
 - [Change] Raise Karafka's own error classes, not `ArgumentError`: unknown Pro `parallel_segments` action, unknown vendor metrics scope, invalid Datadog `distribution_mode`, Pro scheduled messages flushed without a block, invalid internal modes. Rescues of `ArgumentError` must name the new class.
-- [Maintenance] Foundational work for Kafka share groups (KIP-932) is in progress (routing layer, consumer class hierarchy, config seams). Not usable yet - share groups can be described in routing but cannot run.
+- [Maintenance] Foundational work for Kafka share groups (KIP-932) is in progress (routing layer, consumer class hierarchy, config seams). Not usable yet - share groups can be described in routing but cannot run. Pro `ScheduledMessages` schedule and cancel work with a share group in routing.
 - [Maintenance] 2.6.2.alpha1 was published without a Sigstore attestation because signing failed in the release workflow.
 - [Maintenance] Stop the release when gem signing fails, instead of publishing the gem without a Sigstore attestation.
 - [Fix] [Pro] Do not let healthy KIP-848 (`group.protocol=consumer`) multiplexed listeners that never received an assignment (e.g. with more listeners than partitions) block dynamic scaling. They are now scaled down instead of kept alive.
@@ -115,7 +120,15 @@
 - [Fix] [Pro] Report a partition assigned to more than one swarm direct-assignment node as a validation error (e.g. `swarm(nodes: { 0 => 0..2, 1 => 2..4 })`).
 - [Fix] [Pro] Reject a swarm direct assignment that gives partitions to a node id at or above `config.swarm.nodes`, even when another node is valid; those partitions were never consumed.
 - [Fix] Trap `SIGUSR1` under its real name in `Karafka::Process`: the callback is now `on_sigusr1`. The former `on_siguser1` made `supervise` raise `ArgumentError`.
+- [Fix] Stop handing over a batch that goes back in offsets or repeats already taken messages, when librdkafka assigns an eager consumer's partitions again without revoking them first.
+- [Fix] [Pro] The `app.stopping.error` report now carries a frozen snapshot of the jobs in processing, not the live Hash that workers were still changing. Enqueuing the first job of a subscription group while that report is built no longer raises `can't add a new key into hash during iteration`.
 - [Fix] [Pro] Use the right origin consumer group in `karafka parallel_segments distribute` and `collapse` when the consumer group id contains the `merge_key` (e.g. `orders-parallel-svc`).
+- [Fix] [Pro] Use the right parallel segment id and origin consumer group when the parallel segments `merge_key` contains only digits (e.g. `merge_key: "1"`).
+- [Fix] [Pro] Fix a JRuby `NullPointerException` in the listener when async locking is in use, which reset the subscription group's connection and dropped its async locks.
+- [Fix] Stop `Admin::ConsumerGroups#seek` from changing the offsets Hash it receives. Special values like `'earliest'` are no longer replaced in the caller's Hash and a frozen Hash no longer raises `FrozenError`.
+- [Fix] [Pro] Stop losing a Long-Running Jobs consumer pause made just as the previous pause of the same partition ends. Its messages were consumed again right away instead of after the new pause.
+- [Fix] [Pro] Stop recurring task executions from being logged twice to the recurring tasks log when the app runs its setup more than once.
+- [Fix] [Pro] `Karafka::Pro::ScheduledMessages.schedule` and `.cancel` now refuse the states topic as the envelope topic with a validation error. Messages scheduled to it were never dispatched.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

@@ -197,6 +197,7 @@ module Karafka
           def validate!(proxy_message)
             POST_CONTRACT.validate!(
               proxy_message,
+              Karafka::Errors::InvalidArgumentError,
               scope: %w[scheduled_messages message]
             )
 
