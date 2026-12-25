@@ -549,16 +549,16 @@ describe_current do
           next unless seek.offset == drain_offset
 
           entered << true
-          release.pop
+          release.pop(timeout: 5)
         end
 
         poller = Thread.new { client.batch_poll }
-        entered.pop
+        entered.pop(timeout: 5)
         other = Thread.new { seek_to(0, 7) }
         Thread.pass until other.status == "sleep" || !other.alive?
         held = offsets.dup
         release << true
-        [poller, other].each(&:join)
+        [poller, other].each { |thread| assert thread.join(5) }
 
         [held, offsets]
       end
