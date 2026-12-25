@@ -177,13 +177,14 @@ describe_current do
       it { assert_nil tracker.rewound }
     end
 
-    context "when a message was tracked" do
+    context "when messages of several partitions were tracked" do
       before do
         tracker.track(fetched(0, 300))
+        tracker.track(fetched(1, 300))
         tracker.clear
       end
 
-      it { assert_nil rewound(fetched(0, 0)) }
+      it { assert_nil rewound(fetched(0, 0), fetched(1, 0)) }
     end
   end
 end
