@@ -54,10 +54,11 @@ module Karafka
 
       private_constant :PRO_LOADER
 
-      # Monitor to which the lag-compensation refresher was subscribed, or nil when no setup
-      # has subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
-      # gets its own refresher. Written only after a successful subscription, so a setup that
-      # fails before it can still subscribe on a later run.
+      # Monitor to which the lag-compensation refresher is subscribed, or nil when none is:
+      # no setup has subscribed it yet, or a later setup unsubscribed it. Keyed on the
+      # monitor and not on a flag, so a replaced monitor gets its own refresher. Written
+      # only after a successful subscription, so a setup that fails before it can still
+      # subscribe on a later run.
       @subscribed_monitor = nil
 
       # Refresher subscribed on @subscribed_monitor, kept so a later setup that disables the

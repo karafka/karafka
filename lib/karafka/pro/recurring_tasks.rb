@@ -32,10 +32,11 @@ module Karafka
   module Pro
     # Recurring tasks functionality
     module RecurringTasks
-      # Monitor to which the executions logging listener was subscribed, or nil when no setup
-      # has subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
-      # gets its own listener. Written only after a successful subscription, so a setup that
-      # fails before it can still subscribe on a later run.
+      # Monitor to which the executions logging listener is subscribed, or nil when none is:
+      # no setup has subscribed it yet, or a later setup unsubscribed it. Keyed on the
+      # monitor and not on a flag, so a replaced monitor gets its own listener. Written
+      # only after a successful subscription, so a setup that fails before it can still
+      # subscribe on a later run.
       @subscribed_monitor = nil
 
       # Executions logging listener subscribed on @subscribed_monitor, kept so a later setup
@@ -43,9 +44,7 @@ module Karafka
       @subscribed_listener = nil
 
       # Monitor on which the executed event was registered, or nil when no setup registered
-      # it yet. On karafka-core before 2.6.10 a second register_event resets the event's
-      # listeners and would drop the ones users subscribed, so it runs at most once per
-      # monitor, no matter whether logging is on.
+      # it yet.
       @registered_monitor = nil
 
       class << self

@@ -108,6 +108,18 @@ RSpec.describe_current do
         build(:routing_subscription_group, name: "g1", topics: [routing_topic2])
       end
 
+      let(:original_manager) { Karafka::App.config.internal.connection.manager }
+
+      before do
+        # Read before the swap so `after` can restore it
+        original_manager
+        # The multiplexing listeners take the manager from the config when app.running
+        # subscribes them
+        Karafka::App.config.internal.connection.manager = manager
+      end
+
+      after { Karafka::App.config.internal.connection.manager = original_manager }
+
       it "expect the second listener notice to leave the scaling decision unchanged" do
         # Above the state age of the statistics fixture but below its double, so a notice
         # that would add up state ages instead of merging it would change the decision
@@ -131,16 +143,9 @@ RSpec.describe_current do
         listeners.each { |listener| allow(listener).to receive(:start!) }
         boot_listener.running!
 
-        original_manager = Karafka::App.config.internal.connection.manager
-        Karafka::App.config.internal.connection.manager = manager
-
-        begin
-          described_class.post_setup(Karafka::App.config)
-          described_class.post_setup(Karafka::App.config)
-          Karafka.monitor.instrument("app.running")
-        ensure
-          Karafka::App.config.internal.connection.manager = original_manager
-        end
+        described_class.post_setup(Karafka::App.config)
+        described_class.post_setup(Karafka::App.config)
+        Karafka.monitor.instrument("app.running")
 
         manager.register(listeners)
 
