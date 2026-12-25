@@ -258,6 +258,24 @@ RSpec.describe_current do
     end
   end
 
+  context "when the message topic is a messages topic Symbol" do
+    before { message[:topic] = :proxy_topic }
+
+    it { expect(contract.call(message)).to be_success }
+  end
+
+  context "when the message topic is a states topic Symbol" do
+    before { message[:topic] = :proxy_topic_states }
+
+    it "fails with the states topic validation error" do
+      result = contract.call(message)
+
+      expect(result).not_to be_success
+      expect(result.errors[:topic])
+        .to eq("the envelope topic must be the messages topic, not the states topic")
+    end
+  end
+
   context "when the cancel message topic is a states topic" do
     before do
       message[:topic] = "proxy_topic_states"
