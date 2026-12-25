@@ -9,6 +9,8 @@ end
 
 DT[:all] = {}
 DT[:data] = {}
+DT[:revoked] = []
+DT[:reclaimed] = []
 
 class Consumer < Karafka::BaseConsumer
   def initialized
@@ -17,6 +19,8 @@ class Consumer < Karafka::BaseConsumer
 
   def consume
     DT[:running] = true
+    # Only a consume after a revoke proves Karafka got the partition back
+    DT[:reclaimed] << partition if DT[:revoked].include?(partition)
 
     messages.each do |message|
       DT[:all][partition] ||= []
@@ -35,6 +39,10 @@ class Consumer < Karafka::BaseConsumer
       mark_as_consumed(messages.last)
       DT[:marked] = true
     end
+  end
+
+  def revoked
+    DT[:revoked] << partition
   end
 end
 
@@ -97,12 +105,20 @@ other = Thread.new do
 end
 
 start_karafka_and_wait_until do
-  DT[:attempts].size >= 4
+  DT[:attempts].size >= 4 && !DT[:revoked].empty? &&
+    DT[:revoked].uniq.all? { |partition| DT[:reclaimed].include?(partition) }
 end
 
 other.join(10) || raise
 
 consumer.close
+
+# Karafka must have gotten back and consumed from every partition it lost
+assert_equal(
+  DT[:revoked].uniq.sort,
+  DT[:reclaimed].uniq.sort,
+  [DT[:revoked], DT[:reclaimed]]
+)
 
 # Both partitions must have data, otherwise the checks below prove nothing
 assert_equal([0, 1], DT[:all].keys.sort, DT[:all].transform_values(&:size))
