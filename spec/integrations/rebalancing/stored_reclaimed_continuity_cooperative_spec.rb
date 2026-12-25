@@ -20,7 +20,6 @@ class Consumer < Karafka::BaseConsumer
   end
 
   def consume
-    DT[:running] = true
     # Only a consume after a revoke proves Karafka got the partition back
     DT[:reclaimed] << partition if DT[:revoked].include?(partition)
 
