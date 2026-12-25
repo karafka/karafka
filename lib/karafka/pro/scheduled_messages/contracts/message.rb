@@ -118,9 +118,20 @@ module Karafka
               .select(&:scheduled_messages?)
               .map(&:name)
 
-            next if scheduled_topics.include?(data[:topic].to_s)
+            topic_name = data[:topic].to_s
 
-            [[[:topic], :not_a_scheduled_messages_topic]]
+            unless scheduled_topics.include?(topic_name)
+              next [[[:topic], :not_a_scheduled_messages_topic]]
+            end
+
+            # States topics are marked as scheduled messages topics but are never consumed, so
+            # anything scheduled to them would never dispatch. Their names are always built from
+            # a messages topic name with the configured postfix.
+            states_postfix = Karafka::App.config.scheduled_messages.states_postfix
+
+            next unless scheduled_topics.any? { |name| "#{name}#{states_postfix}" == topic_name }
+
+            [[[:topic], :states_topic_not_allowed]]
           end
         end
       end
