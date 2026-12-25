@@ -30,7 +30,7 @@
 
 # On JRuby (JRuby-OpenSSL has no `PKey#encrypt`/`#decrypt` and always reports an old openssl
 # version) booting with the envelope encryption mode must fail during setup with an error
-# that names MRI and the direct mode instead of asking for an openssl gem upgrade.
+# that names the engine instead of asking for an openssl gem upgrade.
 
 # Simulate JRuby with its JRuby-OpenSSL version on any engine. Integration specs are standalone
 # scripts without RSpec, so stub_const is not available here
@@ -51,11 +51,7 @@ begin
 rescue Karafka::Errors::DependencyConstraintsError => e
   failed = true
 
-  assert_equal(
-    "encryption.mode = :envelope requires MRI, as JRuby-OpenSSL has no " \
-    "`OpenSSL::PKey#encrypt`/`#decrypt`. Use encryption.mode = :direct on JRuby",
-    e.message
-  )
+  assert_equal("jruby", e.message)
 end
 
 assert failed, "expected setup with envelope mode on JRuby to raise"

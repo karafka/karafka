@@ -69,6 +69,7 @@ TOPICS = Array.new(5) { |i| "#{PREFIX}-#{i}" }
 
 start_karafka_and_wait_until do
   unless @produced
+    TOPICS.each { |topic| Karafka::Admin.create_topic(topic, 1, 1) }
     TOPICS.each { |topic| produce(topic, "1") }
     @produced = true
   end

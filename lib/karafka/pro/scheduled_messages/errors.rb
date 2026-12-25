@@ -39,6 +39,10 @@ module Karafka
         # Raised when the scheduled messages processor is older than the messages we started to
         # receive. In such cases we stop because there may be schema changes.
         IncompatibleSchemaError = Class.new(BaseError)
+
+        # Raised when the dispatcher is flushed without a block. The block is required to report
+        # the keys of each confirmed chunk so the caller can evict them incrementally.
+        InvalidFlushError = Class.new(BaseError)
       end
     end
   end

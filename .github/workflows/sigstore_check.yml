@@ -7,6 +7,7 @@ on:
   schedule:
     - cron: '0 3 * * *'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
     paths:
       - '.github/workflows/sigstore_check.yml'
@@ -23,10 +24,7 @@ concurrency:
 jobs:
   sign:
     # Signing needs the OIDC token, which forks do not get
-    if: >-
-      github.repository_owner == 'karafka' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.repository_owner == 'karafka' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -36,9 +34,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           bundler-cache: false
 
@@ -46,4 +46,4 @@ jobs:
         run: gem build *.gemspec
 
       - name: Sign and verify the gem
-        uses: karafka/misc/.github/actions/sigstore-check@0fae3bd661f8f240f5b12039eb844ad52940a4fb # master
+        uses: karafka/misc/.github/actions/sigstore-check@0fae3bd661f8f240f5b12039eb844ad52940a4fb

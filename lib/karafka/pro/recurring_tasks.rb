@@ -32,9 +32,11 @@ module Karafka
   module Pro
     # Recurring tasks functionality
     module RecurringTasks
-      extend Helpers::ConfigImporter.new(
-        recurring_tasks_logging: %i[recurring_tasks logging]
-      )
+      # Monitor to which the executions logging listener was subscribed, or nil when no setup
+      # has subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
+      # gets its own listener. Written only after a successful subscription, so a setup that
+      # fails before it can still subscribe on a later run.
+      @subscribed_monitor = nil
 
       class << self
         # @return [Schedule, nil] current defined schedule or nil if not defined
@@ -95,17 +97,23 @@ module Karafka
             scope: %w[config]
           )
 
-          # Published after task is successfully executed
-          Karafka.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
-
           # Initialize empty dummy schedule, so we always have one and so we do not have to
           # deal with a case where there is no schedule
           RecurringTasks.schedule
 
-          # User can disable logging of executions, in which case we don't track them
-          return unless recurring_tasks_logging
+          # A second setup must not subscribe another listener, or each task run is logged
+          # twice. Skip re-registering too: on karafka-core before 2.6.10 a second
+          # register_event resets the event's listeners and would drop the first.
+          return if @subscribed_monitor == config.monitor
 
-          Karafka.monitor.subscribe(Listener.new)
+          # Published after task is successfully executed
+          config.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
+
+          # User can disable logging of executions, in which case we don't track them
+          return unless config.recurring_tasks.logging
+
+          config.monitor.subscribe(Listener.new)
+          @subscribed_monitor = config.monitor
         end
 
         # Basically since we may have custom producers configured that are not the same as the

@@ -64,7 +64,7 @@ RSpec.describe_current do
     it { expect(check).not_to be_success }
 
     it "reports a positive integer requirement" do
-      expect(check.errors[:"expiring.ttl"]).to eq("needs to be a positive integer")
+      expect(check.errors[:"expiring.ttl"]).to eq("must be a positive integer")
     end
   end
 
@@ -87,7 +87,7 @@ RSpec.describe_current do
 
     it "reports a format requirement" do
       expect(check.errors[:"expiring.dispatch_to"])
-        .to eq("needs to be nil or a string with a Kafka accepted format")
+        .to eq("must be nil or a string with a Kafka accepted format")
     end
   end
 
@@ -117,7 +117,7 @@ RSpec.describe_current do
     it { expect(check).not_to be_success }
 
     it "reports a missing ttl" do
-      expect(check.errors[:"expiring.dispatch_to"]).to eq("needs a ttl to be set")
+      expect(check.errors[:"expiring.dispatch_to"]).to eq("must be used with a ttl")
     end
   end
 

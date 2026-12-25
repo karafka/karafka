@@ -91,10 +91,10 @@ RSpec.describe_current do
     end
 
     context "when action is invalid" do
-      it "raises ArgumentError with appropriate message" do
+      it "raises UnrecognizedCommandError with the action as the message" do
         expect { command.call("invalid_action") }.to raise_error(
-          ArgumentError,
-          "Invalid topics action: invalid_action"
+          Karafka::Errors::UnrecognizedCommandError,
+          "invalid_action"
         )
       end
     end

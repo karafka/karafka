@@ -46,4 +46,4 @@ rescue Karafka::Errors::InvalidConfigurationError => e
 end
 
 assert error.include?("expiring.dispatch_to")
-assert error.include?("needs to be nil or a string with a Kafka accepted format")
+assert error.include?("must be nil or a string with a Kafka accepted format")

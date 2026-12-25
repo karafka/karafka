@@ -48,4 +48,4 @@ rescue Karafka::Errors::InvalidConfigurationError => e
 end
 
 assert error.include?("expiring.dispatch_to")
-assert error.include?("needs a ttl to be set")
+assert error.include?("must be used with a ttl")

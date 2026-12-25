@@ -5,201 +5,203 @@ en:
       multiplexing_statistics_required_for_dynamic_multiplexing: 'Dynamic multiplexing requires statistics to be enabled (statistics.interval.ms must be greater than 0)'
 
       topic:
-        virtual_partitions.partitioner_format: needs to be defined and needs to respond to `#call`
-        virtual_partitions.partitioner_respond_to_call: needs to be defined and needs to respond to `#call`
-        virtual_partitions.max_partitions_format: needs to be equal or more than 1
-        virtual_partitions.offset_metadata_strategy_format: needs to be either :exact or :current
-        virtual_partitions.reducer_format: "needs to respond to `#call`"
-        virtual_partitions.distribution_format: "needs to be either :consistent or :balanced"
+        virtual_partitions.partitioner_format: must be defined and must respond to `#call`
+        virtual_partitions.partitioner_respond_to_call: must be defined and must respond to `#call`
+        virtual_partitions.max_partitions_format: must be equal or more than 1
+        virtual_partitions.offset_metadata_strategy_format: must be either :exact or :current
+        virtual_partitions.reducer_format: "must respond to `#call`"
+        virtual_partitions.distribution_format: "must be either :consistent or :balanced"
 
-        long_running_job.active_format: needs to be either true or false
+        long_running_job.active_format: must be true or false
 
         dead_letter_queue_with_virtual_partitions: when using Dead Letter Queue with Virtual Partitions, at least one retry is required.
-        dead_letter_queue.strategy_format: 'needs to respond to #call'
-        dead_letter_queue.strategy_missing: needs to be present
+        dead_letter_queue.strategy_format: 'must respond to #call'
+        dead_letter_queue.strategy_missing: must be present
 
-        throttling.active_format: needs to be either true or false
-        throttling.limit_format: needs to be equal or more than 1
-        throttling.interval_format: needs to be equal or more than 1
+        throttling.active_format: must be true or false
+        throttling.limit_format: must be equal or more than 1
+        throttling.interval_format: must be equal or more than 1
 
-        filtering.active_missing: needs to be present
-        filtering.factory_format: 'needs to respond to #call'
-        filtering.factories_format: 'needs to contain only factories responding to #call'
-        filtering.active_format: 'needs to be boolean'
+        filtering.active_missing: must be present
+        filtering.factory_format: 'must respond to #call'
+        filtering.factories_format: 'must contain only factories responding to #call'
+        filtering.active_format: 'must be true or false'
 
-        expiring.ttl_format: 'needs to be a positive integer'
-        expiring.active_format: 'needs to be boolean'
-        expiring.dispatch_to_format: 'needs to be nil or a string with a Kafka accepted format'
+        expiring.ttl_format: 'must be a positive integer'
+        expiring.active_format: 'must be true or false'
+        expiring.dispatch_to_format: 'must be nil or a string with a Kafka accepted format'
         expiring.dispatch_to_same_as_topic: 'cannot be the same as the topic name'
-        expiring.dispatch_to_without_ttl: 'needs a ttl to be set'
+        expiring.dispatch_to_without_ttl: 'must be used with a ttl'
 
-        delaying.delay_format: 'needs to be a positive integer'
-        delaying.active_format: 'needs to be boolean'
+        delaying.delay_format: 'must be a positive integer'
+        delaying.active_format: 'must be true or false'
 
-        pause.active_format: 'needs to be boolean'
-        pause.timeout_format: needs to be an integer bigger than 0
-        pause.max_timeout_format: needs to be an integer bigger than 0
-        pause.with_exponential_backoff_format: needs to be either true or false
+        pause.active_format: 'must be true or false'
+        pause.timeout_format: must be an integer bigger than 0
+        pause.max_timeout_format: must be an integer bigger than 0
+        pause.with_exponential_backoff_format: must be true or false
         pause.timeout_max_timeout_vs_pause_max_timeout: timeout must be less or equal to max_timeout
 
-        patterns.active_format: 'needs to be boolean'
-        patterns.type_format: 'needs to be :matcher, :discovered or :regular'
+        patterns.active_format: 'must be true or false'
+        patterns.type_format: 'must be :matcher, :discovered or :regular'
 
-        periodic_job.active_missing: needs to be present
-        periodic_job.active_format: 'needs to be boolean'
-        periodic_job.interval_missing: 'needs to be present'
-        periodic_job.interval_format: 'needs to be an integer equal or more than 100'
-        periodic_job.during_pause_format: 'needs to be boolean'
-        periodic_job.during_retry_format: 'needs to be boolean'
-        periodic_job.materialized_format: 'needs to be boolean'
-        periodic_job.materialized_missing: 'needs to be present'
+        periodic_job.active_missing: must be present
+        periodic_job.active_format: 'must be true or false'
+        periodic_job.interval_missing: 'must be present'
+        periodic_job.interval_format: 'must be an integer equal or more than 100'
+        periodic_job.during_pause_format: 'must be true or false'
+        periodic_job.during_retry_format: 'must be true or false'
+        periodic_job.materialized_format: 'must be true or false'
+        periodic_job.materialized_missing: 'must be present'
 
-        inline_insights.active_format: 'needs to be boolean'
-        inline_insights.required_format: 'needs to be boolean'
+        inline_insights.active_format: 'must be true or false'
+        inline_insights.required_format: 'must be true or false'
 
-        offset_metadata.active_format: 'needs to be boolean'
-        offset_metadata.cache_format: 'needs to be boolean'
-        offset_metadata.deserializer_missing: needs to be present
-        offset_metadata.deserializer_format: 'needs to respond to #call'
+        offset_metadata.active_format: 'must be true or false'
+        offset_metadata.cache_format: 'must be true or false'
+        offset_metadata.deserializer_missing: must be present
+        offset_metadata.deserializer_format: 'must respond to #call'
 
-        subscription_group_details.multiplexing_min_format: 'needs to be an integer equal or more than 1'
-        subscription_group_details.multiplexing_max_format: 'needs to be an integer equal or more than 1'
-        subscription_group_details_multiplexing_min_max_mismatch: 'min needs to be equal or less than max'
-        subscription_group_details_multiplexing_boot_mismatch: 'boot needs to be between min and max'
-        subscription_group_details.multiplexing_boot_format: 'needs to be an integer equal or more than 1'
-        subscription_group_details.multiplexing_boot_not_dynamic: 'needs to be equal to max when not in dynamic mode'
+        subscription_group_details.multiplexing_min_format: 'must be an integer equal or more than 1'
+        subscription_group_details.multiplexing_max_format: 'must be an integer equal or more than 1'
+        subscription_group_details_multiplexing_min_max_mismatch: 'min must be equal or less than max'
+        subscription_group_details_multiplexing_boot_mismatch: 'boot must be between min and max'
+        subscription_group_details.multiplexing_boot_format: 'must be an integer equal or more than 1'
+        subscription_group_details.multiplexing_boot_not_dynamic: 'must be equal to max when not in dynamic mode'
         subscription_group_details_multiplexing_one_not_enough: 'min and max cannot equal 1'
-        subscription_group_details.multiplexing_scale_delay_format: 'needs to be an integer equal or more than 1000'
+        subscription_group_details.multiplexing_scale_delay_format: 'must be an integer equal or more than 1000'
 
-        swarm.active_format: needs to be true
-        swarm.nodes_format: needs to be a range, a non-empty array of nodes ids or a non-empty hash with direct assignments in which all nodes use arrays of partition ids or all nodes use closed ranges of partitions
+        swarm.active_format: must be true
+        swarm.nodes_format: must be a range, a non-empty array of nodes ids or a non-empty hash with direct assignments in which all nodes use arrays of partition ids or all nodes use closed ranges of partitions
         swarm_nodes_with_non_existent_nodes: includes unreachable nodes ids
 
-        recurring_tasks.active_format: 'needs to be boolean'
-        scheduled_messages.active_format: 'needs to be boolean'
-        scheduled_messages.active_missing: 'needs to be boolean'
+        recurring_tasks.active_format: 'must be true or false'
+        scheduled_messages.active_format: 'must be true or false'
+        scheduled_messages.active_missing: 'must be true or false'
 
-        direct_assignments.active_missing: needs to be present
-        direct_assignments.active_format: 'needs to be boolean'
-        direct_assignments.partitions_missing: 'needs to be present'
-        direct_assignments.partitions_format: 'needs to be true, list of partitions or a range of partitions (finite)'
+        direct_assignments.active_missing: must be present
+        direct_assignments.active_format: 'must be true or false'
+        direct_assignments.partitions_missing: 'must be present'
+        direct_assignments.partitions_format: 'must be true, list of partitions or a range of partitions (finite)'
         direct_assignments_active_but_empty: 'cannot be empty and active at the same time'
         direct_assignments_swarm_not_complete: 'cannot have partitions that are assigned but not allocated'
         direct_assignments_swarm_overbooked: 'cannot allocate partitions in swarm that were not assigned'
+        direct_assignments_swarm_duplicated_partitions: 'cannot assign the same partition more than once'
         direct_assignments_patterns_active: 'patterns cannot be used with direct assignments'
 
-        adaptive_iterator.active_missing: needs to be present
-        adaptive_iterator.active_format: 'needs to be boolean'
-        adaptive_iterator.marking_method_format: 'needs to be either #mark_as_consumed or #mark_as_consumed!'
-        adaptive_iterator.clean_after_yielding_format: 'needs to be boolean'
-        adaptive_iterator.safety_margin_format: 'needs to be between 1 and 99'
+        adaptive_iterator.active_missing: must be present
+        adaptive_iterator.active_format: 'must be true or false'
+        adaptive_iterator.marking_method_format: 'must be either #mark_as_consumed or #mark_as_consumed!'
+        adaptive_iterator.clean_after_yielding_format: 'must be true or false'
+        adaptive_iterator.safety_margin_format: 'must be between 1 and 99'
         adaptive_iterator_with_virtual_partitions: 'cannot be used with virtual partitions'
         adaptive_iterator_with_long_running_job: 'cannot be used with long running jobs'
 
       consumer_group:
         patterns_format: must be an array with hashes
-        patterns_missing: needs to be present
+        patterns_missing: must be present
         patterns_regexps_not_unique: 'must be unique within consumer group'
 
         direct_assignments_homogenous: 'single consumer group cannot mix regular and direct assignments'
 
-        parallel_segments.partitioner_format: needs to be defined and needs to respond to `#call`
-        parallel_segments.partitioner_respond_to_call: needs to be defined and needs to respond to `#call`
-        parallel_segments.count_format: needs to be equal or more than 1
-        parallel_segments.active_format: needs to be boolean
-        parallel_segments.reducer_format: "needs to respond to `#call`"
-        parallel_segments.merge_key_format: "needs to be a non-empty string"
+        parallel_segments.partitioner_format: must be defined and must respond to `#call`
+        parallel_segments.partitioner_respond_to_call: must be defined and must respond to `#call`
+        parallel_segments.count_format: must be equal or more than 1
+        parallel_segments.active_format: must be true or false
+        parallel_segments.reducer_format: "must respond to `#call`"
+        parallel_segments.merge_key_format: "must be a non-empty string"
 
     pattern:
       regexp_format: must be a regular expression
-      name_format: 'needs to be a string with a Kafka accepted format'
-      regexp_string_format: 'needs to be a string and start with ^'
-      missing: needs to be present
+      name_format: 'must be a string with a Kafka accepted format'
+      regexp_string_format: 'must be a string and start with ^'
+      missing: must be present
 
     setup:
       config:
-        encryption.active_format: 'needs to be either true or false'
-        encryption.mode_format: 'needs to be either :envelope or :direct'
+        encryption.active_format: 'must be true or false'
+        encryption.mode_format: 'must be either :envelope or :direct'
         encryption.public_key_invalid: 'is not a valid public RSA key'
         encryption.public_key_needs_to_be_public: 'is a private RSA key not a public one'
-        encryption.private_keys_format: 'needs to be a hash of version and private key value'
-        encryption.private_keys_need_to_be_private: 'all keys need to be private'
+        encryption.private_keys_format: 'must be a hash of version and private key value'
+        encryption.private_keys_need_to_be_private: 'all keys must be private'
         encryption.version_format: must be a non-empty string
         encryption.public_key_format: 'is not a valid public RSA key'
         encryption.private_keys_invalid: 'contains an invalid private RSA key string'
-        encryption.fingerprinter_missing: 'needs to be false or respond to #hexdigest method'
-        encryption.fingerprinter_format: 'needs to be false or respond to #hexdigest method'
+        encryption.fingerprinter_missing: 'must be false or respond to #hexdigest method'
+        encryption.fingerprinter_format: 'must be false or respond to #hexdigest method'
 
-        consumer_groups.virtual_partitions.estimator.sample_size_format: needs to be an integer bigger than 0
-        consumer_groups.virtual_partitions.estimator.distribution_format: needs to be either :consistent or :balanced
-        consumer_groups.virtual_partitions.estimator.report_file_format: needs to be a non-empty string or a Pathname
-        consumer_groups.virtual_partitions.estimator.recommended_threshold_format: needs to be an integer between 0 and 100
-        consumer_groups.virtual_partitions.estimator.maybe_threshold_format: needs to be an integer between 0 and 100
-        consumer_groups.virtual_partitions.estimator.maybe_threshold_above_recommended: needs to be equal or lower than recommended_threshold
-        consumer_groups.virtual_partitions.estimator.score_weights.utilization_format: needs to be an integer equal or bigger than 0
-        consumer_groups.virtual_partitions.estimator.score_weights.parallelization_format: needs to be an integer equal or bigger than 0
-        consumer_groups.virtual_partitions.estimator.score_weights.balance_format: needs to be an integer equal or bigger than 0
-        consumer_groups.virtual_partitions.estimator.score_weights.stability_format: needs to be an integer equal or bigger than 0
-        consumer_groups.virtual_partitions.estimator.score_weights_sum: needs to sum up to 100
+        consumer_groups.virtual_partitions.estimator.sample_size_format: must be an integer bigger than 0
+        consumer_groups.virtual_partitions.estimator.distribution_format: must be either :consistent or :balanced
+        consumer_groups.virtual_partitions.estimator.report_file_format: must be a non-empty string or a Pathname
+        consumer_groups.virtual_partitions.estimator.recommended_threshold_format: must be an integer between 0 and 100
+        consumer_groups.virtual_partitions.estimator.maybe_threshold_format: must be an integer between 0 and 100
+        consumer_groups.virtual_partitions.estimator.maybe_threshold_above_recommended: must be equal or lower than recommended_threshold
+        consumer_groups.virtual_partitions.estimator.score_weights.utilization_format: must be an integer equal or bigger than 0
+        consumer_groups.virtual_partitions.estimator.score_weights.parallelization_format: must be an integer equal or bigger than 0
+        consumer_groups.virtual_partitions.estimator.score_weights.balance_format: must be an integer equal or bigger than 0
+        consumer_groups.virtual_partitions.estimator.score_weights.stability_format: must be an integer equal or bigger than 0
+        consumer_groups.virtual_partitions.estimator.score_weights_sum: must sum up to 100
 
-        patterns.ttl_format: needs to be an integer bigger than 0
-        patterns.ttl_missing: needs to be present
+        patterns.ttl_format: must be an integer bigger than 0
+        patterns.ttl_missing: must be present
 
-        recurring_tasks.consumer_class_format: 'needs to inherit from Karafka::BaseConsumer'
-        recurring_tasks.group_id_format: 'needs to be a string with a Kafka accepted format'
-        recurring_tasks.topics.schedules.name_format: 'needs to be a string with a Kafka accepted format'
-        recurring_tasks.topics.logs.name_format: 'needs to be a string with a Kafka accepted format'
-        recurring_tasks.interval_format: 'needs to be equal or more than 1000 and an integer'
-        recurring_tasks.deserializer_format: 'needs to be configured'
-        recurring_tasks.logging_format: needs to be a boolean
+        recurring_tasks.consumer_class_format: 'must inherit from Karafka::BaseConsumer'
+        recurring_tasks.group_id_format: 'must be a string with a Kafka accepted format'
+        recurring_tasks.topics.schedules.name_format: 'must be a string with a Kafka accepted format'
+        recurring_tasks.topics.logs.name_format: 'must be a string with a Kafka accepted format'
+        recurring_tasks.interval_format: 'must be equal or more than 1000 and an integer'
+        recurring_tasks.deserializer_format: 'must be configured'
+        recurring_tasks.logging_format: must be true or false
 
         scheduled_messages.consumer_class_format: 'must be a class'
         scheduled_messages.dispatcher_class_format: 'must be a class'
-        scheduled_messages.flush_batch_size_format: needs to be an integer bigger than 0
-        scheduled_messages.interval_format: needs to be an integer bigger or equal to 1000
+        scheduled_messages.flush_batch_size_format: must be an integer bigger than 0
+        scheduled_messages.interval_format: must be an integer bigger or equal to 1000
         scheduled_messages.deserializers.headers_format: cannot be nil
         scheduled_messages.deserializers.payload_format: cannot be nil
-        scheduled_messages.group_id_format: 'needs to be a string with a Kafka accepted format'
-        scheduled_messages.states_postfix_format: 'needs to be a string with a Kafka accepted format'
+        scheduled_messages.group_id_format: 'must be a string with a Kafka accepted format'
+        scheduled_messages.states_postfix_format: 'must be a string with a Kafka accepted format'
 
     recurring_tasks:
       id_format: 'can include only alphanumeric characters (a-z, A-Z, 0-9), hyphens (-), and underscores (_)'
       cron_format: must be a non-empty string
-      enabled_format: needs to be a boolean
-      changed_format: needs to be a boolean
-      previous_time_format: needs to be a numerical or time
+      enabled_format: must be true or false
+      changed_format: must be true or false
+      previous_time_format: must be a numerical or time
 
     scheduled_messages_message:
       key_missing: must be present and should be unique within the partition
-      key_format: needs to be a non-empty string unique within the partition
+      key_format: must be a non-empty string unique within the partition
       headers_schedule_target_epoch_in_the_past: 'scheduling cannot happen in the past'
       headers_schedule_target_epoch_too_far_in_future: 'scheduling is too far in the future (schedule_target_epoch must be Unix time in seconds)'
       headers_format: are not correct
       not_a_scheduled_messages_topic: 'the envelope topic is not a scheduled messages topic'
+      states_topic_not_allowed: 'the envelope topic must be the messages topic, not the states topic'
 
     virtual_partitions_estimator:
-      concurrency_format: needs to be an integer bigger than 0
-      batch_size_format: needs to be an integer bigger than 0
-      sample_size_format: needs to be an integer bigger than 0
-      distribution_format: needs to be either :consistent or :balanced
-      partitioner_format: 'needs to respond to #call when given'
-      reducer_format: 'needs to respond to #call when given'
-      details_format: needs to be a boolean
+      concurrency_format: must be an integer bigger than 0
+      batch_size_format: must be an integer bigger than 0
+      sample_size_format: must be an integer bigger than 0
+      distribution_format: must be either :consistent or :balanced
+      partitioner_format: 'must respond to #call when given'
+      reducer_format: 'must respond to #call when given'
+      details_format: must be true or false
 
     virtual_partitions_estimator_report:
-      format_version_missing: needs to be present. Generate the report again with this Karafka version
-      format_version_format: needs to match the format this Karafka version builds. Generate the report again with this Karafka version
-      settings_format: needs to be an object
-      partitions_format: needs to be an object with an object per partition
-      summary_format: needs to be an object
-      summary.active_vps_format: needs to be an object
-      summary.batches_format: needs to be an integer
+      format_version_missing: must be present. Generate the report again with this Karafka version
+      format_version_format: must match the format this Karafka version builds. Generate the report again with this Karafka version
+      settings_format: must be an object
+      partitions_format: must be an object with an object per partition
+      summary_format: must be an object
+      summary.active_vps_format: must be an object
+      summary.batches_format: must be an integer
 
     admin_dead_letter_queues_copy:
-      missing: needs to be present
-      topic_name_format: needs to be a non-empty string
-      target_topic_name_format: needs to be nil or a non-empty string
-      partitions_format: needs to be nil or a non-empty array of unique non-negative integers
-      start_offset_format: needs to be a non-negative integer or a time
-      end_offset_format: needs to be nil or a non-negative integer
-      required_with_custom_kafka: producer needs to be provided with a custom kafka configuration
+      missing: must be present
+      topic_name_format: must be a non-empty string
+      target_topic_name_format: must be nil or a non-empty string
+      partitions_format: must be nil or a non-empty array of unique non-negative integers
+      start_offset_format: must be a non-negative integer or a time
+      end_offset_format: must be nil or a non-negative integer
+      required_with_custom_kafka: producer must be provided with a custom kafka configuration

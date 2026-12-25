@@ -42,7 +42,10 @@ Dir.mktmpdir do |dir|
     be_install = cmd(dir, "bundle install")
     assert_equal 0, be_install[1], be_install[0]
 
-    re_new = cmd(dir, "bundle exec rails new rapp --api")
+    # bootsnap is skipped because its native extension does not compile on Ruby preview
+    # releases whose C API differs from what bootsnap targets (e.g. 4.1.0-preview1) and it is
+    # not relevant to what we check here
+    re_new = cmd(dir, "bundle exec rails new rapp --api --skip-bootsnap")
     assert_equal 0, re_new[1], re_new[0]
 
     mv_app = cmd(dir, "mv ./rapp/** ./")
