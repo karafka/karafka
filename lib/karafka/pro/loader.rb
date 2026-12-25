@@ -58,7 +58,7 @@ module Karafka
       # has subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
       # gets its own refresher. Written only after a successful subscription, so a setup that
       # fails before it can still subscribe on a later run.
-      @refresher_monitor = nil
+      @subscribed_monitor = nil
 
       class << self
         # Requires all the components without using them anywhere
@@ -96,12 +96,12 @@ module Karafka
           unless config.internal.statistics.consumer_groups.lag_compensation.interval.zero?
             # A second setup must not subscribe another refresher, or every interval would
             # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
-            return if @refresher_monitor == config.monitor
+            return if @subscribed_monitor == config.monitor
 
             config.monitor.subscribe(
               Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
             )
-            @refresher_monitor = config.monitor
+            @subscribed_monitor = config.monitor
           end
         end
 
