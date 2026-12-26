@@ -2,12 +2,12 @@
 
 # Simulates the "ugly" scenario:
 # A single Kafka message fans out into a large batch of work (like parsing a 400k-entry parquet
-# log drop). The processing takes so long that when Puma decides to shut down, the worker cannot
-# finish in time and Puma master sends SIGKILL.
+# log drop). The processing outlasts Puma's shutdown window, so when Puma decides to shut down,
+# the worker cannot finish in time and Puma master sends SIGKILL.
 #
-# In this test we simulate a consumer that takes a very long time processing (sleep) without
-# checking Karafka::App.stopping?. Puma's worker_shutdown_timeout is set low so the master
-# will SIGKILL the worker before processing completes.
+# In this test we simulate a consumer that blocks in processing far longer than the shutdown
+# timeout allows, without checking Karafka::App.stopping?. Puma's worker_shutdown_timeout is set
+# low so the master will SIGKILL the worker before processing completes.
 #
 # Expected outcome: Puma master kills the worker with SIGKILL because Embedded.stop blocks
 # longer than worker_shutdown_timeout allows.
@@ -23,7 +23,6 @@ SPEC_HASH = Digest::MD5.hexdigest(
   "spec/integrations/embedding/puma_long_running_job_poro/flow_spec.rb"
 )[0, 6]
 TOPIC = "it-#{SPEC_HASH}-#{SecureRandom.hex(6)}".freeze
-PID = Process.pid
 RESULT_FILE = File.join(__dir__, "..", "result.txt")
 SHUTDOWN_FILE = File.join(__dir__, "..", "shutdown.txt")
 
@@ -42,19 +41,17 @@ class LongRunningConsumer < Karafka::BaseConsumer
     File.write(RESULT_FILE, "consume_started")
 
     messages.each do |_message|
-      # Simulate processing a huge log drop: fan out into many batches without checking
+      # Simulate processing a huge log drop that outlasts the shutdown window, without checking
       # Karafka::App.stopping? — this is the problematic pattern.
       # In reality this would be downloading + parsing a parquet file with 400k entries,
       # deduplicating via Redis, and producing to another topic in batches.
-      50.times do
-        # Each "batch" takes some time — total exceeds Puma's worker_shutdown_timeout
-        sleep 1
-        # Simulate producing a batch of events to Kafka
-        # (In the real scenario: Karafka.producer.produce_many_sync(batch))
-      end
+      # The deadline only bounds the wait for the case where the forced kill stops working;
+      # the expected run is SIGKILL'd long before it.
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 120
+      sleep(0.2) while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
     end
 
-    # This line is never reached because Puma kills us first
+    # Only reached if the worker was never killed; the spec then fails on the shutdown file
     File.write(RESULT_FILE, "consume_finished")
   end
 end
@@ -83,21 +80,10 @@ end
 
 on_worker_shutdown do
   # This hook calls Embedded.stop which is BLOCKING — it waits until Karafka::App.terminated?
-  # Because the consumer is stuck in a long sleep loop, Karafka can't terminate quickly.
+  # Because the consumer is stuck in its processing loop, Karafka can't terminate quickly.
   # Puma master's worker_shutdown_timeout fires and sends SIGKILL to this worker process.
   File.write(SHUTDOWN_FILE, "shutdown_hook_started:#{Time.now.to_f}")
   Karafka::Embedded.stop
   # This line is never reached — worker is SIGKILL'd before Embedded.stop returns
   File.write(SHUTDOWN_FILE, "shutdown_hook_finished:#{Time.now.to_f}")
-end
-
-# Trigger Puma shutdown after the consumer has started processing
-on_booted do
-  Thread.new do
-    # Wait until the consumer actually starts processing (writes result file)
-    sleep 0.5 until File.exist?(RESULT_FILE)
-    # Give it a moment to be well into the long processing loop
-    sleep 2
-    Process.kill("TERM", PID)
-  end
 end
