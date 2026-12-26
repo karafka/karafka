@@ -15,9 +15,13 @@ module Karafka
           # @param subscription_group [Karafka::Routes::SubscriptionGroup] subscription group for
           #   which we want to manage rebalances
           # @param client_id [String] id of the client managing this rebalance
-          def initialize(subscription_group, client_id)
+          # @param handlers [Array<#on_rebalance_partitions_assigned, #on_rebalance_partitions_revoked>]
+          #   internal handlers (the rebalance manager and the buffer cleaner) that must run on
+          #   every rebalance, whatever user subscribers do
+          def initialize(subscription_group, client_id, handlers)
             @subscription_group = subscription_group
             @client_id = client_id
+            @handlers = handlers
           end
 
           # Publishes an event that partitions are going to be revoked.
@@ -40,25 +44,34 @@ module Karafka
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_revoked(tpl)
-            instrument("partitions_revoked", tpl)
+            instrument("partitions_revoked", tpl) do |payload|
+              @handlers.each { |handler| handler.on_rebalance_partitions_revoked(payload) }
+            end
           end
 
           # Publishes an event that partitions were assigned.
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_assigned(tpl)
-            instrument("partitions_assigned", tpl)
+            instrument("partitions_assigned", tpl) do |payload|
+              @handlers.each { |handler| handler.on_rebalance_partitions_assigned(payload) }
+            end
           end
 
           private
 
-          # Publishes info that a rebalance event of a given type has happened
+          # Publishes info that a rebalance event of a given type has happened.
+          #
+          # When a block is given, it runs first, before the event is published. The internal
+          # rebalance handlers go there: the notifications bus stops at the first subscriber that
+          # raises, so calling them here keeps Karafka's own handling independent of user
+          # subscribers.
           #
           # @param name [String] name of the event
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
+          # @yieldparam payload [Hash] the rebalance event payload, before it is published
           def instrument(name, tpl)
-            monitor.instrument(
-              "rebalance.#{name}",
+            payload = {
               caller: self,
               # We keep the id references here for backwards compatibility as some of the monitors
               # may use the id references
@@ -73,7 +86,11 @@ module Karafka
               group: @subscription_group.group,
               client_id: @client_id,
               tpl: tpl
-            )
+            }
+
+            yield(payload) if block_given?
+
+            monitor.instrument("rebalance.#{name}", payload)
           rescue => e
             monitor.instrument(
               "error.occurred",

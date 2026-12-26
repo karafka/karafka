@@ -6,32 +6,77 @@ describe_current do
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:calls) { Hash.new { |hash, name| hash[name] = [] } }
 
-  describe "rebalance events subscriptions" do
-    let(:buffer) { client.instance_variable_get(:@buffer) }
-    let(:tpl) { { "topic_name" => [Rdkafka::Consumer::Partition.new(1, "topic_name")] } }
-
-    before do
-      buffer << build(:kafka_fetched_message, topic: "topic_name", partition: 1, offset: 5)
+  describe "rebalance events handling" do
+    let(:listeners) { [] }
+    let(:other_client) { described_class.new(subscription_group, -> { true }) }
+    let(:tpl) do
+      Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
     end
 
-    %w[assigned revoked].each do |type|
-      context "when partitions are #{type}" do
-        before do
-          Karafka.monitor.instrument(
-            "rebalance.partitions_#{type}",
-            subscription_group_id: subscription_group.id,
-            tpl: tpl
-          )
-        end
-
-        it "expect to track the change and to clean the buffer" do
-          assert_equal(
-            { "topic_name" => [1] },
-            client.rebalance_manager.public_send(:"#{type}_partitions")
-          )
-          assert_equal 0, buffer.size
-        end
+    before do
+      Rdkafka::Config.any_instance.stubs(:consumer_rebalance_listener=).with do |listener|
+        listeners << listener
       end
+
+      client.events_poll
+    end
+
+    after do
+      client.stop
+      other_client.stop
+    end
+
+    describe "#on_partitions_assigned" do
+      before { listeners.first.on_partitions_assigned(tpl) }
+
+      it "expect to track the change on this client" do
+        assert_equal({ "topic_name" => [1] }, client.rebalance_manager.assigned_partitions)
+      end
+
+      it "expect not to track it on another client manager" do
+        assert_empty other_client.rebalance_manager.assigned_partitions
+      end
+    end
+
+    describe "#on_partitions_revoked" do
+      before { listeners.first.on_partitions_revoked(tpl) }
+
+      it "expect to track the change on this client" do
+        assert_equal({ "topic_name" => [1] }, client.rebalance_manager.revoked_partitions)
+      end
+
+      it "expect not to track it on another client manager" do
+        assert_empty other_client.rebalance_manager.revoked_partitions
+      end
+    end
+
+    describe "on a client reset" do
+      before do
+        client.reset
+        client.events_poll
+      end
+
+      it "expect to hand the same rebalance listener to the rebuilt consumer" do
+        assert_equal 1, listeners.uniq.size
+      end
+    end
+  end
+
+  describe "monitor subscriptions" do
+    let(:rebalance_events) { %w[rebalance.partitions_assigned rebalance.partitions_revoked] }
+
+    it "expect not to subscribe the internal rebalance handlers to the monitor" do
+      before = rebalance_events.to_h do |event|
+        [event, Karafka.monitor.listeners.fetch(event, []).size]
+      end
+
+      described_class.new(subscription_group, -> { true })
+
+      after = rebalance_events.to_h do |event|
+        [event, Karafka.monitor.listeners.fetch(event, []).size]
+      end
+
+      assert_equal before, after
     end
   end
 
