@@ -9,6 +9,19 @@ describe_current do
     tracker.stubs(:monotonic_now).returns(*times.map { |time| time * 1_000 })
   end
 
+  context "when time passed since the start and there was no checkpoint yet" do
+    let(:times) { [1, 1.3] }
+
+    before { tracker.start }
+
+    it { assert_in_delta 300, tracker.elapsed, 1 }
+
+    it "expect not to take it from the remaining time" do
+      tracker.elapsed
+      assert_equal 1_000, tracker.remaining
+    end
+  end
+
   context "when we still have time after 2 ms and it is first attempt" do
     before do
       tracker.start

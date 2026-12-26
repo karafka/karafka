@@ -294,6 +294,7 @@ describe_current do
     let(:topic_name) { SecureRandom.hex(6) }
     let(:error) { Rdkafka::RdkafkaError.new(3, details: { topic: topic_name }) }
     let(:polls) { [] }
+    let(:drains) { [] }
     let(:events) { Hash.new { |hash, name| hash[name] = [] } }
 
     before do
@@ -309,13 +310,34 @@ describe_current do
     # Mocha stubs return fixed values, while these polls have to run code (a rebalance callback
     # or a sleep) when they are made
     def stub_polls(*steps)
-      made_polls = polls
+      stub_steps(:poll, polls, steps)
+    end
 
-      kafka.define_singleton_method(:poll) do |*args|
-        made_polls << args
+    def stub_drains(*steps)
+      stub_steps(:poll_batch_nb, drains, steps)
+    end
+
+    # Records the arguments of each call and runs the steps in order, the last one for all later calls
+    def stub_steps(name, calls, steps)
+      # Ruby warns when a method is redefined
+      kafka.singleton_class.remove_method(name) if kafka.singleton_methods(false).include?(name)
+
+      kafka.define_singleton_method(name) do |*args, **options|
+        calls << [args, options]
         step = (steps.size > 1) ? steps.shift : steps.first
         step.call
       end
+    end
+
+    # Publishes the event as a rebalance callback does while a poll or a drain runs
+    def rebalance(type, *partitions)
+      Karafka.monitor.instrument(
+        "rebalance.partitions_#{type}",
+        subscription_group_id: subscription_group.id,
+        tpl: Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
+          list.add_topic(topic_name, partitions)
+        end
+      )
     end
 
     [true, "true"].each do |auto_create|
@@ -481,6 +503,736 @@ describe_current do
       end
     end
 
+    context "when draining prefetched messages" do
+      let(:max_messages) { 100 }
+      let(:first) { fetched(0, 0) }
+      let(:drained) { [] }
+      let(:position) { 0 }
+      let(:seeks) { [] }
+      let(:position_checks) { [] }
+
+      let(:reported) do
+        { caller: client, error: error, type: "connection.client.poll.error" }
+      end
+
+      let(:buffer_state) do
+        state = {}
+        client.batch_poll.each do |topic, partition, messages, eof|
+          state[[topic, partition]] = { offsets: messages.map(&:offset), eof: eof }
+        end
+        state
+      end
+
+      def fetched(partition, offset)
+        build(:kafka_fetched_message, topic: topic_name, partition: partition, offset: offset)
+      end
+
+      def eof_error(partition, offset)
+        Rdkafka::RdkafkaError.new(
+          -191,
+          details: { topic: topic_name, partition: partition, offset: offset }
+        )
+      end
+
+      def seek_to(partition, offset)
+        client.seek(Karafka::Messages::Seek.new(topic_name, partition, offset))
+      end
+
+      # Holds the drain seek to the given offset and seeks partition 0 to 7 from another thread
+      # meanwhile. Returns the seek offsets made while it was held and all of them
+      def seek_offsets_with_drain_seek_held(drain_offset)
+        release = Queue.new
+        entered = Queue.new
+        offsets = []
+
+        kafka.define_singleton_method(:seek) do |seek|
+          offsets << seek.offset
+          next unless seek.offset == drain_offset
+
+          entered << true
+          release.pop(timeout: 5)
+        end
+
+        poller = Thread.new { client.batch_poll }
+        entered.pop(timeout: 5)
+        other = Thread.new { seek_to(0, 7) }
+        Thread.pass until other.status == "sleep" || !other.alive?
+        held = offsets.dup
+        release << true
+        [poller, other].each { |thread| assert thread.join(5) }
+
+        [held, offsets]
+      end
+
+      before do
+        subscription_group.stubs(max_wait_time: 1_000, max_messages: max_messages)
+
+        stub_polls(-> { first }, -> {})
+        stub_drains(-> { drained })
+
+        kafka.stubs(:seek).with { |seek| seeks << [seek.partition, seek.offset] }
+        kafka.stubs(:position).with { |*args| position_checks << args }.returns(
+          Rdkafka::Consumer::TopicPartitionList.new(
+            topic_name => [Rdkafka::Consumer::Partition.new(0, position)]
+          )
+        )
+      end
+
+      context "when only messages are ready" do
+        let(:drained) { [fetched(0, 1), fetched(0, 2)] }
+
+        it "expect to drain them into the buffer after the first message" do
+          assert_equal({ [topic_name, 0] => { offsets: [0, 1, 2], eof: false } }, buffer_state)
+        end
+
+        it "expect to drain without waiting and only as much as there is room for" do
+          client.batch_poll
+
+          assert_equal [[0], { max_items: 99 }], drains.first
+        end
+      end
+
+      context "when batch polling is off" do
+        let(:drained) { [fetched(0, 1), fetched(0, 2)] }
+        let(:original_batch_polling) { Karafka::App.config.internal.connection.batch_polling }
+        let(:client_without_batch_polling) { described_class.new(subscription_group, -> { true }) }
+
+        before do
+          original_batch_polling
+          Karafka::App.config.internal.connection.batch_polling = false
+          client_without_batch_polling.stubs(:kafka).returns(kafka)
+        end
+
+        after { Karafka::App.config.internal.connection.batch_polling = original_batch_polling }
+
+        it "expect to poll messages one by one without draining" do
+          offsets = []
+
+          client_without_batch_polling.batch_poll.each do |_, _, messages|
+            offsets << messages.map(&:offset)
+          end
+
+          assert_equal [[0]], offsets
+          assert_empty drains
+        end
+      end
+
+      context "when the first message fills the buffer" do
+        let(:max_messages) { 1 }
+
+        it "expect not to drain" do
+          client.batch_poll
+
+          assert_empty drains
+        end
+      end
+
+      context "when nothing was polled" do
+        before { stub_polls(-> {}) }
+
+        it "expect not to drain" do
+          client.batch_poll
+
+          assert_empty drains
+        end
+      end
+
+      context "when partition eof is in the middle of the drain" do
+        let(:drained) { [fetched(0, 1), eof_error(0, 2), fetched(1, 0)] }
+
+        it "expect to keep all the messages and mark the eof" do
+          assert_equal(
+            {
+              [topic_name, 0] => { offsets: [0, 1], eof: true },
+              [topic_name, 1] => { offsets: [0], eof: false }
+            },
+            buffer_state
+          )
+        end
+
+        it "expect to finish the batch after the drain" do
+          client.batch_poll
+
+          assert_equal 1, polls.size
+        end
+      end
+
+      context "when a message of the same partition comes after its eof" do
+        let(:drained) { [eof_error(0, 1), fetched(0, 1)] }
+
+        it "expect not to mark the partition as eof" do
+          assert_equal({ [topic_name, 0] => { offsets: [0, 1], eof: false } }, buffer_state)
+        end
+
+        it "expect to continue polling" do
+          client.batch_poll
+
+          assert_equal 2, polls.size
+        end
+      end
+
+      context "when a later partition stays at eof after the first one is cleared" do
+        let(:drained) { [eof_error(0, 1), eof_error(1, 1), fetched(0, 1)] }
+
+        it "expect to finish the batch after the drain" do
+          client.batch_poll
+
+          assert_equal 1, polls.size
+        end
+      end
+
+      context "when messages are already in the buffer before the eof poll" do
+        before do
+          stub_polls(-> { first }, -> { raise eof_error(0, 1) })
+          stub_drains(-> { [] }, -> { [eof_error(1, 0)] })
+        end
+
+        it "expect to drain only as much as there is room for after the eof" do
+          client.batch_poll
+
+          assert_equal [[[0], { max_items: 99 }]] * 2, drains
+        end
+      end
+
+      context "when the blocking poll returns an eof" do
+        let(:drained) { [eof_error(1, 0), fetched(2, 0), eof_error(2, 1)] }
+
+        before { stub_polls(-> { raise eof_error(0, 0) }) }
+
+        it "expect to drain the eof events of other partitions into the same batch" do
+          assert_equal(
+            {
+              [topic_name, 0] => { offsets: [], eof: true },
+              [topic_name, 1] => { offsets: [], eof: true },
+              [topic_name, 2] => { offsets: [0], eof: true }
+            },
+            buffer_state
+          )
+        end
+
+        it "expect to drain without waiting and to finish the batch after the drain" do
+          client.batch_poll
+
+          assert_equal [[[0], { max_items: 100 }]], drains
+          assert_equal 1, polls.size
+        end
+
+        context "when the assignment changed during that poll" do
+          before do
+            stub_polls(
+              lambda do
+                rebalance(:assigned, 0)
+                raise eof_error(0, 0)
+              end
+            )
+          end
+
+          it "expect not to drain" do
+            client.batch_poll
+
+            assert_empty drains
+          end
+        end
+      end
+
+      context "when many partitions reach eof in one drain" do
+        let(:drained) { [fetched(1, 0), eof_error(0, 1), eof_error(1, 1)] }
+
+        it "expect to mark all of them" do
+          assert_equal(
+            {
+              [topic_name, 0] => { offsets: [0], eof: true },
+              [topic_name, 1] => { offsets: [0], eof: true }
+            },
+            buffer_state
+          )
+        end
+      end
+
+      context "when there is no eof in the drain" do
+        let(:drained) { [fetched(0, 1)] }
+
+        it "expect to continue polling" do
+          client.batch_poll
+
+          assert_equal 2, polls.size
+        end
+      end
+
+      context "when the drain has an unknown topic error and auto creation is on" do
+        let(:drained) { [error, fetched(0, 1)] }
+
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            config = group.kafka.merge("allow.auto.create.topics": true)
+            group.stubs(:kafka).returns(config)
+          end
+        end
+
+        it "expect to keep the messages after it" do
+          assert_equal({ [topic_name, 0] => { offsets: [0, 1], eof: false } }, buffer_state)
+        end
+
+        it "expect to instrument only the unknown topic event" do
+          client.batch_poll
+
+          assert_equal(
+            [
+              {
+                caller: client,
+                subscription_group: subscription_group,
+                topic: topic_name,
+                error: error
+              }
+            ],
+            events["client.topics.unknown"]
+          )
+          assert_empty events["error.occurred"]
+        end
+      end
+
+      context "when the drain has an early reported error" do
+        let(:error) { Rdkafka::RdkafkaError.new(-147) }
+        let(:drained) { [error, fetched(0, 1)] }
+
+        it "expect to keep the messages after it" do
+          assert_equal({ [topic_name, 0] => { offsets: [0, 1], eof: false } }, buffer_state)
+        end
+
+        it "expect to report it as an error" do
+          client.batch_poll
+
+          assert_equal [reported], events["error.occurred"]
+        end
+      end
+
+      context "when the drain has a retryable error that is not early reported" do
+        let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT) }
+        let(:drained) { [error, fetched(0, 1)] }
+
+        it "expect to keep the messages after it" do
+          assert_equal({ [topic_name, 0] => { offsets: [0, 1], eof: false } }, buffer_state)
+        end
+
+        it "expect not to report it as on the first attempt of a blocking poll" do
+          client.batch_poll
+
+          assert_empty events["error.occurred"]
+        end
+
+        context "when the time tracker does not allow a retry" do
+          before { Karafka::TimeTrackers::Poll.any_instance.stubs(:retryable?).returns(false) }
+
+          it "expect to report it as an error and raise it" do
+            assert_same error, assert_raises(Rdkafka::RdkafkaError) { client.batch_poll }
+            assert_equal [reported], events["error.occurred"]
+          end
+        end
+      end
+
+      context "when the drain has many errors and eofs" do
+        let(:timed_out) do
+          Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT)
+        end
+
+        let(:time_checks) { [] }
+
+        before do
+          Karafka::TimeTrackers::Poll
+            .any_instance
+            .stubs(:retryable?)
+            .with { time_checks << true }
+            .returns(true)
+
+          client.batch_poll
+        end
+
+        context "when there are several errors" do
+          let(:drained) { [timed_out, eof_error(1, 0), timed_out, fetched(1, 1)] }
+
+          it "expect to check the time left once per drain, not per error" do
+            assert_equal 1, time_checks.size
+          end
+        end
+
+        context "when there are only eofs" do
+          let(:drained) { [eof_error(1, 0), eof_error(2, 0), fetched(1, 1), fetched(2, 1)] }
+
+          it "expect not to check the time left" do
+            assert_empty time_checks
+          end
+        end
+      end
+
+      [-199, -155].each do |code|
+        context "when the drain has a message that failed to build with #{code}" do
+          let(:error) do
+            Rdkafka::RdkafkaError.new(code, details: { topic: topic_name, partition: 0, offset: 2 })
+          end
+
+          let(:drained) { [fetched(0, 1), error, fetched(0, 3)] }
+
+          it "expect to keep the messages around it" do
+            assert_equal({ [topic_name, 0] => { offsets: [0, 1, 3], eof: false } }, buffer_state)
+          end
+
+          it "expect to report it" do
+            client.batch_poll
+
+            assert_equal [reported], events["error.occurred"]
+          end
+
+          context "when the batch has no time left for a retry" do
+            before { subscription_group.stubs(:max_wait_time).returns(100) }
+
+            it "expect to keep the messages around it as a blocking poll would retry it" do
+              assert_equal({ [topic_name, 0] => { offsets: [0, 1, 3], eof: false } }, buffer_state)
+            end
+          end
+        end
+      end
+
+      context "when a partition is revoked and assigned back inside of the drain" do
+        let(:drained) { [fetched(0, 1), fetched(0, 2), fetched(1, 0)] }
+        let(:position) { 3 }
+
+        before do
+          stub_drains(
+            lambda do
+              rebalance(:revoked, 0)
+              rebalance(:assigned, 0)
+              drained
+            end
+          )
+        end
+
+        it "expect to remove its drained messages" do
+          assert_equal({ [topic_name, 1] => { offsets: [0], eof: false } }, buffer_state)
+        end
+
+        it "expect to seek it back to the first of them" do
+          client.batch_poll
+
+          assert_equal [[0, 1]], seeks
+        end
+
+        context "when another thread seeks while the drain seeks it back" do
+          it "expect the other seek to wait for it" do
+            assert_equal [[1], [1, 7]], seek_offsets_with_drain_seek_held(1)
+          end
+        end
+
+        context "when the partition is sought between the drain call and its seek back" do
+          before do
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0)
+                rebalance(:assigned, 0)
+                seek_to(0, 7)
+                drained
+              end
+            )
+          end
+
+          it "expect not to overwrite that seek" do
+            client.batch_poll
+
+            assert_equal [[0, 7]], seeks
+          end
+        end
+
+        context "when only a message from before the revocation was drained" do
+          let(:first) { fetched(0, 5) }
+          let(:drained) { [fetched(0, 6)] }
+          let(:position) { 5 }
+
+          it "expect not to seek forward past the restart point" do
+            client.batch_poll
+
+            assert_empty seeks
+          end
+        end
+      end
+
+      context "when a partition is assigned without a revoke inside of the drain" do
+        let(:first) { fetched(0, 5) }
+        let(:drained) { [fetched(0, 3), fetched(0, 4), fetched(1, 0)] }
+        let(:position) { 5 }
+
+        before do
+          stub_drains(
+            lambda do
+              rebalance(:assigned, 0)
+              drained
+            end
+          )
+        end
+
+        it "expect to keep only its messages from the new assignment and not to seek it" do
+          assert_equal(
+            {
+              [topic_name, 0] => { offsets: [3, 4], eof: false },
+              [topic_name, 1] => { offsets: [0], eof: false }
+            },
+            buffer_state
+          )
+          assert_empty seeks
+        end
+      end
+
+      context "when the drain goes back in offsets without a seek" do
+        let(:first) { fetched(0, 300) }
+        let(:drained) { [fetched(0, 0), fetched(0, 1)] }
+        let(:position) { 301 }
+
+        it "expect to seek the stale position to right after the last drained message" do
+          client.batch_poll
+
+          assert_equal [[0, 2]], seeks
+        end
+
+        context "when the position is already right after the last drained message" do
+          let(:position) { 2 }
+
+          it "expect not to seek" do
+            client.batch_poll
+
+            assert_empty seeks
+          end
+        end
+
+        context "when the partition was revoked in an earlier batch" do
+          before do
+            stub_polls(-> { fetched(0, 300) }, -> { fetched(1, 0) }, -> {})
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0)
+                []
+              end,
+              -> { drained }
+            )
+          end
+
+          it "expect not to compare its drained messages with offsets from before" do
+            2.times { client.batch_poll }
+
+            assert_equal 2, drains.size
+            assert_empty position_checks
+          end
+        end
+
+        context "when another thread seeks while the drain aligns the position" do
+          it "expect the other seek to wait for it" do
+            assert_equal [[2], [2, 7]], seek_offsets_with_drain_seek_held(2)
+          end
+        end
+
+        context "when the partition is sought between the drain call and its seek" do
+          before do
+            stub_drains(
+              lambda do
+                seek_to(0, 7)
+                drained
+              end
+            )
+          end
+
+          it "expect not to overwrite that seek" do
+            client.batch_poll
+
+            assert_equal [[0, 7]], seeks
+          end
+        end
+
+        context "when another partition is sought between the drain call and its seek" do
+          before do
+            stub_drains(
+              lambda do
+                seek_to(1, 7)
+                drained
+              end
+            )
+          end
+
+          it "expect to seek the stale position" do
+            client.batch_poll
+
+            assert_equal [[1, 7], [0, 2]], seeks
+          end
+        end
+
+        context "when the partition is paused between the drain call and its seek" do
+          before do
+            client.stubs(:internal_commit_offsets)
+            kafka.stubs(
+              pause: nil,
+              assignment: { topic_name => [Rdkafka::Consumer::Partition.new(0, nil)] }
+            )
+          end
+
+          context "when it is paused with an offset" do
+            before do
+              stub_drains(
+                lambda do
+                  client.pause(topic_name, 0, 7)
+                  drained
+                end
+              )
+            end
+
+            it "expect not to overwrite the seek of that pause" do
+              client.batch_poll
+
+              assert_equal [[0, 7]], seeks
+            end
+          end
+
+          context "when it is paused without an offset" do
+            before do
+              stub_drains(
+                lambda do
+                  client.pause(topic_name, 0)
+                  drained
+                end
+              )
+            end
+
+            it "expect to seek the stale position" do
+              client.batch_poll
+
+              assert_equal [[0, 2]], seeks
+            end
+          end
+        end
+
+        context "when the partition was sought before the drain call" do
+          before { seek_to(0, 7) }
+
+          it "expect to seek the stale position" do
+            client.batch_poll
+
+            assert_equal [[0, 7], [0, 2]], seeks
+          end
+        end
+
+        context "when the rewound partition is revoked inside of the drain" do
+          let(:drained) { [fetched(0, 0)] }
+
+          before do
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0)
+                drained
+              end
+            )
+          end
+
+          it "expect not to seek it" do
+            client.batch_poll
+
+            assert_empty seeks
+          end
+        end
+
+        context "when only the blocking poll goes back in offsets" do
+          before do
+            stub_polls(-> { fetched(0, 300) }, -> {}, -> { fetched(0, 0) }, -> {})
+            stub_drains(-> { [] }, -> { [fetched(1, 0)] })
+          end
+
+          it "expect not to check the position" do
+            2.times { client.batch_poll }
+
+            assert_equal 2, drains.size
+            assert_empty position_checks
+          end
+        end
+
+        context "when the drain goes forward" do
+          let(:first) { fetched(0, 0) }
+          let(:drained) { [fetched(0, 1), fetched(0, 2)] }
+
+          it "expect not to check the position" do
+            client.batch_poll
+
+            assert_empty position_checks
+          end
+        end
+      end
+
+      context "when the drain has an error that cannot be retried" do
+        let(:drained) { [fetched(0, 1), error] }
+
+        let(:subscription_group) do
+          build(:routing_subscription_group).tap do |group|
+            config = group.kafka.merge("allow.auto.create.topics": false)
+            group.stubs(:kafka).returns(config)
+          end
+        end
+
+        before { Karafka::App.stubs(:running?).returns(false) }
+
+        it "expect to report it as an error and raise it" do
+          assert_same error, assert_raises(Rdkafka::RdkafkaError) { client.batch_poll }
+          assert_equal [reported], events["error.occurred"]
+        end
+      end
+
+      context "when the drain error action is not supported" do
+        let(:classifier_class) { Karafka::Connection::ConsumerGroups::PollErrorClassifier }
+        let(:decision) { classifier_class::Decision.new(action: :unsupported, report: false) }
+        let(:drained) { [fetched(0, 1), error] }
+
+        let(:client) do
+          classifier_class.stubs(:new).returns(
+            stub(call: decision).responds_like_instance_of(classifier_class)
+          )
+
+          described_class.new(subscription_group, -> { true })
+        end
+
+        it "expect to raise the unsupported case error" do
+          assert_raises(Karafka::Errors::UnsupportedCaseError) { client.batch_poll }
+        end
+      end
+
+      context "when partitions are revoked inside of the drain" do
+        let(:drained) { [fetched(0, 1), fetched(1, 0), fetched(1, 0)] }
+
+        before do
+          stub_drains(
+            lambda do
+              rebalance(:revoked, 0)
+              drained
+            end
+          )
+        end
+
+        it "expect to remove the drained messages of the revoked partitions and duplicates" do
+          assert_equal({ [topic_name, 1] => { offsets: [0], eof: false } }, buffer_state)
+        end
+      end
+
+      context "when partitions were revoked and assigned back during the first poll" do
+        let(:drained) { [fetched(0, 1)] }
+
+        before do
+          stub_polls(
+            lambda do
+              rebalance(:revoked, 0)
+              rebalance(:assigned, 0)
+              first
+            end
+          )
+        end
+
+        it "expect to keep the message of the new assignment and not to drain" do
+          assert_equal({ [topic_name, 0] => { offsets: [0], eof: false } }, buffer_state)
+          assert_empty drains
+        end
+      end
+    end
+
     context "when partitions get assigned" do
       let(:tpl) do
         Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic_name, [0, 1]) }
@@ -505,7 +1257,10 @@ describe_current do
 
       let(:batch_sizes) { Array.new(3) { client.batch_poll.size } }
 
-      before { subscription_group.stubs(:max_wait_time).returns(1_000) }
+      before do
+        subscription_group.stubs(:max_wait_time).returns(1_000)
+        stub_drains(-> { [] })
+      end
 
       context "when the batch with the assignment ended without messages" do
         before do
@@ -520,6 +1275,66 @@ describe_current do
 
         it "expect to end only the next batch on its first message" do
           assert_equal [0, 1, 2], batch_sizes
+        end
+      end
+
+      context "when the batch with the assignment ended without messages and more are prefetched" do
+        before do
+          stub_polls(
+            -> { assign_and_return.call(nil) },
+            -> { messages[0] },
+            -> { messages[1] },
+            -> {}
+          )
+          stub_drains(-> { [messages[2]] })
+        end
+
+        it "expect to end the next batch on its first message without draining" do
+          assert_equal [0, 1, 2], batch_sizes
+          assert_equal 1, drains.size
+        end
+      end
+
+      context "when the batch with the assignment ended without messages and the next gets an eof" do
+        let(:eof) do
+          Rdkafka::RdkafkaError.new(-191, details: { topic: topic_name, partition: 0, offset: 5 })
+        end
+
+        before do
+          stub_polls(-> { assign_and_return.call(nil) }, -> { raise eof })
+          stub_drains(-> { [messages[1]] })
+        end
+
+        it "expect not to drain after the eof" do
+          assert_equal([0, 0], Array.new(2) { client.batch_poll.size })
+          assert_empty drains
+        end
+      end
+
+      context "when a drain revokes the partitions of its batch and gets an assignment" do
+        let(:revoked_message) do
+          build(:kafka_fetched_message, topic: topic_name, partition: 2, offset: 0)
+        end
+
+        before do
+          stub_polls(
+            -> { revoked_message },
+            -> { messages[0] },
+            -> { messages[1] },
+            -> {}
+          )
+          stub_drains(
+            lambda do
+              rebalance(:revoked, 2)
+              rebalance(:assigned, 0, 1)
+              []
+            end,
+            -> { [] }
+          )
+        end
+
+        it "expect to end the next batch on its first message" do
+          assert_equal [0, 1, 1], batch_sizes
         end
       end
 

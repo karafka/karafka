@@ -68,6 +68,20 @@ module Karafka
             @buffer.uniq!
           end
 
+          # A drain takes many messages in one call, so messages of partitions revoked within it
+          # reach the buffer only after the revocation callback has cleaned it. What it removes from
+          # a partition assigned back within that drain is fetched again only because the client
+          # seeks it back.
+          #
+          # @param revoked_partitions [Hash{String => Array<Integer>}] revoked partitions per topic
+          def remove_revoked_and_duplicated_messages(revoked_partitions)
+            revoked_partitions.each do |topic, partitions|
+              partitions.each { |partition| @buffer.delete(topic, partition) }
+            end
+
+            @buffer.uniq!
+          end
+
           private
 
           # @param tpl [Rdkafka::Consumer::TopicPartitionList] partitions of which messages we want

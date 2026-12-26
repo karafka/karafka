@@ -132,6 +132,26 @@ describe_current do
     end
   end
 
+  describe "#remove_revoked_and_duplicated_messages" do
+    before do
+      buffer << fetched(1)
+      buffer << fetched(7, partition: partition2.partition)
+      buffer << fetched(7, partition: partition2.partition)
+    end
+
+    it "expect to remove revoked partitions messages and duplicates of the remaining ones" do
+      cleaner.remove_revoked_and_duplicated_messages("topic_name" => [partition1.partition])
+
+      assert_equal([7], offsets)
+    end
+
+    it "expect to remove only duplicates when nothing was revoked" do
+      cleaner.remove_revoked_and_duplicated_messages({})
+
+      assert_equal([1, 7], offsets)
+    end
+  end
+
   describe "events mapping" do
     it { assert_same true, NotificationsChecker.valid?(cleaner) }
   end
