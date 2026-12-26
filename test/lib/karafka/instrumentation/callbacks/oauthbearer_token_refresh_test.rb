@@ -204,11 +204,41 @@ describe_current do
         bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "closing client")
       end
 
-      it "still publishes the refresh error and does not let the error escape the callback" do
+      it "publishes both errors and does not let either escape the callback" do
         token_refresh.call(rd_config, "TestBearer")
 
-        assert_equal 1, tracked_errors.size
+        assert_equal 2, tracked_errors.size
         assert_equal "callbacks.oauthbearer_token_refresh.error", tracked_errors.first[:type]
+        assert_equal "callbacks.oauthbearer_set_token_failure.error", tracked_errors.last[:type]
+        assert_instance_of RuntimeError, tracked_errors.last[:error]
+      end
+    end
+
+    context "when a subscriber raises on the failure-report error" do
+      let(:tracked_errors) { [] }
+
+      # Keeps the real instrumentation, so the subscribers below are called
+      let(:instrument_stubbed) { false }
+
+      before do
+        monitor.subscribe("oauthbearer.token_refresh") do
+          raise StandardError, "token endpoint down"
+        end
+
+        local_errors = tracked_errors
+
+        monitor.subscribe("error.occurred") do |event|
+          local_errors << event
+          raise "subscriber down" if event[:type] == "callbacks.oauthbearer_set_token_failure.error"
+        end
+
+        bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "closing client")
+      end
+
+      it "keeps the subscriber error inside the callback" do
+        token_refresh.call(rd_config, "TestBearer")
+
+        assert_equal 2, tracked_errors.size
       end
     end
   end
