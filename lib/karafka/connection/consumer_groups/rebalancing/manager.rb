@@ -32,9 +32,9 @@ module Karafka
         # @note For cooperative-sticky `#assigned_partitions` holds only the recently assigned
         #   partitions, not all the partitions that are owned
         #
-        # @note We have to have the `subscription_group` reference because rebalances of all the
-        #   subscription groups reach every handler and we need to track changes only for things
-        #   that are of relevance to our subscription group
+        # @note We have to have the `subscription_group_id` reference because each rebalance event
+        #   payload carries the subscription group it belongs to and we track changes only for the
+        #   subscription group of the client that created this manager
         class Manager
           # Empty array for internal usage not to create new objects
           EMPTY_ARRAY = [].freeze

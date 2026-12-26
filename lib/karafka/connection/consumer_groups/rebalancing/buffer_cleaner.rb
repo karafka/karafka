@@ -16,9 +16,9 @@ module Karafka
         #   of the client that creates it calls it directly, before the rebalance events reach user
         #   subscribers
         #
-        # @note We have to have the subscription group id because rebalances of all the subscription
-        #   groups reach every handler and we need to clean only upon rebalances of our subscription
-        #   group
+        # @note We have to have the subscription group id because each rebalance event payload
+        #   carries the subscription group it belongs to and we clean only upon rebalances of the
+        #   subscription group of the client that created this cleaner
         class BufferCleaner
           # @param subscription_group [Karafka::Routing::SubscriptionGroup] subscription group
           # @param buffer [Karafka::Connection::RawMessagesBuffer]

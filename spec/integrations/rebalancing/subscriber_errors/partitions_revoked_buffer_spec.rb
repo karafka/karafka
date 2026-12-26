@@ -92,7 +92,6 @@ until raises >= 1 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
   break if raises >= 1
 end
 
-# the revoke really happened during a batch
 assert(raises >= 1, DT)
 assert(!result.nil?, "no batch completed")
 
@@ -114,7 +113,6 @@ client.stop
 assert(DT[:buffered] >= 100, DT)
 assert(truly_lost.any?, DT)
 
-# Karafka dropped the revoked partitions' messages from the interrupted batch
 assert((kept & truly_lost).empty?, DT)
 
 # each raise was reported once

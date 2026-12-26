@@ -12,7 +12,7 @@ DT[:consumed] = Set.new
 DT[:errors] = []
 DT[:raises] = []
 
-# Raises on the pre-assign event. Subscribed before the client exists.
+# Subscribed before the client exists.
 Karafka.monitor.subscribe("rebalance.partitions_assign") do
   DT[:raises] << true
   raise StandardError, "raising assign subscriber"

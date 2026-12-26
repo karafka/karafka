@@ -15,7 +15,7 @@ DT[:errors] = []
 DT[:raises] = []
 DT[:attempts] = []
 
-# Raises on the pre-revoke event. Subscribed before the client exists.
+# Subscribed before the client exists.
 Karafka.monitor.subscribe("rebalance.partitions_revoke") do
   DT[:raises] << true
   raise StandardError, "raising revoke subscriber"
