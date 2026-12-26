@@ -77,6 +77,10 @@ describe_current do
         Karafka::Connection::ConsumerGroups::Rebalancing::Manager.new(subscription_group_id)
       end
 
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
+      end
+
       it "expect not to run the handlers on a pre-revoke event" do
         refute manager.changed?
       end
@@ -134,6 +138,10 @@ describe_current do
       let(:handlers) { [manager] }
       let(:manager) do
         Karafka::Connection::ConsumerGroups::Rebalancing::Manager.new(subscription_group_id)
+      end
+
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
       end
 
       it "expect not to run the handlers on a pre-assign event" do
@@ -309,6 +317,7 @@ describe_current do
         callback.on_partitions_assigned(tpl)
 
         assert_equal({ "topic_name" => [1] }, manager.assigned_partitions)
+        assert_equal 0, buffer.size
         assert_equal 1, tracked_errors.size
         assert_equal "callbacks.rebalance.partitions_assigned.error", tracked_errors.first[:type]
       end

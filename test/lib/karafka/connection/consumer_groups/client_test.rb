@@ -19,6 +19,7 @@ describe_current do
       end
 
       client.events_poll
+      other_client
     end
 
     after do
@@ -57,6 +58,7 @@ describe_current do
       end
 
       it "expect to hand the same rebalance listener to the rebuilt consumer" do
+        assert_equal 2, listeners.size
         assert_equal 1, listeners.uniq.size
       end
     end
