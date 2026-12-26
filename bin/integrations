@@ -135,9 +135,9 @@ class Scenario
     'rails/rails81_pristine/without_boot_file/rails_console_spec.rb' => 'JRuby autoload bug (jruby/jruby#9589)'
   }.freeze
 
-  # Specs whose native gems do not build on Ruby 4.1 previews, with the reason why. They are
-  # skipped only on a 4.1 preview build, so they run again once CI uses the final 4.1.0.
-  # Remove this list then (Redmine #59287).
+  # Specs whose native gems do not build or do not load on Ruby 4.1 previews, with the reason
+  # why. They are skipped only on a 4.1 preview build, so they run again once CI uses the final
+  # 4.1.0. Remove this list then (Redmine #59287).
   RUBY41_PREVIEW_UNSUPPORTED = {
     'installation/with_rails81_pristine/install_spec.rb' =>
       'bootsnap native extension does not build on Ruby 4.1 preview',
@@ -146,7 +146,37 @@ class Scenario
     'instrumentation/vendors/datadog/with_original_client_pristine/with_proper_ddtrace_spec.rb' =>
       'datadog native extension does not build on Ruby 4.1 preview',
     'instrumentation/vendors/datadog_native_pristine/consume_with_tracing_spec.rb' =>
-      'datadog native extension does not build on Ruby 4.1 preview'
+      'datadog native extension does not build on Ruby 4.1 preview',
+    'rails/rails72_pristine/with-active-job-transactional/schedule_with_sqlite_spec.rb' =>
+      'sqlite3 native extension does not load on Ruby 4.1 preview',
+    'rails/rails72_pristine/with_kubernetes_listener_in_the_console/console_with_rails_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails72_pristine/without-active_job_rspec/console_with_rails_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails72_pristine/without-active_job_rspec/rspec_rails_setup_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails80_pristine/with-active-job-transactional/schedule_with_sqlite_spec.rb' =>
+      'sqlite3 native extension does not load on Ruby 4.1 preview',
+    'rails/rails80_pristine/with_kubernetes_listener_in_the_console/console_with_rails_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails80_pristine/with_setup_via_initializers/rails_console_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails80_pristine/without-active_job_rspec/console_with_rails_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails80_pristine/without-active_job_rspec/rspec_rails_setup_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails81_pristine/with-active-job-transactional/schedule_with_sqlite_spec.rb' =>
+      'sqlite3 native extension does not load on Ruby 4.1 preview',
+    'rails/rails81_pristine/with_kubernetes_listener_in_the_console/console_with_rails_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails81_pristine/with_setup_via_initializers/rails_console_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails81_pristine/without-active_job_rspec/console_with_rails_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'rails/rails81_pristine/without-active_job_rspec/rspec_rails_setup_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview',
+    'web/end_to_end_install_flow_pristine/install_with_rails_spec.rb' =>
+      'nokogiri native extension does not load on Ruby 4.1 preview'
   }.freeze
 
   private_constant :MAX_RUN_TIME, :KILL_AFTER, :EXIT_CODES, :JRUBY_UNSUPPORTED,
