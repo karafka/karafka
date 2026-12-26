@@ -254,6 +254,22 @@ module Karafka
               setting :max_attempts, default: 3
               # How long should we wait before next attempt in case of a failure
               setting :wait_time, default: 1_000
+
+              # Retries of a sync commit rejected with `illegal_generation` while we still own the
+              # partition. The total wait is limited by `max_attempts` and `wait_time` above
+              setting :generation do
+                # Longest wait between retries for the new generation. It usually arrives within
+                # milliseconds and the listener waits for our job, so a longer wait delays the
+                # rebalance
+                setting :max_wait_time, default: 100
+                # Errors on which we keep retrying once the commit failed with
+                # `illegal_generation`. `rebalance_in_progress` means that the new generation has
+                # no assignment yet
+                setting :retryable_errors, default: %i[
+                  illegal_generation
+                  rebalance_in_progress
+                ].freeze
+              end
             end
 
             # Committed offsets for given CG query

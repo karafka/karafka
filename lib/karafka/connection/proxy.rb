@@ -44,23 +44,7 @@ module Karafka
         :coordinator_load_in_progress
       ].freeze
 
-      # Errors on which we keep retrying a sync commit once it failed with `illegal_generation`.
-      # `rebalance_in_progress` means that the new generation has no assignment yet
-      COMMIT_GENERATION_ERRORS = %i[
-        illegal_generation
-        rebalance_in_progress
-      ].freeze
-
-      # Longest wait (in ms) between retries for the new generation. It usually arrives within
-      # milliseconds and the listener waits for our job, so a longer wait delays the rebalance
-      COMMIT_GENERATION_WAIT_STEP = 100
-
-      private_constant(
-        :RETRYABLE_DEFAULT_ERRORS,
-        :COMMIT_ASSIGNMENT_LOST_ERRORS,
-        :COMMIT_GENERATION_ERRORS,
-        :COMMIT_GENERATION_WAIT_STEP
-      )
+      private_constant :RETRYABLE_DEFAULT_ERRORS, :COMMIT_ASSIGNMENT_LOST_ERRORS
 
       attr_accessor :wrapped
 
@@ -225,7 +209,7 @@ module Karafka
           return false unless yield
 
           # Split each configured wait into steps, so the total wait stays the same
-          steps = [(c_config.wait_time / COMMIT_GENERATION_WAIT_STEP.to_f).ceil, 1].max
+          steps = [(c_config.wait_time / c_config.generation.max_wait_time.to_f).ceil, 1].max
 
           raise if generation_retries >= c_config.max_attempts * steps
 
@@ -285,7 +269,7 @@ module Karafka
       def generation_error?(error, generation_retries)
         return error.code == :illegal_generation if generation_retries.zero?
 
-        COMMIT_GENERATION_ERRORS.include?(error.code)
+        proxy_config.commit.generation.retryable_errors.include?(error.code)
       end
 
       # Runs expected block of code with few retries on all_brokers_down

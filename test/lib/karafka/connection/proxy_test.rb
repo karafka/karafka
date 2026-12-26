@@ -346,7 +346,10 @@ describe_current do
 
     context "when the consumer group generation changes" do
       let(:commit_config) { Karafka::App.config.internal.connection.proxy.commit }
+      let(:generation_config) { commit_config.generation }
       let(:original_wait_time) { commit_config.wait_time }
+      let(:original_max_wait_time) { generation_config.max_wait_time }
+      let(:original_retryable_errors) { generation_config.retryable_errors }
       let(:illegal_generation) { Rdkafka::RdkafkaError.new(22) }
       let(:unknown_member_id) { Rdkafka::RdkafkaError.new(25) }
       let(:rebalance_in_progress) { Rdkafka::RdkafkaError.new(27) }
@@ -355,10 +358,16 @@ describe_current do
 
       before do
         original_wait_time
+        original_max_wait_time
+        original_retryable_errors
         commit_config.wait_time = 1
       end
 
-      after { commit_config.wait_time = original_wait_time }
+      after do
+        commit_config.wait_time = original_wait_time
+        generation_config.max_wait_time = original_max_wait_time
+        generation_config.retryable_errors = original_retryable_errors
+      end
 
       def commit_results(*results)
         stub = wrapped_object.stubs(:commit).with { |*args| calls << args }
@@ -443,6 +452,40 @@ describe_current do
         assert_equal 9, waits.size
         assert_operator waits.max, :<=, 0.1
         assert_in_delta 0.75, waits.sum
+      end
+
+      it "uses the configured longest wait" do
+        waits = []
+        commit_config.wait_time = 250
+        generation_config.max_wait_time = 50
+        described_class.any_instance.stubs(:sleep).with { |time| waits << time }
+        commit_results(illegal_generation)
+
+        assert_raises(Rdkafka::RdkafkaError) { commit(*Array.new(16, true)) }
+
+        assert_equal [0.05] * 15, waits
+      end
+
+      it "does not wait longer than the wait time when the longest wait is bigger" do
+        waits = []
+        commit_config.wait_time = 250
+        generation_config.max_wait_time = 1_000
+        described_class.any_instance.stubs(:sleep).with { |time| waits << time }
+        commit_results(illegal_generation)
+
+        assert_raises(Rdkafka::RdkafkaError) { commit(*Array.new(4, true)) }
+
+        assert_equal [0.25] * 3, waits
+      end
+
+      it "raises an error that is not configured as retryable after illegal_generation" do
+        generation_config.retryable_errors = %i[illegal_generation]
+        commit_results(illegal_generation, rebalance_in_progress, nil)
+
+        error = assert_raises(Rdkafka::RdkafkaError) { commit(true, true, true) }
+
+        assert_equal :rebalance_in_progress, error.code
+        assert_equal 2, calls.size
       end
 
       it "still retries when there is no wait time" do
