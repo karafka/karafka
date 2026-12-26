@@ -9,6 +9,7 @@ module ErrorTypesChecker
   # Error types that are optional/pro-only or handled via the generic else clause in listeners
   # These don't require explicit case handlers as they're rare edge cases
   OPTIONAL_ERROR_TYPES = %w[
+    callbacks.oauthbearer_set_token_failure.error
     callbacks.oauthbearer_token_refresh.error
     callbacks.rebalance.partitions_assign.error
     callbacks.rebalance.partitions_assigned.error
