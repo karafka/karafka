@@ -478,8 +478,20 @@ describe_current do
         assert_equal [0.25] * 3, waits
       end
 
+      [[], %i[rebalance_in_progress], %i[timed_out]].each do |retryable_errors|
+        it "raises when illegal_generation repeats and the retryable errors are #{retryable_errors}" do
+          generation_config.retryable_errors = retryable_errors
+          commit_results(illegal_generation)
+
+          error = assert_raises(Rdkafka::RdkafkaError) { commit(*Array.new(4, true)) }
+
+          assert_equal :illegal_generation, error.code
+          assert_equal commit_config.max_attempts + 1, calls.size
+        end
+      end
+
       it "raises an error that is not configured as retryable after illegal_generation" do
-        generation_config.retryable_errors = %i[illegal_generation]
+        generation_config.retryable_errors = []
         commit_results(illegal_generation, rebalance_in_progress, nil)
 
         error = assert_raises(Rdkafka::RdkafkaError) { commit(true, true, true) }

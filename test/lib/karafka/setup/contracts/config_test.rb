@@ -80,7 +80,7 @@ describe_current do
               wait_time: 1_000,
               generation: {
                 max_wait_time: 100,
-                retryable_errors: %i[illegal_generation]
+                retryable_errors: %i[rebalance_in_progress]
               }
             },
             metadata: {
@@ -778,7 +778,7 @@ describe_current do
 
     {
       max_wait_time: [nil, 0, -1, 100.2, "test"],
-      retryable_errors: [nil, :illegal_generation, %w[illegal_generation]]
+      retryable_errors: [nil, :rebalance_in_progress, %w[rebalance_in_progress]]
     }.each do |field, invalid_values|
       invalid_values.each do |invalid_value|
         context "when proxy commit generation #{field} is #{invalid_value.inspect}" do

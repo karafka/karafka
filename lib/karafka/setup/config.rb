@@ -262,13 +262,10 @@ module Karafka
                 # milliseconds and the listener waits for our job, so a longer wait delays the
                 # rebalance
                 setting :max_wait_time, default: 100
-                # Errors on which we keep retrying once the commit failed with
-                # `illegal_generation`. `rebalance_in_progress` means that the new generation has
-                # no assignment yet
-                setting :retryable_errors, default: %i[
-                  illegal_generation
-                  rebalance_in_progress
-                ].freeze
+                # Errors other than `illegal_generation` on which we keep retrying once the commit
+                # failed with it. `rebalance_in_progress` means that the new generation has no
+                # assignment yet
+                setting :retryable_errors, default: %i[rebalance_in_progress].freeze
               end
             end
 

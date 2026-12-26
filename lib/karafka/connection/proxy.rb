@@ -267,7 +267,8 @@ module Karafka
       # @param generation_retries [Integer] how many times we already waited for the new generation
       # @return [Boolean] did the commit fail because the consumer group generation is changing
       def generation_error?(error, generation_retries)
-        return error.code == :illegal_generation if generation_retries.zero?
+        return true if error.code == :illegal_generation
+        return false if generation_retries.zero?
 
         proxy_config.commit.generation.retryable_errors.include?(error.code)
       end
