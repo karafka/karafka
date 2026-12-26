@@ -119,6 +119,28 @@ describe_current do
       end
     end
 
+    context "when seeking to a special offset value" do
+      let(:offset) { "earliest" }
+
+      it "does not change the caller partitions hash" do
+        seeking
+
+        assert_equal({ topic => { partition => "earliest" } }, map)
+      end
+    end
+
+    context "when the input hash is deeply frozen" do
+      let(:map) { { topic => { partition => 5 }.freeze }.freeze }
+
+      it "does not raise and moves the committed offset" do
+        seeking
+
+        committed = described_class.read_committed_offsets(cg_id)[cg_id][topic]
+
+        assert_equal({ partition => 5 }, committed)
+      end
+    end
+
     context "when altering the offsets" do
       let(:instance) { described_class.new }
       let(:admin) { stub.responds_like_instance_of(Rdkafka::Admin) }
@@ -1468,10 +1490,28 @@ describe_current do
     let(:group_id) { SecureRandom.uuid }
 
     context "when consumer group is not in routing" do
-      it "expect to raise InvalidConfigurationError with proper message" do
-        raised = assert_raises(Karafka::Errors::InvalidConfigurationError) { trigger }
+      it "expect to raise InvalidArgumentError with proper message" do
+        raised = assert_raises(Karafka::Errors::InvalidArgumentError) { trigger }
 
         assert_match(/not found in routing/, raised.message)
+      end
+    end
+
+    context "when consumer group is in routing but has no topics" do
+      before do
+        # Routing rejects a topic-less group at draw time, so drive the guard with a stubbed group
+        group = stub(id: group_id, topics: [])
+          .responds_like_instance_of(Karafka::Routing::ConsumerGroups::Group)
+        routes = [group]
+        routes.stubs(consumer_groups: [group])
+        Karafka::App.stubs(:routes).returns(routes)
+      end
+
+      it "expect to raise InvalidConfigurationError, not its InvalidArgumentError subclass" do
+        raised = assert_raises(Karafka::Errors::InvalidConfigurationError) { trigger }
+
+        assert_instance_of(Karafka::Errors::InvalidConfigurationError, raised)
+        assert_match(/has no topics/, raised.message)
       end
     end
 

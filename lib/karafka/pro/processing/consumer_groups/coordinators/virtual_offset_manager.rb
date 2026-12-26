@@ -65,6 +65,14 @@ module Karafka
               @real_offset = -1
               @offset_metadata_strategy = offset_metadata_strategy
               @current_offset_metadata = nil
+              # offset => first group that has it and its position there
+              @locations = {}
+              # sorted offsets the real offset did not move past yet, `nil` when we need to rebuild
+              @pending = nil
+              # group => how many of its leading offsets are already marked
+              @marked_counts = Hash.new(0).compare_by_identity
+              # group => how many of its leading offsets are already marked and have metadata
+              @filled_counts = Hash.new(0).compare_by_identity
             end
 
             # Clears the manager for a next collective operation
@@ -74,6 +82,10 @@ module Karafka
               @current_offset_metadata = nil
               @marked.clear
               @real_offset = -1
+              @locations.clear
+              @pending = nil
+              @marked_counts.clear
+              @filled_counts.clear
             end
 
             # Registers an offset group coming from one virtual consumer. In order to move the real
@@ -84,7 +96,18 @@ module Karafka
             def register(offsets_group)
               @groups << offsets_group
 
-              offsets_group.each { |offset| @marked[offset] = false }
+              offsets_group.each_with_index do |offset, position|
+                # Registering a marked offset again unmarks it, so groups need to be walked again
+                if @marked[offset]
+                  @marked_counts.clear
+                  @filled_counts.clear
+                end
+
+                @marked[offset] = false
+                @locations[offset] ||= [offsets_group, position]
+              end
+
+              @pending = nil
             end
 
             # Marks given message as marked (virtually consumed).
@@ -96,37 +119,28 @@ module Karafka
             def mark(message, offset_metadata)
               offset = message.offset
 
+              # This case can happen when someone uses MoM and wants to mark message from a previous
+              # batch as consumed. We can add it, since the real offset refresh will point to it
+              register([offset]) unless @locations.key?(offset)
+
+              # Removing metadata leaves a gap that a later mark with metadata has to fill
+              @filled_counts.clear if !offset_metadata && @offsets_metadata[offset]
+
               # Store metadata when we materialize the most stable offset
               @offsets_metadata[offset] = offset_metadata
               @current_offset_metadata = offset_metadata
 
-              group = nil
-              position = nil
+              group, position = @locations[offset]
+              counts = offset_metadata ? @filled_counts : @marked_counts
 
-              @groups.each do |reg_group|
-                pos = reg_group.index(offset)
-
-                if pos
-                  group = reg_group
-                  position = pos
-                  break
-                end
-              end
-
-              # This case can happen when someone uses MoM and wants to mark message from a previous
-              # batch as consumed. We can add it, since the real offset refresh will point to it
-              unless group
-                group = [offset]
-                position = 0
-                @groups << group
-              end
-
-              # Mark all previous messages from the same group also as virtually consumed
-              group[0..position].each do |markable_offset|
+              # Mark all previous messages from the same group also as virtually consumed, skipping
+              # the leading ones for which this would not change anything
+              counts[group].upto(position) do |index|
                 # Set previous messages metadata offset as the offset of higher one for overwrites
-                # unless a different metadata were set explicitely
-                @offsets_metadata[markable_offset] ||= offset_metadata
-                @marked[markable_offset] = true
+                # unless a different metadata were set explicitly
+                @offsets_metadata[group[index]] ||= offset_metadata
+                @marked[group[index]] = true
+                counts[group] = index + 1
               end
 
               # Recompute the real offset representation
@@ -139,6 +153,9 @@ module Karafka
             # @param offset_metadata [String, nil]
             def mark_until(message, offset_metadata)
               mark(message, offset_metadata)
+
+              # The loop below may remove metadata from offsets of any group
+              @filled_counts.clear unless offset_metadata
 
               @groups.each do |group|
                 group.each do |offset|
@@ -196,13 +213,9 @@ module Karafka
             # It picks the biggest offset that has uninterrupted stream of virtually marked as
             # consumed because this will be the collective offset.
             def materialize_real_offset
-              @marked.keys.sort.each do |offset|
-                break unless @marked[offset]
-
-                @real_offset = offset
-              end
-
-              @real_offset = (@marked.keys.min - 1) if @real_offset.negative?
+              @pending ||= @marked.keys.sort
+              @real_offset = @pending.shift while @marked[@pending.first]
+              @real_offset = @pending.first - 1 if @real_offset.negative?
             end
           end
         end

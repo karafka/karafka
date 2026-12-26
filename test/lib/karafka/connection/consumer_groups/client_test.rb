@@ -6,6 +6,35 @@ describe_current do
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:calls) { Hash.new { |hash, name| hash[name] = [] } }
 
+  describe "rebalance events subscriptions" do
+    let(:buffer) { client.instance_variable_get(:@buffer) }
+    let(:tpl) { { "topic_name" => [Rdkafka::Consumer::Partition.new(1, "topic_name")] } }
+
+    before do
+      buffer << build(:kafka_fetched_message, topic: "topic_name", partition: 1, offset: 5)
+    end
+
+    %w[assigned revoked].each do |type|
+      context "when partitions are #{type}" do
+        before do
+          Karafka.monitor.instrument(
+            "rebalance.partitions_#{type}",
+            subscription_group_id: subscription_group.id,
+            tpl: tpl
+          )
+        end
+
+        it "expect to track the change and to clean the buffer" do
+          assert_equal(
+            { "topic_name" => [1] },
+            client.rebalance_manager.public_send(:"#{type}_partitions")
+          )
+          assert_equal 0, buffer.size
+        end
+      end
+    end
+  end
+
   describe "#name" do
     let(:client_id) { SecureRandom.hex(6) }
     let(:start_nr) { client.name.split("-").last.to_i }

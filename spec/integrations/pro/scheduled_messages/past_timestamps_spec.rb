@@ -88,6 +88,7 @@ test_scenarios.each do |scenario|
   Karafka.producer.produce_sync(proxy)
 rescue Karafka::Errors::InvalidConfigurationError => e
   # Expected for past timestamps - scheduling is rejected
+  assert e.is_a?(Karafka::Errors::InvalidArgumentError)
   DT[:scheduled_messages] << {
     name: scenario[:name],
     epoch: scenario[:epoch],
