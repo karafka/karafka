@@ -7,4 +7,7 @@ rm -rf ./coverage
 
 SPECS_TYPE=regular bundle exec rake test
 
+# Run forking tests, they need to run in isolation not to crash because of librdkafka
+SPECS_TYPE=fork bundle exec rake test
+
 SPECS_TYPE=pro bundle exec rake test
