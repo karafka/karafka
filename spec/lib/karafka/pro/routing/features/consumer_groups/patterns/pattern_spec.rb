@@ -104,7 +104,7 @@ RSpec.describe_current do
   end
 
   describe "#regexp=" do
-    it "expect to rebuild the lookup regexp and the subscription string" do
+    it "expect the lookup regexp and the subscription string to follow the new regexp" do
       pattern.regexp = /other_/
       expect(pattern.regexp_string).to eq("^other_")
       expect(pattern.lookup_regexp).to eq(/^other_/)
