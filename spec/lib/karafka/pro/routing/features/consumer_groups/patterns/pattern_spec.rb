@@ -84,6 +84,31 @@ RSpec.describe_current do
         expect(pattern.lookup_regexp.match?("x_test_topic")).to be(false)
       end
     end
+
+    context "when the regexp uses alternation" do
+      let(:regexp) { /a_|b_/ }
+
+      it "expect to anchor only the first branch, the same way librdkafka gets it" do
+        expect(pattern.lookup_regexp.match?("x_a_")).to be(false)
+        expect(pattern.lookup_regexp.match?("x_b_")).to be(true)
+      end
+    end
+
+    context "when the regexp has a timeout" do
+      let(:regexp) { Regexp.new("test_", timeout: 1) }
+
+      it "expect to keep it" do
+        expect(pattern.lookup_regexp.timeout).to eq(1)
+      end
+    end
+  end
+
+  describe "#regexp=" do
+    it "expect to rebuild the lookup regexp and the subscription string" do
+      pattern.regexp = /other_/
+      expect(pattern.regexp_string).to eq("^other_")
+      expect(pattern.lookup_regexp).to eq(/^other_/)
+    end
   end
 
   describe "#to_h" do

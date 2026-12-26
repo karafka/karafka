@@ -40,11 +40,11 @@ module Karafka
             # active, that can be a subject to normal flow validations, etc.
             class Pattern
               # Pattern regexp
-              attr_accessor :regexp
+              attr_reader :regexp
 
               # Regexp used by the Ruby lookup to match topic names. Built from `regexp_string`
-              # so it anchors exactly like the subscription librdkafka gets: a topic is routed
-              # through a pattern only when Kafka can deliver it to that pattern.
+              # so it anchors exactly like the subscription librdkafka gets. The regexp options
+              # apply to this Ruby lookup only: librdkafka receives the source without them.
               attr_reader :lookup_regexp
 
               # Each pattern has its own "topic" that we use as a routing reference that we define
@@ -64,7 +64,7 @@ module Karafka
               # @param config [Proc] config for topic bootstrap
               def initialize(name, regexp, config)
                 @regexp = regexp
-                @lookup_regexp = Regexp.new(regexp_string, safe_regexp.options)
+                @lookup_regexp = build_lookup_regexp
                 # This name is also used as the underlying matcher topic name
                 #
                 # It can be used provided by the user in case user wants to use exclusions of topics
@@ -80,6 +80,14 @@ module Karafka
                 digest = Digest::SHA256.hexdigest(safe_regexp.source)[8..16]
                 @name = name ? name.to_s : "karafka-pattern-#{digest}"
                 @config = config
+              end
+
+              # Keeps the lookup regexp in sync with a reassigned regexp
+              #
+              # @param regexp [Regexp] regular expression to match topics
+              def regexp=(regexp)
+                @regexp = regexp
+                @lookup_regexp = build_lookup_regexp
               end
 
               # @return [String] defined regexp representation as a string that is compatible with
@@ -99,6 +107,12 @@ module Karafka
               end
 
               private
+
+              # @return [Regexp] the anchored lookup regexp built from the current regexp,
+              #   keeping its options and timeout
+              def build_lookup_regexp
+                Regexp.new(regexp_string, safe_regexp.options, timeout: safe_regexp.timeout)
+              end
 
               # Since pattern building happens before validations and we rely internally on the fact
               # that regexp is provided and nothing else, we here "sanitize" the regexp for our

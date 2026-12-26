@@ -107,6 +107,21 @@ RSpec.describe_current do
       end
     end
 
+    context "when a pattern regexp is reassigned" do
+      let(:reassigned_pattern) { pattern_class.new(nil, /aaa_/, -> {}) }
+
+      before do
+        reassigned_pattern.regexp = /bbb_/
+        patterns << reassigned_pattern
+      end
+
+      it "expects find and the subscription string to follow the new regexp" do
+        expect(reassigned_pattern.regexp_string).to eq("^bbb_")
+        expect(patterns.find("bbb_1")).to eq(reassigned_pattern)
+        expect(patterns.find("aaa_1")).to be_nil
+      end
+    end
+
     context "when no pattern matches" do
       let(:topic_name) { "unmatched_topic" }
 
