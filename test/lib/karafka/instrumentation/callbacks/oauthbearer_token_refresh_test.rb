@@ -246,6 +246,7 @@ describe_current do
 
     context "when a subscriber raises on the failure-report error" do
       let(:tracked_errors) { [] }
+      let(:logged_errors) { [] }
 
       # Keeps the real instrumentation, so the subscribers below are called
       let(:instrument_stubbed) { false }
@@ -262,10 +263,49 @@ describe_current do
           raise "subscriber down" if event[:type] == "callbacks.oauthbearer_set_token_failure.error"
         end
 
+        Karafka.logger.stubs(:error).with { |*args| logged_errors << args }
+
         bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "failure report refused")
       end
 
       it "keeps the subscriber error inside the callback" do
+        token_refresh.call(rd_config, "TestBearer")
+
+        assert_equal 2, tracked_errors.size
+      end
+
+      it "logs the subscriber error, because the logger is the last resort" do
+        token_refresh.call(rd_config, "TestBearer")
+
+        assert_equal 1, logged_errors.size
+        assert_match(/RuntimeError: subscriber down/, logged_errors.first.join)
+      end
+    end
+
+    context "when the logger raises on the last-resort report" do
+      let(:tracked_errors) { [] }
+
+      # Keeps the real instrumentation, so the subscribers below are called
+      let(:instrument_stubbed) { false }
+
+      before do
+        monitor.subscribe("oauthbearer.token_refresh") do
+          raise StandardError, "token endpoint down"
+        end
+
+        local_errors = tracked_errors
+
+        monitor.subscribe("error.occurred") do |event|
+          local_errors << event
+          raise "subscriber down" if event[:type] == "callbacks.oauthbearer_set_token_failure.error"
+        end
+
+        Karafka.logger.stubs(:error).raises(RuntimeError, "logger down")
+
+        bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "failure report refused")
+      end
+
+      it "keeps the logger error inside the callback" do
         token_refresh.call(rd_config, "TestBearer")
 
         assert_equal 2, tracked_errors.size

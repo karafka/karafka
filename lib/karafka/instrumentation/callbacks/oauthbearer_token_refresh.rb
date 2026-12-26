@@ -6,7 +6,8 @@ module Karafka
       # Callback that is triggered when oauth token needs to be refreshed.
       class OauthbearerTokenRefresh
         include Helpers::ConfigImporter.new(
-          monitor: %i[monitor]
+          monitor: %i[monitor],
+          logger: %i[logger]
         )
 
         # @param bearer [Rdkafka::Consumer, Rdkafka::Admin] given rdkafka instance. It is needed as
@@ -48,8 +49,9 @@ module Karafka
           # so there the call is only pointless.
           return if @bearer.closed?
 
-          # An error from reporting the failure is published too, and an error from that
-          # publish must not bubble up either: it would unwind out of the native poll call.
+          # An error from reporting the failure is published too. If that publish fails, the
+          # logger is the last resort, and an error from it must not bubble up either: it would
+          # unwind out of the native poll call.
           begin
             @bearer.oauthbearer_set_token_failure(e.class.to_s)
           rescue => e
@@ -60,8 +62,17 @@ module Karafka
                 type: "callbacks.oauthbearer_set_token_failure.error",
                 error: e
               )
-            rescue
-              nil
+            rescue => e
+              # The logger is the last resort: the monitor just failed on this error. Its own
+              # error has nothing left to report to, so it stays here.
+              begin
+                logger.error(
+                  "Could not publish the error from reporting the OAUTHBEARER token refresh " \
+                  "failure (#{e.class}: #{e.message})"
+                )
+              rescue
+                nil
+              end
             end
           end
         end
