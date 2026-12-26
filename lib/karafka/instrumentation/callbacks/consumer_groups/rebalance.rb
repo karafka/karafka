@@ -15,9 +15,10 @@ module Karafka
           # @param subscription_group [Karafka::Routes::SubscriptionGroup] subscription group for
           #   which we want to manage rebalances
           # @param client_id [String] id of the client managing this rebalance
-          # @param handlers [Array<#on_rebalance_partitions_assigned, #on_rebalance_partitions_revoked>]
-          #   internal handlers (the rebalance manager and the buffer cleaner) that must run on
-          #   every rebalance, whatever user subscribers do
+          # @param handlers [Array<Object>] internal handlers responding to both
+          #   `on_rebalance_partitions_assigned` and `on_rebalance_partitions_revoked` (the
+          #   rebalance manager and the buffer cleaner) that must run on every rebalance, whatever
+          #   user subscribers do
           def initialize(subscription_group, client_id, handlers)
             @subscription_group = subscription_group
             @client_id = client_id
