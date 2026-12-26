@@ -36,13 +36,14 @@ module Karafka
 
           # librdkafka will not request another token until the current refresh is resolved, so
           # report the failure and it asks again in about 10 seconds instead of never asking
-          # again. It rejects an empty reason, hence the error class fallback. A failure reported
-          # after the listener already set a token keeps that token: librdkafka only schedules a
-          # new refresh. Errors here (e.g. a closing client) must not bubble up: this runs from
-          # the rdkafka thread.
+          # again. The reason is the error class: librdkafka refuses empty strings and strings
+          # with a NUL byte, and the published event already carries the message. A failure
+          # reported after the listener already set a token keeps that token but schedules a
+          # new refresh and reports an authentication error, repeating while the listener keeps
+          # raising. Errors here (e.g. a closing client) must not bubble up: they would unwind
+          # out of the native poll call.
           begin
-            reason = e.message.to_s
-            @bearer.oauthbearer_set_token_failure(reason.empty? ? e.class.name : reason)
+            @bearer.oauthbearer_set_token_failure(e.class.to_s)
           rescue
             nil
           end

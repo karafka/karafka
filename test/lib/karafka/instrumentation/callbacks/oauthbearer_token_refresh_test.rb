@@ -89,10 +89,10 @@ describe_current do
           local_errors << event
         end
 
-        bearer.expects(:oauthbearer_set_token_failure).with("token endpoint down")
+        bearer.expects(:oauthbearer_set_token_failure).with("StandardError")
       end
 
-      it "reports the error message to librdkafka so it asks for a new token again" do
+      it "reports the error class to librdkafka so it asks for a new token again" do
         token_refresh.call(rd_config, "TestBearer")
 
         assert_equal 1, tracked_errors.size
@@ -100,25 +100,73 @@ describe_current do
       end
     end
 
-    context "when the listener raises with an empty message" do
+    context "when the listener raises an error whose message contains a NUL byte" do
       # Keeps the real instrumentation, so the subscriber below is called
       let(:instrument_stubbed) { false }
 
       before do
         monitor.subscribe("oauthbearer.token_refresh") do
-          raise StandardError, ""
+          raise StandardError, "body \x00 with binary"
         end
 
         bearer.expects(:oauthbearer_set_token_failure).with("StandardError")
       end
 
-      it "reports the error class because librdkafka rejects an empty reason" do
+      it "reports the class, because librdkafka refuses strings with a NUL byte" do
+        token_refresh.call(rd_config, "TestBearer")
+      end
+    end
+
+    context "when the listener raises an anonymous error with an empty message" do
+      let(:anonymous_error) { Class.new(StandardError) }
+
+      # Keeps the real instrumentation, so the subscriber below is called
+      let(:instrument_stubbed) { false }
+
+      before do
+        error = anonymous_error
+
+        monitor.subscribe("oauthbearer.token_refresh") do
+          raise error.new("")
+        end
+
+        bearer.expects(:oauthbearer_set_token_failure).with(anonymous_error.to_s)
+      end
+
+      it "reports a non-empty reason, because librdkafka refuses an empty one" do
+        token_refresh.call(rd_config, "TestBearer")
+      end
+    end
+
+    context "when the listener raises an error whose message raises" do
+      let(:broken_message_error) do
+        Class.new(StandardError) do
+          def message
+            raise "message unavailable"
+          end
+        end
+      end
+
+      # Keeps the real instrumentation, so the subscriber below is called
+      let(:instrument_stubbed) { false }
+
+      before do
+        error = broken_message_error
+
+        monitor.subscribe("oauthbearer.token_refresh") do
+          raise error.new
+        end
+
+        bearer.expects(:oauthbearer_set_token_failure).with(broken_message_error.to_s)
+      end
+
+      it "reports the class without touching the message" do
         token_refresh.call(rd_config, "TestBearer")
       end
     end
 
     context "when the listener reports the failure itself and then raises" do
-      # Keeps the real instrumentation, so the subscriber below is called
+      # Keeps the real instrumentation, so the subscribers below are called
       let(:instrument_stubbed) { false }
 
       before do
@@ -128,10 +176,10 @@ describe_current do
         end
 
         bearer.expects(:oauthbearer_set_token_failure).with("endpoint down")
-        bearer.expects(:oauthbearer_set_token_failure).with("boom")
+        bearer.expects(:oauthbearer_set_token_failure).with("StandardError")
       end
 
-      it "reports the raised error too, so librdkafka keeps retrying" do
+      it "reports the raised error as a second failure too" do
         token_refresh.call(rd_config, "TestBearer")
       end
     end
@@ -156,7 +204,7 @@ describe_current do
         bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "closing client")
       end
 
-      it "still publishes the refresh error and does not crash the rdkafka thread" do
+      it "still publishes the refresh error and does not let the error escape the callback" do
         token_refresh.call(rd_config, "TestBearer")
 
         assert_equal 1, tracked_errors.size

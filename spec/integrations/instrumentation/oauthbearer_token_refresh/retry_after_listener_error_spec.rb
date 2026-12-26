@@ -48,4 +48,4 @@ assert_equal "token endpoint down", refresh_errors.first.last
 
 auth_errors = DT[:errors].select { |error| error.first == "librdkafka.error" }
 assert_equal 1, auth_errors.size
-assert(auth_errors.first.last.include?("Failed to acquire SASL OAUTHBEARER token: token endpoint down"))
+assert(auth_errors.first.last.include?("Failed to acquire SASL OAUTHBEARER token: StandardError"))
