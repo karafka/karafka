@@ -13,6 +13,7 @@ describe_current do
     previous_monitor
     monitor.stubs(:instrument).with { |*args| instrumented << args } if instrument_stubbed
     Karafka::App.config.monitor = monitor
+    bearer.stubs(:closed?).returns(false)
   end
 
   after { Karafka::App.config.monitor = previous_monitor }
@@ -201,7 +202,7 @@ describe_current do
           local_errors << event
         end
 
-        bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "closing client")
+        bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "failure report refused")
       end
 
       it "publishes both errors and does not let either escape the callback" do
@@ -211,6 +212,35 @@ describe_current do
         assert_equal "callbacks.oauthbearer_token_refresh.error", tracked_errors.first[:type]
         assert_equal "callbacks.oauthbearer_set_token_failure.error", tracked_errors.last[:type]
         assert_instance_of RuntimeError, tracked_errors.last[:error]
+      end
+    end
+
+    context "when the bearer is closing" do
+      let(:tracked_errors) { [] }
+
+      # Keeps the real instrumentation, so the subscriber below is called
+      let(:instrument_stubbed) { false }
+
+      before do
+        monitor.subscribe("oauthbearer.token_refresh") do
+          raise StandardError, "token endpoint down"
+        end
+
+        local_errors = tracked_errors
+
+        monitor.subscribe("error.occurred") do |event|
+          local_errors << event
+        end
+
+        bearer.stubs(:closed?).returns(true)
+        bearer.expects(:oauthbearer_set_token_failure).never
+      end
+
+      it "publishes the refresh error but does not report, because close would hang on it" do
+        token_refresh.call(rd_config, "TestBearer")
+
+        assert_equal 1, tracked_errors.size
+        assert_equal "callbacks.oauthbearer_token_refresh.error", tracked_errors.first[:type]
       end
     end
 
@@ -232,7 +262,7 @@ describe_current do
           raise "subscriber down" if event[:type] == "callbacks.oauthbearer_set_token_failure.error"
         end
 
-        bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "closing client")
+        bearer.stubs(:oauthbearer_set_token_failure).raises(RuntimeError, "failure report refused")
       end
 
       it "keeps the subscriber error inside the callback" do

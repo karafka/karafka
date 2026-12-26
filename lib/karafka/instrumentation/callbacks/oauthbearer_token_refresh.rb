@@ -40,9 +40,16 @@ module Karafka
           # with a NUL byte, and the published event already carries the message. A failure
           # reported after the listener already set a token keeps that token but schedules a
           # new refresh and reports an authentication error, repeating while the listener keeps
-          # raising. An error from reporting the failure (e.g. a closing client) is published
-          # too, and an error from that publish must not bubble up either: it would unwind out
-          # of the native poll call.
+          # raising.
+
+          # close holds the lock this call needs while it joins this thread, so reporting to a
+          # closing client would hang the shutdown; such a client needs no new token anyway.
+          # A short window stays between the check and the call: only the rdkafka layer can
+          # close it.
+          return if @bearer.closed?
+
+          # An error from reporting the failure is published too, and an error from that
+          # publish must not bubble up either: it would unwind out of the native poll call.
           begin
             @bearer.oauthbearer_set_token_failure(e.class.to_s)
           rescue => e
