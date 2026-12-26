@@ -77,7 +77,11 @@ describe_current do
             },
             commit: {
               max_attempts: 5,
-              wait_time: 1_000
+              wait_time: 1_000,
+              generation: {
+                max_wait_time: 100,
+                retryable_errors: %i[rebalance_in_progress]
+              }
             },
             metadata: {
               timeout: 100,
@@ -762,6 +766,32 @@ describe_current do
           before { config[:internal][:connection][:proxy][scope][field] = "test" }
 
           it { refute_predicate contract.call(config), :success? }
+        end
+      end
+    end
+
+    context "when proxy commit generation is missing" do
+      before { config[:internal][:connection][:proxy][:commit].delete(:generation) }
+
+      it { refute_predicate contract.call(config), :success? }
+    end
+
+    {
+      max_wait_time: [nil, 0, -1, 100.2, "test"],
+      retryable_errors: [nil, :rebalance_in_progress, %w[rebalance_in_progress]]
+    }.each do |field, invalid_values|
+      invalid_values.each do |invalid_value|
+        context "when proxy commit generation #{field} is #{invalid_value.inspect}" do
+          before do
+            config[:internal][:connection][:proxy][:commit][:generation][field] = invalid_value
+          end
+
+          it "expect to report only this setting" do
+            assert_equal(
+              [:"internal.connection.proxy.commit.generation.#{field}"],
+              contract.call(config).errors.keys
+            )
+          end
         end
       end
     end

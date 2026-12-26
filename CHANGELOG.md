@@ -125,6 +125,8 @@
 - [Fix] [Pro] Fix a JRuby `NullPointerException` in the listener when async locking is in use, which reset the subscription group's connection and dropped its async locks.
 - [Fix] Stop `Admin::ConsumerGroups#seek` from changing the offsets Hash it receives. Special values like `'earliest'` are no longer replaced in the caller's Hash and a frozen Hash no longer raises `FrozenError`.
 - [Fix] [Pro] Stop losing a Long-Running Jobs consumer pause made just as the previous pause of the same partition ends. Its messages were consumed again right away instead of after the new pause.
+- [Fix] Stop `#mark_as_consumed!` and `#commit_offsets!` from returning `false` during a `cooperative-sticky` rebalance for a partition the consumer keeps. Consumers that stop on `false` skipped the rest of the batch. The commit is now retried and raises if it still fails.
+- [Fix] [Pro] Stop skipping messages when a filter removes a whole batch, asks for a pause or seek and marks with `mark_as_consumed!`, and that marking raises (e.g. during a rebalance). The partition now goes back to the filter cursor.
 - [Fix] [Pro] Stop recurring task executions from being logged twice to the recurring tasks log when the app runs its setup more than once.
 - [Fix] [Pro] `Karafka::Pro::ScheduledMessages.schedule` and `.cancel` now refuse the states topic as the envelope topic with a validation error. Messages scheduled to it were never dispatched.
 - [Fix] [Pro] Match routing patterns against topic names from their beginning, the same way the subscription does. A topic that matched a pattern only in the middle of its name can now go to another consumer.

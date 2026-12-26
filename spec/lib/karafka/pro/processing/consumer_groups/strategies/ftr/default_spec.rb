@@ -30,4 +30,79 @@
 
 RSpec.describe_current do
   it { expect(described_class::FEATURES).to eq(%i[filtering]) }
+
+  describe "#handle_idle" do
+    subject(:consumer) do
+      strategy = described_class
+
+      Class.new(Karafka::BaseConsumer).new.tap do |instance|
+        instance.singleton_class.include(strategy)
+        instance.coordinator = coordinator
+        instance.client = client
+      end
+    end
+
+    let(:coordinator) { build(:processing_coordinator_pro) }
+    let(:topic_name) { coordinator.topic.name }
+    let(:partition) { coordinator.partition }
+    let(:cursor) { instance_double(Karafka::Messages::Message, offset: 7) }
+    let(:marking_error) { Rdkafka::RdkafkaError.new(22) }
+    let(:action) { :pause }
+    let(:client) do
+      instance_double(
+        Karafka::Connection::ConsumerGroups::Client,
+        assignment_lost?: false,
+        pause: true
+      )
+    end
+    let(:filter) do
+      instance_double(
+        Karafka::Pro::Processing::ConsumerGroups::Coordinators::FiltersApplier,
+        timeout: 100,
+        action: action,
+        cursor: cursor,
+        mark_as_consumed?: true,
+        marking_method: :mark_as_consumed!,
+        marking_cursor: cursor
+      )
+    end
+
+    before do
+      coordinator.increment(:idle)
+      allow(coordinator).to receive(:filter).and_return(filter)
+      allow(consumer).to receive(:mark_as_consumed!).and_raise(marking_error)
+    end
+
+    %i[pause seek].each do |filter_action|
+      context "when marking raises and the filter wants to #{filter_action}" do
+        let(:action) { filter_action }
+
+        it "expect to go back to the cursor and raise" do
+          expect { consumer.handle_idle }.to raise_error(marking_error)
+          expect(client)
+            .to have_received(:pause)
+            .with(topic_name, partition, 7, kind_of(Integer))
+          expect(coordinator.manual_pause?).to be(false)
+        end
+      end
+    end
+
+    context "when marking raises and the filter wants to skip" do
+      let(:action) { :skip }
+
+      it "expect only to raise" do
+        expect { consumer.handle_idle }.to raise_error(marking_error)
+        expect(client).not_to have_received(:pause)
+      end
+    end
+
+    context "when marking raises and the partition was revoked" do
+      before { coordinator.revoke }
+
+      it "expect only to raise" do
+        expect { consumer.handle_idle }.to raise_error(marking_error)
+        expect(client).not_to have_received(:pause)
+      end
+    end
+  end
 end

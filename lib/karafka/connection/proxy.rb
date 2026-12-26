@@ -181,12 +181,19 @@ module Karafka
       # Non thread-safe message committing method
       # @param tpl [Rdkafka::Consumer::TopicPartitionList, nil] tpl or nil
       # @param async [Boolean] should the commit happen async or sync (async by default)
+      # @yieldreturn [Boolean] do we still own the partition for which we commit and keep it in the
+      #   next generation. When given, a sync commit rejected with `illegal_generation` is retried
+      #   as long as this is true
       # @return [Boolean] true if offset commit worked, false if we've lost the assignment
       # @note We do **not** consider `no_offset` as any problem and we allow to commit offsets
       #   even when no stored, because with sync commit, it refreshes the ownership state of the
       #   consumer in a sync way.
+      # @note A cooperative member keeps its partitions and commits while it joins the next
+      #   generation, so a commit can still carry the previous one. librdkafka gets the new
+      #   generation in its own thread, without polling, so waiting for it here is safe.
       def commit_offsets(tpl = nil, async: true)
         c_config = proxy_config.commit
+        generation_retries ||= 0
 
         with_broker_errors_retry(
           wait_time: c_config.wait_time / 1_000.to_f,
@@ -195,13 +202,27 @@ module Karafka
           @wrapped.commit(tpl, async)
         end
 
-        true
+        # The partition could have been revoked while we were waiting for the new generation
+        generation_retries.zero? || yield
       rescue Rdkafka::RdkafkaError => e
+        if !async && block_given? && generation_error?(e, generation_retries)
+          return false unless yield
+
+          # Split each configured wait into steps, so the total wait stays the same
+          steps = [(c_config.wait_time / c_config.generation.max_wait_time.to_f).ceil, 1].max
+
+          raise if generation_retries >= c_config.max_attempts * steps
+
+          generation_retries += 1
+          sleep(c_config.wait_time / 1_000.to_f / steps)
+          retry
+        end
+
         case e.code
         when *COMMIT_ASSIGNMENT_LOST_ERRORS
           return false
         when :no_offset
-          return true
+          return generation_retries.zero? || yield
         when :coordinator_load_in_progress
           sleep(1)
           retry
@@ -241,6 +262,16 @@ module Karafka
       end
 
       private
+
+      # @param error [Rdkafka::RdkafkaError] commit error
+      # @param generation_retries [Integer] how many times we already waited for the new generation
+      # @return [Boolean] did the commit fail because the consumer group generation is changing
+      def generation_error?(error, generation_retries)
+        return true if error.code == :illegal_generation
+        return false if generation_retries.zero?
+
+        proxy_config.commit.generation.retryable_errors.include?(error.code)
+      end
 
       # Runs expected block of code with few retries on all_brokers_down
       # librdkafka can return `all_brokers_down` for scenarios when broker is overloaded or not
