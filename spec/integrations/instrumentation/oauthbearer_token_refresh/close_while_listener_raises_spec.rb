@@ -52,7 +52,7 @@ close_time = Time.now
 
 # Give the callback a moment to publish anything it still wants to, so the checks below are
 # deterministic: without the guard, reporting to the destroyed client raises and publishes a
-# second error right after close returns (rdkafka >= 0.32.4) or hangs close (rdkafka 0.32.3)
+# second error right after close returns (karafka-rdkafka >= 0.32.4) or hangs close (0.32.3)
 sleep(1)
 
 assert_equal 2, DT[:requests].size
