@@ -87,10 +87,19 @@ module Karafka
 
           # Subscribe the paused partitions lags refresher only when the feature is enabled.
           # It is checked post setup as the interval is user-configurable during setup
-          unless config.internal.statistics.consumer_groups.lag_compensation.interval.zero?
-            config.monitor.subscribe(
-              Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
-            )
+          if config.internal.statistics.consumer_groups.lag_compensation.interval.zero?
+            # A later setup that disables the feature must unsubscribe the refresher an
+            # earlier setup subscribed, or it would keep refreshing the long-paused
+            # partitions, on every events poll when the interval is 0.
+            Karafka::Pro::Setup::Once.instance.unsubscribe(config.monitor, :lag_compensation)
+
+            return
+          end
+
+          # A second setup must not subscribe another refresher, or every interval would
+          # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
+          Karafka::Pro::Setup::Once.instance.subscribe(config.monitor, :lag_compensation) do
+            Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
           end
         end
 

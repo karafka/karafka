@@ -32,12 +32,6 @@ module Karafka
   module Pro
     # Recurring tasks functionality
     module RecurringTasks
-      # Monitor to which the executions logging listener was subscribed, or nil when no setup
-      # has subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
-      # gets its own listener. Written only after a successful subscription, so a setup that
-      # fails before it can still subscribe on a later run.
-      @subscribed_monitor = nil
-
       class << self
         # @return [Schedule, nil] current defined schedule or nil if not defined
         def schedule
@@ -101,19 +95,25 @@ module Karafka
           # deal with a case where there is no schedule
           RecurringTasks.schedule
 
-          # A second setup must not subscribe another listener, or each task run is logged
-          # twice. Skip re-registering too: on karafka-core before 2.6.10 a second
-          # register_event resets the event's listeners and would drop the first.
-          return if @subscribed_monitor == config.monitor
+          # Published after task is successfully executed. Register it at most once per
+          # monitor: on karafka-core before 2.6.10 a second register_event resets the
+          # event's listeners and would drop the ones users subscribed themselves.
+          Karafka::Pro::Setup::Once.instance.run(config.monitor, :recurring_tasks_executed_event) do
+            config.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
+          end
 
-          # Published after task is successfully executed
-          config.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
-
-          # User can disable logging of executions, in which case we don't track them
-          return unless config.recurring_tasks.logging
-
-          config.monitor.subscribe(Listener.new)
-          @subscribed_monitor = config.monitor
+          if config.recurring_tasks.logging
+            # A second setup must not subscribe another listener, or each task run is
+            # logged twice.
+            Karafka::Pro::Setup::Once.instance.subscribe(config.monitor, :recurring_tasks_logging) do
+              Listener.new
+            end
+          else
+            # A later setup that disables logging must unsubscribe the listener an earlier
+            # setup subscribed, or executions would keep being logged despite the setting
+            # being off.
+            Karafka::Pro::Setup::Once.instance.unsubscribe(config.monitor, :recurring_tasks_logging)
+          end
         end
 
         # Basically since we may have custom producers configured that are not the same as the
