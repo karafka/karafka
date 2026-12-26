@@ -24,7 +24,6 @@ allowed_patterns=(
    "UNKNOWN_TOPIC_ID from the leader for partition"
    "The replica state of replica ID"
    "Auto topic creation failed for it-e8a1b9-"
-   "Auto topic creation failed for it-parallel-segments-pattern-.*TOPIC_ALREADY_EXISTS"
    "Renouncing the leadership due to a metadata log event"
 )
 

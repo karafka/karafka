@@ -84,6 +84,16 @@ topic1_group1_keys = group1_keys[0..9]
 topic2_group0_keys = group0_keys[10..19]
 topic2_group1_keys = group1_keys[10..19]
 
+# Keys both topics get: the same key has to reach the same segment in both of them. They span
+# both segments, because shared keys confined to one segment would not catch a partitioner that
+# ignored the key.
+shared_group0_keys = group0_keys[20..22]
+shared_group1_keys = group1_keys[20..22]
+shared_keys = shared_group0_keys + shared_group1_keys
+
+topic1_keys = topic1_group0_keys + topic1_group1_keys + shared_keys
+topic2_keys = topic2_group0_keys + topic2_group1_keys + shared_keys
+
 # Start Karafka and wait for pattern detection and message processing
 start_karafka_and_wait_until do
   unless @created_topic1
@@ -93,13 +103,11 @@ start_karafka_and_wait_until do
     # Create first dynamically matched topic
     topic1 = "#{pattern_base}-first-topic"
 
-    # Create and send messages to first topic
-    messages1 = topic1_group0_keys.map do |key|
-      { topic: topic1, key: key, payload: "topic1-#{key}" }
-    end
+    Karafka::Admin.create_topic(topic1, 1, 1)
 
-    topic1_group1_keys.each do |key|
-      messages1 << { topic: topic1, key: key, payload: "topic1-#{key}" }
+    # Create and send messages to first topic
+    messages1 = topic1_keys.map do |key|
+      { topic: topic1, key: key, payload: "topic1-#{key}" }
     end
 
     Karafka::App.producer.produce_many_sync(messages1)
@@ -109,7 +117,7 @@ start_karafka_and_wait_until do
   end
 
   # Check if first topic's messages were processed
-  first_topic_processed = DT[0].size + DT[1].size >= 20
+  first_topic_processed = DT[0].size + DT[1].size >= topic1_keys.size
 
   # Only create second topic after first is processed
   if first_topic_processed && !@created_topic2
@@ -122,12 +130,8 @@ start_karafka_and_wait_until do
     Karafka::Admin.create_topic(topic2, 1, 1)
 
     # Create and send messages to second topic
-    messages2 = topic2_group0_keys.map do |key|
+    messages2 = topic2_keys.map do |key|
       { topic: topic2, key: key, payload: "topic2-#{key}" }
-    end
-
-    topic2_group1_keys.each do |key|
-      messages2 << { topic: topic2, key: key, payload: "topic2-#{key}" }
     end
 
     # Produce messages to second topic
@@ -137,8 +141,10 @@ start_karafka_and_wait_until do
     @topic2 = topic2
   end
 
-  # Wait until all messages from both topics are processed
-  first_topic_processed && @created_topic2 && DT[0].size + DT[1].size >= 40
+  # Wait for every message of both topics, so the shared-key checks below never run on
+  # partially consumed data
+  first_topic_processed && @created_topic2 &&
+    DT[0].size + DT[1].size >= topic1_keys.size + topic2_keys.size
 end
 
 # Verify that each segment received messages
@@ -165,6 +171,18 @@ end
 # Verify consistent assignment of same keys across different topics
 common_keys = topic1_assignments.keys & topic2_assignments.keys
 
+assert_equal(
+  shared_keys.sort,
+  common_keys.sort,
+  "Both topics should have consumed the same shared keys"
+)
+
+assert_equal(
+  [0, 1],
+  common_keys.map { |key| topic1_assignments[key] }.uniq.sort,
+  "Shared keys should reach both segments, or the check below is too weak"
+)
+
 common_keys.each do |key|
   assert_equal(
     topic1_assignments[key],
@@ -181,25 +199,25 @@ segment1_topic2 = DT[:assignments].count { |_, segment, topic| segment == 1 && t
 
 # Distribution should match our pre-calculated key groups
 assert_equal(
-  topic1_group0_keys.size,
+  topic1_group0_keys.size + shared_group0_keys.size,
   segment0_topic1,
   "Segment 0 received wrong number of messages for topic 1"
 )
 
 assert_equal(
-  topic1_group1_keys.size,
+  topic1_group1_keys.size + shared_group1_keys.size,
   segment1_topic1,
   "Segment 1 received wrong number of messages for topic 1"
 )
 
 assert_equal(
-  topic2_group0_keys.size,
+  topic2_group0_keys.size + shared_group0_keys.size,
   segment0_topic2,
   "Segment 0 received wrong number of messages for topic 2"
 )
 
 assert_equal(
-  topic2_group1_keys.size,
+  topic2_group1_keys.size + shared_group1_keys.size,
   segment1_topic2,
   "Segment 1 received wrong number of messages for topic 2"
 )
