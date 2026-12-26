@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "open-uri"
+require "stringio"
+
 describe_current do
   let(:map) { described_class }
 
@@ -81,23 +84,57 @@ describe_current do
   end
 
   describe "#generate" do
-    let(:generated_list) { described_class.generate }
+    # Excerpt of librdkafka's CONFIGURATION.md (v2.16.0) in its real format, so #generate can
+    # be tested without a network download. Its rows are in a deliberately unsorted order, so
+    # the generated lists have to be sorted to match.
+    let(:fixture) do
+      File.read(File.expand_path("../../../fixtures/karafka/setup/CONFIGURATION.md", __dir__))
+    end
 
-    it "expect to have correct settings for both consumer and producer" do
-      # librdkafka classifies share-consumer-only options (`max.poll.records`,
-      # `share.acknowledgement.mode`) under the generic consumer (`C`) scope, so the generated
-      # consumer set is the union of the regular consumer-group and share-group attributes.
-      consumer = (described_class::CONSUMER_GROUP | described_class::SHARE_GROUP).sort
+    # Rebuilds the private SOURCE from lib/, so a wrong source URL fails the stub match
+    let(:source_url) do
+      format(
+        "https://raw.githubusercontent.com/confluentinc/librdkafka/v%s/CONFIGURATION.md",
+        Rdkafka::LIBRDKAFKA_VERSION
+      )
+    end
 
-      assert_equal consumer, generated_list[:consumer]
-      assert_equal described_class::PRODUCER, generated_list[:producer]
+    it "expect to download the source file and parse it into sorted symbol lists" do
+      OpenURI.expects(:open_uri)
+        .with { |uri, *| uri.to_s == source_url }
+        .returns(StringIO.new(fixture))
+
+      generated = described_class.generate
+
+      assert_equal(
+        %i[
+          auto.offset.reset
+          client.id
+          group.id
+          sasl.kerberos.kinit.cmd
+          session.timeout.ms
+          socket.timeout.ms
+        ],
+        generated[:consumer]
+      )
+
+      assert_equal(
+        %i[
+          acks
+          client.id
+          compression.codec
+          linger.ms
+          sasl.kerberos.kinit.cmd
+          socket.timeout.ms
+        ],
+        generated[:producer]
+      )
     end
   end
 
-  # Drift protection for the share scope. The #generate test above guards CONSUMER_GROUP against
-  # new librdkafka options; these invariants extend that guard to SHARE_GROUP: when
-  # CONSUMER_GROUP gains a new attribute, this test fails until the attribute is consciously
-  # added either to SHARE_GROUP or to the excluded list below.
+  # Drift protection for the share scope: when CONSUMER_GROUP gains a new attribute, this test
+  # fails until the attribute is consciously added either to SHARE_GROUP or to the excluded
+  # list below.
   describe "share group scope drift protection" do
     # Attributes deliberately not part of the share scope: consumer-group only concepts (offset
     # commits and resets, client-side assignment, static group membership) plus properties the
