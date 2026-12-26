@@ -22,8 +22,9 @@ module Karafka
     InvalidConfigurationError = Class.new(BaseError)
 
     # Raised when input that is not configuration is invalid: Admin arguments, ActiveJob current
-    # attributes or a Pro dead letter queue copy. It subclasses InvalidConfigurationError so that
-    # every existing `rescue InvalidConfigurationError` keeps catching these errors.
+    # attributes, a Pro dead letter queue copy or a Pro scheduled messages envelope. It subclasses
+    # InvalidConfigurationError so that every existing `rescue InvalidConfigurationError` keeps
+    # catching these errors.
     InvalidArgumentError = Class.new(InvalidConfigurationError)
 
     # Raised when we try to use Karafka CLI commands (except install) without a boot file

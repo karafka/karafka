@@ -177,6 +177,48 @@ describe_current do
     end
   end
 
+  describe "#eager_rebalance?" do
+    let(:topic) { build(:routing_topic, kafka: kafka) }
+    let(:kafka) { { "bootstrap.servers": "kafka://kafka:9092" } }
+
+    context "when no assignment strategy is configured" do
+      it { assert_same true, group.eager_rebalance? }
+    end
+
+    context "when eager strategies are configured" do
+      let(:kafka) do
+        {
+          "bootstrap.servers": "kafka://kafka:9092",
+          "partition.assignment.strategy": "range,roundrobin"
+        }
+      end
+
+      it { assert_same true, group.eager_rebalance? }
+    end
+
+    context "when cooperative-sticky is configured" do
+      let(:kafka) do
+        {
+          "bootstrap.servers": "kafka://kafka:9092",
+          "partition.assignment.strategy": "cooperative-sticky"
+        }
+      end
+
+      it { assert_same false, group.eager_rebalance? }
+    end
+
+    context "when the KIP-848 consumer protocol is configured" do
+      let(:kafka) do
+        {
+          "bootstrap.servers": "kafka://kafka:9092",
+          "group.protocol": "consumer"
+        }
+      end
+
+      it { assert_same false, group.eager_rebalance? }
+    end
+  end
+
   describe "#refresh" do
     context "when node reference is changed" do
       let(:node) { build(:swarm_node, id: 2) }

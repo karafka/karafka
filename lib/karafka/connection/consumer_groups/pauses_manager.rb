@@ -76,9 +76,9 @@ module Karafka
               next unless pause.paused?
               next unless pause.expired?
 
-              pause.resume
-
-              yield(topic, partition)
+              # This checks the expiry again, as a new pause may have started since. It is not the
+              # only check, because its block allocates and this runs before each poll
+              pause.resume_expired { yield(topic, partition) }
             end
           end
         end
