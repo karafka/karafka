@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require "ffi"
 require "open-uri"
 require "stringio"
+require "tempfile"
 
 describe_current do
   let(:map) { described_class }
@@ -128,11 +130,51 @@ describe_current do
         generated[:producer]
       )
     end
+
+    # The installed librdkafka prints the same table through `rd_kafka_conf_properties_show`,
+    # so the constants are checked against the library itself: offline and on every bump
+    let(:native) do
+      Module.new do
+        extend FFI::Library
+
+        ext = Gem.loaded_specs["karafka-rdkafka"].full_gem_path
+        ffi_lib Dir["#{ext}/ext/librdkafka.{so,dylib}"].first
+        attach_function :rd_kafka_conf_properties_show, [:pointer], :void
+        attach_function :fopen, [:string, :string], :pointer
+        attach_function :fclose, [:pointer], :int
+      end
+    end
+
+    it "expect to generate lists matching the constants from the installed librdkafka table" do
+      table = Tempfile.create("rdkafka-conf") do |file|
+        handle = native.fopen(file.path, "w")
+        native.rd_kafka_conf_properties_show(handle)
+        native.fclose(handle)
+        File.read(file.path)
+      end
+
+      OpenURI.expects(:open_uri)
+        .with { |uri, *| uri.to_s == source_url }
+        .returns(StringIO.new(table))
+
+      generated = described_class.generate
+
+      # librdkafka classifies share-consumer-only options (`max.poll.records`,
+      # `share.acknowledgement.mode`) under the generic consumer (`C`) scope, so the generated
+      # consumer set is the union of the regular consumer-group and share-group attributes.
+      assert_equal(
+        (described_class::CONSUMER_GROUP | described_class::SHARE_GROUP).sort,
+        generated[:consumer]
+      )
+
+      assert_equal described_class::PRODUCER, generated[:producer]
+    end
   end
 
-  # Drift protection for the share scope: when CONSUMER_GROUP gains a new attribute, this test
-  # fails until the attribute is consciously added either to SHARE_GROUP or to the excluded
-  # list below.
+  # Drift protection for the share scope. The #generate test above guards CONSUMER_GROUP against
+  # new librdkafka options; these invariants extend that guard to SHARE_GROUP: when
+  # CONSUMER_GROUP gains a new attribute, this test fails until the attribute is consciously
+  # added either to SHARE_GROUP or to the excluded list below.
   describe "share group scope drift protection" do
     # Attributes deliberately not part of the share scope: consumer-group only concepts (offset
     # commits and resets, client-side assignment, static group membership) plus properties the
