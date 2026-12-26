@@ -274,11 +274,12 @@ describe_current do
         assert_equal 2, tracked_errors.size
       end
 
-      it "logs the subscriber error, because the logger is the last resort" do
+      it "logs both errors, because the logger is the last resort" do
         token_refresh.call(rd_config, "TestBearer")
 
         assert_equal 1, logged_errors.size
         assert_match(/RuntimeError: subscriber down/, logged_errors.first.join)
+        assert_match(/RuntimeError: failure report refused/, logged_errors.first.join)
       end
     end
 

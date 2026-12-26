@@ -54,21 +54,24 @@ module Karafka
           # unwind out of the native poll call.
           begin
             @bearer.oauthbearer_set_token_failure(e.class.to_s)
-          rescue => e
+          rescue => report_error
             begin
               monitor.instrument(
                 "error.occurred",
                 caller: self,
                 type: "callbacks.oauthbearer_set_token_failure.error",
-                error: e
+                error: report_error
               )
-            rescue => e
-              # The logger is the last resort: the monitor just failed on this error. Its own
-              # error has nothing left to report to, so it stays here.
+            rescue => publish_error
+              # The logger is the last resort: publishing the report error failed. Log both,
+              # because the report error is the one that stopped the token refreshes. A
+              # failing logger has nothing left to report to, so its error stays here.
               begin
                 logger.error(
                   "Could not publish the error from reporting the OAUTHBEARER token refresh " \
-                  "failure (#{e.class}: #{e.message})"
+                  "failure (#{publish_error.class}: #{publish_error.message}); reporting the " \
+                  "failure to librdkafka failed with " \
+                  "(#{report_error.class}: #{report_error.message})"
                 )
               rescue
                 nil
