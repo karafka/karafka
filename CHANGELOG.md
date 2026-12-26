@@ -31,7 +31,7 @@
 - [Enhancement] Add opt-in `statistics_ttl` to the Kubernetes `LivenessListener`: report a subscription group as not live when its listener keeps looping but its client stopped emitting statistics (e.g. a frozen librdkafka main thread). Requires `statistics.interval.ms`.
 - [Enhancement] Raise `Karafka::Errors::InvalidArgumentError` (a subclass of `InvalidConfigurationError`) for invalid Admin arguments (including a `trigger_rebalance` group missing from routing) and invalid ActiveJob current attributes, so the error names the bad input instead of the configuration.
 - [Enhancement] [Pro] Raise `Karafka::Errors::InvalidArgumentError` for invalid `Karafka::Pro::Admin::DeadLetterQueues.copy` arguments and for a `Karafka::Pro::ScheduledMessages` schedule or cancel with an invalid key, missing schedule headers, a rejected epoch or a wrong envelope topic.
-- [Enhancement] [Pro] Use less CPU per consume job once a partition has collected processing-time samples.
+- [Enhancement] [Pro] Use less CPU per consume job with the default scheduler, once a partition has collected processing-time samples.
 - [Enhancement] [Pro] Keep the cost of marking every message as consumed with Virtual Partitions constant per message in the common case (each virtual partition marking its messages in order), instead of growing with the batch size.
 - [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
