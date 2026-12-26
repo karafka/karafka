@@ -87,9 +87,7 @@ describe_current do
     # Excerpt of librdkafka's CONFIGURATION.md (v2.16.0) in its real format, so #generate can
     # be tested without a network download. Its rows are in a deliberately unsorted order, so
     # the generated lists have to be sorted to match.
-    let(:fixture) do
-      File.read(File.expand_path("../../../fixtures/karafka/setup/CONFIGURATION.md", __dir__))
-    end
+    let(:fixture) { fixture_file("CONFIGURATION.md") }
 
     # Rebuilds the private SOURCE from lib/, so a wrong source URL fails the stub match
     let(:source_url) do
