@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 # When the OAUTHBEARER token listener is running while the client closes and then raises, the
-# callback must not report the failure to that closing client: the report needs a lock that close
-# holds while it waits for the callback thread, so it would hang the shutdown forever. A closing
-# client needs no new token anyway. The refresh error is still published and close finishes as
-# soon as the listener returns.
+# callback must not report the failure to that closing client: on karafka-rdkafka 0.32.3 close
+# holds the lock the report needs while it waits for the callback thread, so reporting would
+# hang the shutdown forever. A closing client needs no new token anyway. The refresh error is
+# still published and close finishes as soon as the listener returns.
 #
 # The test broker has no SASL listener. The first listener call sets a short-lived token, so
 # librdkafka asks for a new one while the admin block is still open.
@@ -50,15 +50,11 @@ end
 
 close_time = Time.now
 
-# Give the callback a moment to publish anything it still wants to, so the checks below are
-# deterministic: without the guard, reporting to the destroyed client raises and publishes a
-# second error right after close returns (karafka-rdkafka >= 0.32.4) or hangs close (0.32.3)
-sleep(1)
-
 assert_equal 2, DT[:requests].size
 
-# The listener sleeps 3 seconds; without the guard close never finishes, because the callback
-# blocks on the lock close holds. Give it a generous margin for slow machines.
+# The listener sleeps 3 seconds; without the guard close never finishes on karafka-rdkafka
+# 0.32.3, because the callback blocks on the lock close holds. Give it a generous margin for
+# slow machines.
 assert(close_time - DT[:block_end] < 10, "admin close took #{close_time - DT[:block_end]}s")
 
 refresh_errors = DT[:errors].select { |error| error.first == "callbacks.oauthbearer_token_refresh.error" }

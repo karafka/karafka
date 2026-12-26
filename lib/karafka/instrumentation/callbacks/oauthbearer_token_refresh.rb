@@ -42,10 +42,10 @@ module Karafka
           # new refresh and reports an authentication error, repeating while the listener keeps
           # raising.
 
-          # close holds the lock this call needs while it joins this thread, so reporting to a
-          # closing client would hang the shutdown; such a client needs no new token anyway.
-          # A short window stays between the check and the call: only the rdkafka layer can
-          # close it.
+          # karafka-rdkafka 0.32.3 close holds the lock this call needs while it joins this
+          # thread, so reporting to a closing client would hang the shutdown; such a client
+          # needs no new token anyway. karafka-rdkafka 0.32.4 joins before it takes the lock,
+          # so there the call is only pointless.
           return if @bearer.closed?
 
           # An error from reporting the failure is published too, and an error from that
