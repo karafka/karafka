@@ -136,8 +136,8 @@ class Scenario
   }.freeze
 
   # Specs whose native gems do not build or do not load on Ruby 4.1 previews, with the reason
-  # why. They are skipped only on a 4.1 preview build, so they run again once CI uses the final
-  # 4.1.0. Remove this list then (Redmine #59287).
+  # why. They are skipped only on a 4.1 preview build. Remove this list when CI runs the final
+  # 4.1.0.
   RUBY41_PREVIEW_UNSUPPORTED = {
     'installation/with_rails81_pristine/install_spec.rb' =>
       'bootsnap native extension does not build on Ruby 4.1 preview',
