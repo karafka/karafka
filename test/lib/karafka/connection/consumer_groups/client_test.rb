@@ -585,22 +585,22 @@ describe_current do
           assert_equal({ [topic_name, 0] => { offsets: [0, 1, 2], eof: false } }, buffer_state)
         end
 
-        it "expect not to wait for another thread that holds the mutex and not to drain" do
+        it "expect not to wait for a seek in progress in another thread and not to drain" do
           held = Queue.new
           release = Queue.new
 
-          holder = Thread.new do
-            client.instance_variable_get(:@mutex).synchronize do
-              held << true
-              release.pop(timeout: 5)
-            end
+          kafka.define_singleton_method(:seek) do |_|
+            held << true
+            release.pop(timeout: 5)
           end
-          held.pop
+
+          holder = Thread.new { seek_to(1, 7) }
+          assert held.pop(timeout: 5)
 
           poller = Thread.new { client.batch_poll }
           finished = poller.join(2)
           release << true
-          [holder, poller].each(&:join)
+          [holder, poller].each { |thread| assert thread.join(5) }
 
           assert finished
           assert_empty drains

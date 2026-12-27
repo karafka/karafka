@@ -30,8 +30,17 @@ end
 
 Rdkafka::Consumer.prepend(InjectedErrors)
 
+module TrackBackoffs
+  def backoff
+    DT[:events] << :backoff
+    super
+  end
+end
+
+Karafka::TimeTrackers::Poll.prepend(TrackBackoffs)
+
 Karafka.monitor.subscribe("error.occurred") do |event|
-  DT[:errors] << [event[:error].code, Process.clock_gettime(Process::CLOCK_MONOTONIC)]
+  DT[:events] << event[:error].code
 end
 
 Karafka.monitor.subscribe("client.reset") do
@@ -51,8 +60,7 @@ start_karafka_and_wait_until do
   DT[:offsets].size >= MESSAGES
 end
 
-assert_equal [:topic_authorization_failed] * ERRORS, DT[:errors].map(&:first)
-# A backoff per error would take over 30 seconds
-assert (DT[:errors].last.last - DT[:errors].first.last) < 5
+# A backoff would be one more event
+assert_equal [:topic_authorization_failed] * ERRORS, DT[:events]
 assert DT[:resets].empty?
 assert_equal (0...MESSAGES).to_a, DT[:offsets]

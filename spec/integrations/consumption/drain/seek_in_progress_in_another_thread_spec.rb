@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # A seek to a time asks the brokers for the offset and holds the client lock meanwhile, which can
-# take many seconds when they are slow. The drain should not wait for it: the other partitions
-# should be consumed all that time and the seek should still win once it is done.
+# take many seconds when they are slow. A batch should not wait for it before it drains: the other
+# partitions should be consumed all that time and the seek should still win once it is done.
 
 SEEK_TIME = 5
 

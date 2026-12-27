@@ -868,10 +868,10 @@ module Karafka
         # win over the seeks it plans.
         #
         # A worker can hold the mutex for many seconds, e.g. when it seeks to a `Time` and brokers
-        # are slow. We never wait for it here, because polling has to go on meanwhile. We cannot
-        # clear without the mutex either, because the seek in progress would no longer be recorded
-        # and the drain could overwrite it. So we do not drain and the batch goes on with blocking
-        # polls.
+        # are slow. We do not wait for it before the drain call, so polling can go on meanwhile. We
+        # cannot clear without the mutex either, because that would drop the record of the seek in
+        # progress and the drain could overwrite it. So we do not drain and the batch goes on with
+        # blocking polls. Only a drain that planned seeks waits, see `#seek_after_drain`.
         #
         # @return [Boolean] false when another thread is seeking, pausing or resuming right now
         def clear_sought_partitions
@@ -912,6 +912,10 @@ module Karafka
         #
         # A partition sought by `#seek` or `#pause` with an offset after the drain call is skipped:
         # that seek is newer than our plan and wins.
+        #
+        # This waits for a seek or pause that another thread started during the drain call, also of
+        # another partition. We cannot skip it, because the planned seeks have to run before the
+        # next poll. Without them messages would be lost.
         #
         # @param rewinds [Array<Messages::Seek>, nil] seeks back to the lowest drained offsets
         # @param alignments [Array<Messages::Seek>, nil] seeks to right after the last drained
