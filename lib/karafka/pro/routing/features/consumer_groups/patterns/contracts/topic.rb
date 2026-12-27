@@ -48,6 +48,51 @@ module Karafka
                   required(:active) { |val| [true, false].include?(val) }
                   required(:type) { |val| %i[matcher discovered regular].include?(val) }
                 end
+
+                # Refuse a pattern whose syntax the engine of its subscription group reads
+                # differently than Ruby. Such a pattern can match a topic on the engine that the
+                # Ruby lookup does not, and the subscription group would then reset on that topic
+                # in a loop, so the app must not start with it.
+                #
+                # The group contract has already validated the regexp of every pattern of the
+                # group before this rule runs, so we can use it directly.
+                virtual do |data, errors|
+                  next unless errors.empty?
+                  next unless data[:active]
+
+                  patterns = data[:patterns]
+                  next unless patterns[:type] == :matcher
+
+                  pattern = patterns[:pattern]
+                  next unless pattern
+
+                  consumer = data[:kafka][:"group.protocol"].to_s.casecmp?("consumer")
+                  protocol = consumer ? :consumer : :classic
+                  findings = SyntaxChecker.new.call(pattern.regexp, protocol)
+
+                  next if findings.empty?
+
+                  details = findings.map do |finding|
+                    suggestion = finding[:suggestion]
+
+                    suggestion ? "#{finding[:syntax]} (use #{suggestion})" : "#{finding[:syntax]} (no simple safe form)"
+                  end
+
+                  engine = consumer ? "RE2/J on the broker" : "the libc of this host"
+                  template = config.error_messages["patterns.syntax_format"]
+
+                  [
+                    [
+                      %i[patterns],
+                      format(
+                        template,
+                        engine: engine,
+                        regexp: pattern.regexp.inspect,
+                        details: details.join(", ")
+                      )
+                    ]
+                  ]
+                end
               end
             end
           end

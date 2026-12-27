@@ -41,6 +41,7 @@ en:
 
         patterns.active_format: 'must be true or false'
         patterns.type_format: 'must be :matcher, :discovered or :regular'
+        patterns.syntax_format: 'must not use syntax that %<engine>s reads differently than Ruby in %<regexp>s: %<details>s'
 
         periodic_job.active_missing: must be present
         periodic_job.active_format: 'must be true or false'

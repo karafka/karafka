@@ -71,4 +71,207 @@ RSpec.describe_current do
 
     it { expect(check).not_to be_success }
   end
+
+  context "when an active matcher pattern uses syntax the classic engine reads differently" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: {},
+        patterns: {
+          active: true,
+          type: :matcher,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a-\d/, -> {})
+    end
+
+    it { expect(check).not_to be_success }
+  end
+
+  context "when an active matcher pattern uses syntax the consumer engine rejects" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: { :"group.protocol" => protocol },
+        patterns: {
+          active: true,
+          type: :matcher,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a\Z/, -> {})
+    end
+
+    context "with the protocol written in lower case" do
+      let(:protocol) { "consumer" }
+
+      it { expect(check).not_to be_success }
+    end
+
+    context "with the protocol written in upper case" do
+      let(:protocol) { "CONSUMER" }
+
+      it { expect(check).not_to be_success }
+    end
+  end
+
+  context "when an active matcher pattern uses \\d on the consumer engine" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: { :"group.protocol" => "consumer" },
+        patterns: {
+          active: true,
+          type: :matcher,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a\d/, -> {})
+    end
+
+    it { expect(check).to be_success }
+  end
+
+  context "when an active matcher pattern uses syntax every engine reads as Ruby" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: {},
+        patterns: {
+          active: true,
+          type: :matcher,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a-[0-9]/, -> {})
+    end
+
+    it { expect(check).to be_success }
+  end
+
+  context "when the pattern topic is inactive" do
+    let(:topic) do
+      {
+        active: false,
+        kafka: {},
+        patterns: {
+          active: true,
+          type: :matcher,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a-\d/, -> {})
+    end
+
+    it { expect(check).to be_success }
+  end
+
+  context "when the topic is a regular one with a bad-syntax pattern" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: {},
+        patterns: {
+          active: true,
+          type: :regular,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a-\d/, -> {})
+    end
+
+    it { expect(check).to be_success }
+  end
+
+  context "when the topic was discovered at runtime from a bad-syntax pattern" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: {},
+        patterns: {
+          active: true,
+          type: :discovered,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a-\d/, -> {})
+    end
+
+    it { expect(check).to be_success }
+  end
+
+  context "when the matcher has no pattern object" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: {},
+        patterns: {
+          active: true,
+          type: :matcher
+        }
+      }
+    end
+
+    it { expect(check).to be_success }
+  end
+
+  context "when the pattern is refused" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: {},
+        patterns: {
+          active: true,
+          type: :matcher,
+          pattern: pattern
+        }
+      }
+    end
+
+    context "with a syntax that has a safe form" do
+      let(:pattern) do
+        Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a-\d/, -> {})
+      end
+
+      it "names the engine, the regexp, the syntax and the safe form" do
+        message = check.errors.values.join
+
+        expect(message).to include("the libc of this host")
+        expect(message).to include("/a-\\d/")
+        expect(message).to include('\d (use [0-9])')
+      end
+    end
+
+    context "with a syntax that has no safe form" do
+      let(:pattern) do
+        Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a(?=b)/, -> {})
+      end
+
+      it "says there is no simple safe form" do
+        expect(check.errors.values.join).to include("(?= (no simple safe form)")
+      end
+    end
+  end
 end
