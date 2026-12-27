@@ -977,6 +977,27 @@ describe_current do
           end
         end
 
+        context "when another revoked partition is assigned back after it inside of the drain" do
+          let(:position) { 2 }
+
+          before do
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0, 1)
+                rebalance(:assigned, 0)
+                rebalance(:assigned, 1)
+                [fetched(0, 1)]
+              end
+            )
+          end
+
+          it "expect to still seek it back" do
+            client.batch_poll
+
+            assert_equal [[0, 1]], seeks
+          end
+        end
+
         context "when only its eof was drained" do
           let(:first) { fetched(1, 0) }
           let(:drained) { [eof_error(0, 1)] }
@@ -990,6 +1011,41 @@ describe_current do
               buffer_state
             )
             assert_empty seeks
+          end
+        end
+
+        context "when both its messages and its eof were drained" do
+          let(:position) { 2 }
+
+          before do
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0)
+                rebalance(:assigned, 0)
+                [fetched(0, 1), eof_error(0, 2)]
+              end
+            )
+          end
+
+          it "expect to seek it back without the eof, as it comes again after the messages" do
+            assert_equal({}, buffer_state)
+            assert_equal [[0, 1]], seeks
+          end
+        end
+
+        context "when only the eof of a partition not assigned back was drained" do
+          before do
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0, 1)
+                rebalance(:assigned, 0)
+                [eof_error(1, 5)]
+              end
+            )
+          end
+
+          it "expect to drop the eof" do
+            assert_equal({}, buffer_state)
           end
         end
 

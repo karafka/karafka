@@ -113,6 +113,14 @@ describe_current do
       assert_equal({ "topic_name" => [1] }, manager.reassigned_partitions)
     end
 
+    it "expect to have those of several revokes" do
+      revoke.call("topic_name" => [partition1])
+      revoke.call("topic_name" => [partition2])
+      assign.call("topic_name" => [partition1, partition2])
+
+      assert_equal({ "topic_name" => [1, 4] }, manager.reassigned_partitions)
+    end
+
     it "expect not to have those revoked again" do
       revoke.call(partitions)
       assign.call(partitions)
