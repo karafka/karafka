@@ -87,7 +87,7 @@ module Karafka
               # those are not reported
               REJECTED_PROPERTIES = %w[
                 ALNUM ALPHA BLANK CNTRL DIGIT GRAPH LOWER PRINT PUNCT SPACE UPPER XDIGIT
-                WORD LETTER
+                WORD LETTER ASCII
               ].freeze
 
               # Safe forms of the syntax that has one, keyed by the reported syntax. Where the
@@ -133,7 +133,13 @@ module Karafka
                 # holds whitespace and comments the engines do not skip, so the engine matches
                 # other topics than Ruby. Without any, the source is what the engines get as is.
                 if extended && extended_matters?(regexp.source)
-                  return [finding("/x", "remove the spaces and comments the flag adds")].freeze
+                  reports = [finding("/x", "remove the spaces and comments the flag adds")]
+                  # The source is not worth scanning: the engines already read its spaces
+                  # differently. A letter anywhere still makes /i a difference of its own
+                  reports << finding("/i", "spell both cases, e.g. [Aa]") if ignorecase &&
+                    regexp.source.match?(/[a-zA-Z]/)
+
+                  return reports.freeze
                 end
 
                 scan(regexp.source, protocol, state)
@@ -251,6 +257,9 @@ module Karafka
                   end
 
                   if scanner.scan(")")
+                    # The atom inside the group completes here, so a lazy finding can tell
+                    # whether something in the group still needs a character after it
+                    resolve_atom(state, nil)
                     state[:depth] -= 1
                     state[:atom] = [group_starts.pop, :group]
                     next
@@ -557,12 +566,21 @@ module Karafka
                   # the letter, and RE2/J rejects all three
                   add(state, protocol, "\\#{char} in []", :classic, pos: pos)
                   add(state, protocol, "\\#{char} in []", :consumer, rejected: true, pos: pos)
-                when /[0-7]/
-                  # Ruby reads the octal escapes and the single digits as control characters,
-                  # both libcs read the digits as themselves and RE2/J rejects them
+                when /[1-7]/
+                  # Ruby reads the octal escapes and the single digits as control characters
+                  # and both libcs read the digits as themselves. RE2/J reads a multi-digit
+                  # octal the way Ruby does and rejects a single digit
                   octal = scan_octal(scanner, char)
-                  add(state, protocol, "\\#{octal || char} in []", :classic, pos: pos)
-                  add(state, protocol, "\\#{octal || char} in []", :consumer, rejected: true, pos: pos)
+
+                  if octal
+                    add(state, protocol, "\\#{octal} in []", :classic, pos: pos)
+                  else
+                    add(state, protocol, "\\#{char} in []", :classic, pos: pos)
+                    add(state, protocol, "\\#{char} in []", :consumer, rejected: true, pos: pos)
+                  end
+                when "0"
+                  # Ruby and RE2/J read `\0` as NUL and both libcs as the digit
+                  add(state, protocol, "\\0 in []", :classic, pos: pos)
                 when "e"
                   # Ruby reads the escape as the control character and both libcs as the letter
                   add(state, protocol, "\\e in []", :classic, pos: pos)
@@ -748,7 +766,30 @@ module Karafka
                     suggestion: repeat.sub("{,", "{0,"),
                     pos: pos
                   )
-                  add(state, protocol, repeat, :classic, rejected: true, pos: pos) if @musl
+                  add(
+                    state,
+                    protocol,
+                    repeat,
+                    :classic,
+                    rejected: true,
+                    suggestion: repeat.sub("{,", "{0,"),
+                    pos: pos
+                  ) if @musl
+                elsif (limits = repeat.match(/\A\{(\d+)(?:,(\d*))?\}/)) &&
+                      [limits[1], limits[2]].compact.any? { |n| n.length > 1 && n.start_with?("0") }
+                  # A limit with a leading zero: Ruby and both libcs read it as the repeat it
+                  # spells, RE2/J reads the whole operator as text
+                  clean = "{#{limits[1].to_i}"
+                  clean += ",#{limits[2].to_i}" if limits[2]
+
+                  add(
+                    state,
+                    protocol,
+                    repeat,
+                    :consumer,
+                    suggestion: "#{clean}}",
+                    pos: pos
+                  )
                 end
 
                 mode = scanner.scan(/[?+]/)
@@ -841,11 +882,13 @@ module Karafka
                       pos: pos
                     )
                   end
-                elsif mandatory?(repeat) && !text_tail && !hidden_lazy?(atom, prefix_empty, scanner)
+                elsif mandatory?(repeat) && !text_tail && !(stacked && zero_allows?(stacked)) &&
+                      !hidden_lazy?(atom, prefix_empty, scanner)
                   # Neither libc has lazy quantifiers: both read the `?` as a quantifier of its
                   # own, which makes the repetition optional. That matches other topics because
-                  # the subscription has no end anchor. A stacked repeat keeps the difference,
-                  # but leaves no simple safe form
+                  # the subscription has no end anchor. A stacked repeat that requires a
+                  # character keeps the difference but leaves no simple safe form, and one that
+                  # allows none absorbs it
                   add(
                     state,
                     protocol,

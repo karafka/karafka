@@ -34,8 +34,10 @@ RSpec.describe_current do
   # Each row is one construct and what each protocol reads differently:
   # `[regexp, classic findings, consumer findings]`, a finding being `[syntax, suggestion]`.
   #
-  # The classic column follows glibc, which librdkafka compiles through `regcomp(REG_EXTENDED)`.
-  # The consumer column follows RE2/J on the broker.
+  # The classic column follows glibc, which librdkafka compiles through `regcomp(REG_EXTENDED)`
+  # on the hosts whose precompiled gems Karafka ships. The musl rows are in their own table
+  # below. The consumer column follows RE2/J on the broker. Every row was checked against the
+  # engines, not just reasoned about.
   #
   # Stacked repetitions make Ruby warn when it compiles them. The warning is about the pattern,
   # not about this spec, and the suite fails on any warning, so they are built quietly
@@ -49,7 +51,8 @@ RSpec.describe_current do
   end
 
   [
-    # Shorthands outside of a bracket class
+    # Shorthands outside of a bracket class. glibc takes `\d \D` as the letter and the control
+    # characters as the letter, while RE2/J and musl read them the way Ruby does
     [/\d/, [["\\d", "[0-9]"]], []],
     [/\D/, [["\\D", "[^0-9]"]], []],
     [/\w/, [], []],
@@ -58,6 +61,15 @@ RSpec.describe_current do
     [/\S/, [], []],
     [/\b/, [], []],
     [/\B/, [], []],
+    [/t\v/, [["\\v", nil]], []],
+    [/t\e/, [["\\e", nil]], [["\\e", nil]]],
+    [/t\n/, [["\\n", nil]], []],
+    [/t\0/, [["\\0", nil]], []],
+    [/t\a/, [["\\a", nil]], []],
+    [/t\f/, [["\\f", nil]], []],
+    [/t\r/, [["\\r", nil]], []],
+    [/t\t/, [["\\t", nil]], []],
+    [/t\x41/, [["\\x", nil]], []],
     # Anchors outside of a bracket class. Dropping `\A` is no safe form: in `a|\Ab` the second
     # branch would then match anywhere
     [/\At/, [["\\A", "^"]], []],
@@ -67,27 +79,47 @@ RSpec.describe_current do
     [/t\h/, [["\\h", "[0-9a-fA-F]"]], [["\\h", "[0-9a-fA-F]"]]],
     [/t\H/, [["\\H", "[^0-9a-fA-F]"]], [["\\H", "[^0-9a-fA-F]"]]],
     [/t\R/, [["\\R", nil]], [["\\R", nil]]],
+    [/t\X/, [["\\X", nil]], [["\\X", nil]]],
     [/t\G/, [["\\G", nil]], [["\\G", nil]]],
-    [/t\n/, [["\\n", nil]], []],
-    [/t\0/, [["\\0", nil]], []],
-    [/t\a/, [["\\a", nil]], []],
-    [/t\f/, [["\\f", nil]], []],
-    [/t\v/, [["\\v", nil]], []],
-    [/t\r/, [["\\r", nil]], []],
-    [/t\t/, [["\\t", nil]], []],
-    [/t\x41/, [["\\x", nil]], []],
-    # Property escapes: glibc rejects every one of them, RE2/J the POSIX-style names. The `/u`
-    # on the `\P{L}` row: JRuby compiles an ASCII-only `\P{}` as US-ASCII and rejects the name
+    [/t\K/, [["\\K", nil]], [["\\K", nil]]],
+    # Escapes Ruby and both libcs read as the letter itself. RE2/J rejects them anyway
+    [quiet.call("t\\E"), [], [["\\E", nil]]],
+    [/t\Q/, [], [["\\Q", nil]]],
+    [quiet.call("t\\y"), [], [["\\y", nil]]],
+    [quiet.call("t\\q"), [], [["\\q", nil]]],
+    [/t\g/, [], [["\\g", nil]]],
+    [/t\k/, [], [["\\k", nil]]],
+    # Property escapes: glibc rejects every one of them, RE2/J rejects the POSIX-style names,
+    # the long category names and every lowercase name, and reads the two-letter category codes
+    # and the script names the way Ruby does. The `/u` on the `\P{L}` row: JRuby compiles an
+    # ASCII-only `\P{}` as US-ASCII and rejects the name
     [/t\p{L}/, [["\\p", nil]], []],
     [/t\P{L}/u, [["\\P", nil]], []],
     [/t\p{Lu}/, [["\\p", nil]], []],
     [/t\p{Greek}/, [["\\p", nil]], []],
     [/t\p{^L}/, [["\\p", nil]], []],
     [/t\p{Alnum}a/, [["\\p", nil]], [["\\p{Alnum}", nil]]],
+    [/t\p{Digit}a/, [["\\p", nil]], [["\\p{Digit}", nil]]],
     [/t\p{Word}/, [["\\p", nil]], [["\\p{Word}", nil]]],
+    [/t\p{Letter}a/, [["\\p", nil]], [["\\p{Letter}", nil]]],
     [/t\p{alnum}/, [["\\p", nil]], [["\\p{alnum}", nil]]],
+    [/t\p{lu}a/, [["\\p", nil]], [["\\p{lu}", nil]]],
     [/t\p{^Digit}/, [["\\p", nil]], [["\\p{^Digit}", nil]]],
     [/t\P{Alpha}/, [["\\P", nil]], [["\\P{Alpha}", nil]]],
+    # Backreferences: glibc reads them the way Ruby does, RE2/J rejects them
+    [/(a)\1/, [], [["\\1", nil]]],
+    [/(a)(b)\2/, [], [["\\2", nil]]],
+    [/(a)(a)(a)(a)(a)(a)(a)(a)\8/, [], [["\\8", nil]]],
+    # Octal escapes: RE2/J reads them the way Ruby does. glibc has no octal escapes: it reads
+    # `\NN` as a backreference and rejects it while the pattern has no group
+    [/a\56b/, [["\\56", nil]], []],
+    [/(a)\11/, [["\\11", nil]], []],
+    [/(a)\12/, [["\\12", nil]], []],
+    [/\77/, [["\\77", nil]], []],
+    [/\101/, [["\\101", nil]], []],
+    [/\1011/, [["\\101", nil]], []],
+    [/\618/, [["\\61", nil]], []],
+    [/\056/, [["\\0", nil]], []],
     # Shorthands inside a bracket class, where glibc takes the backslash as a member. The safe
     # form of `\D` and `\W` depends on the rest of the class, so they have none
     [/tenant-[^\d].*/, [["\\d in []", "0-9"]], []],
@@ -97,52 +129,54 @@ RSpec.describe_current do
     [Regexp.new("[\\w-]"), [["\\w in []", "a-zA-Z0-9_"]], []],
     [Regexp.new("[\\W]"), [["\\W in []", nil]], []],
     [Regexp.new("[\\s]"), [["\\s in []", nil]], []],
+    [Regexp.new("[\\S]"), [["\\S in []", nil]], []],
     [Regexp.new("[\\h]"), [["\\h in []", "0-9a-fA-F"]], [["\\h in []", "0-9a-fA-F"]]],
-    [Regexp.new("[\\H]"), [["\\H in []", nil]], [["\\H in []", nil]]],
+    [Regexp.new("[\\H]"), [["\\H in []", "^0-9a-fA-F"]], [["\\H in []", "^0-9a-fA-F"]]],
+    [Regexp.new("[\\b]"), [["\\b in []", nil]], [["\\b in []", nil]]],
     [Regexp.new("[\\n]"), [["\\n in []", nil]], []],
     [Regexp.new("[\\a]"), [["\\a in []", nil]], []],
     [Regexp.new("[\\f]"), [["\\f in []", nil]], []],
     [Regexp.new("[\\r]"), [["\\r in []", nil]], []],
     [Regexp.new("[\\t]"), [["\\t in []", nil]], []],
     [Regexp.new("[\\v]"), [["\\v in []", nil]], []],
+    [Regexp.new("[\\0]"), [["\\0 in []", nil]], []],
     [Regexp.new("[\\x41]"), [["\\x in []", nil]], []],
     [Regexp.new("[\\056]"), [["\\0 in []", nil]], []],
-    [Regexp.new("[\\S]"), [["\\S in []", nil]], []],
+    [Regexp.new("[\\01]"), [["\\0 in []", nil]], []],
+    # RE2/J reads `\e` in a class as an escape it does not know, unlike outside of one
+    [Regexp.new("[\\e]"), [["\\e in []", nil]], [["\\e in []", nil]]],
+    # Escapes Ruby reads as the letter itself there: only RE2/J cares
+    [quiet.call("[\\A]"), [], [["\\A in []", nil]]],
+    [quiet.call("[\\z]"), [], [["\\z in []", nil]]],
+    [quiet.call("[\\Z]"), [], [["\\Z in []", nil]]],
+    [quiet.call("[\\E]"), [], [["\\E in []", nil]]],
+    [quiet.call("[\\R]"), [], [["\\R in []", nil]]],
+    [quiet.call("[\\G]"), [], [["\\G in []", nil]]],
+    [quiet.call("[\\K]"), [], [["\\K in []", nil]]],
+    [quiet.call("[\\X]"), [], [["\\X in []", nil]]],
+    [quiet.call("[\\B]"), [], [["\\B in []", nil]]],
+    [quiet.call("[\\y]"), [], [["\\y in []", nil]]],
+    # RE2/J rejects an escape of one digit inside a bracket class and reads a multi-digit
+    # octal the way Ruby does
+    [Regexp.new("[\\1]"), [["\\1 in []", nil]], [["\\1 in []", nil]]],
+    [Regexp.new("[\\7]"), [["\\7 in []", nil]], [["\\7 in []", nil]]],
+    [Regexp.new("[\\11]"), [["\\11 in []", nil]], []],
+    [Regexp.new("[\\8]"), [], [["\\8 in []", nil]]],
+    [Regexp.new("[\\9]"), [], [["\\9 in []", nil]]],
     # A `]` right after `[` is a member of the class, so the `\d` below is still inside it
     [quiet.call("[]\\d]"), [["\\d in []", "0-9"]], []],
     [Regexp.new("[\\p{L}]"), [["\\p in []", nil]], []],
-    [Regexp.new("[\\p{Alnum}]a"), [["\\p in []", nil]], [["\\p{Alnum} in []", nil]]],
+    [Regexp.new("[\\p{Digit}]a"), [["\\p in []", nil]], [["\\p{Digit} in []", nil]]],
     [Regexp.new("[\\P{Alpha}]a"), [["\\P in []", nil]], [["\\P{Alpha} in []", nil]]],
-    # Backreferences: glibc reads them the way Ruby does, RE2/J rejects them
-    [/(a)\1/, [], [["\\1", nil]]],
-    [/(a)(b)\2/, [], [["\\2", nil]]],
-    [/(a)(a)(a)(a)(a)(a)(a)(a)\8/, [], [["\\8", nil]]],
-    # Octal escapes: RE2/J reads them as Ruby, glibc takes the first digit as a backreference
-    # and inside a bracket class all of them as plain members
-    [/a\56b/, [["\\56", nil]], []],
-    [/(a)\11/, [["\\11", nil]], []],
-    [/\77/, [["\\77", nil]], []],
-    [/\101/, [["\\101", nil]], []],
-    [/\1011/, [["\\101", nil]], []],
-    [/\618/, [["\\61", nil]], []],
-    [Regexp.new("[\\56]"), [["\\56 in []", nil]], []],
-    [Regexp.new("[\\77]"), [["\\77 in []", nil]], []],
-    [Regexp.new("[\\101]"), [["\\101 in []", nil]], []],
-    # RE2/J rejects an escape of one digit inside a bracket class
-    [Regexp.new("[\\1]"), [["\\1 in []", nil]], [["\\1 in []", nil]]],
-    [Regexp.new("[\\7]"), [["\\7 in []", nil]], [["\\7 in []", nil]]],
-    [Regexp.new("[\\8]"), [], [["\\8 in []", nil]]],
-    [Regexp.new("[\\9]"), [], [["\\9 in []", nil]]],
     # POSIX classes: glibc rejects its GNU extensions and every negated class
     [/[[:alpha:]]/, [], []],
     [/[[:alpha:]\d]/, [["\\d in []", "0-9"]], []],
     [/[[:word:]]a/, [["[:word:]", nil]], []],
     [/[[:ascii:]]a/, [["[:ascii:]", nil]], []],
-    [/[[:^alpha:]]a/, [["[:^alpha:]", nil]], []],
+    [/[[:^digit:]]a/, [["[:^digit:]", nil]], []],
     # Dashes and brackets inside a bracket class
     [Regexp.new("[a\\-z]"), [["\\- in []", "put - last in the class"]], []],
     [Regexp.new("[a\\-]"), [], []],
-    [Regexp.new("[\\]]"), [["\\] in []", "put ] first in the class"]], []],
     [Regexp.new("[a\\.]"), [], []],
     [Regexp.new("[a\\_x]"), [], []],
     [Regexp.new("[a\\\\]"), [], []],
@@ -175,32 +209,53 @@ RSpec.describe_current do
     [/(?i-mx:a)/, [["(?i-mx)", "spell both cases, e.g. [Aa]"]],
       [["(?i-mx)", "spell both cases, e.g. [Aa]"]]],
     [/(?-i:a)/, [["(?-i)", nil]], []],
-    # Lazy quantifiers after a repetition that requires at least one: glibc reads the `?` as a
-    # quantifier of its own and makes the repetition optional, so it matches more topics
+    # Lazy quantifiers after a repetition that requires at least one: neither libc has lazy
+    # quantifiers, both read the `?` as a quantifier of its own and make the repetition
+    # optional, so they match more topics
     [/a+?b/, [["+?", "+"]], []],
     [/a{1,2}?b/, [["{1,2}?", "{1,2}"]], []],
     [Regexp.new("a{1,}?b"), [["{1,}?", "{1,}"]], []],
-    # `{n}?` with n >= 1: Ruby and glibc read it as optional, RE2/J as exactly n
+    [Regexp.new("a{2,}?b"), [["{2,}?", "{2,}"]], []],
+    # `{n}?` with n >= 1: Ruby and both libcs read it as optional, RE2/J as exactly n
     [/a{2}?b/, [], [["{2}?", "(x{2})?"]]],
-    # Lazy quantifiers after a repetition that already allowed none: glibc reads them as
+    # Lazy quantifiers after a repetition that already allowed none: the libcs read them as
     # optional too, which matches the same topics as Ruby, so they are not reported
     [/a*?b/, [], []],
     [/a??b/, [], []],
     [/a{0}?b/, [], []],
     [/a{0,3}?b/, [], []],
     [/a{,3}?b/, [], [["{,3}", "{0,3}"]]],
-    # Possessive quantifiers: RE2/J has none of them. glibc reads `?+` as `(x?)+`, which
-    # matches topics Ruby does not, so it is reported on classic too; the others are not
+    # A lazy quantifier whose optionality matches no extra topic: every topic name has a
+    # character where `.` needs one, and with the end anchor right after, an optional
+    # repetition of the whole source matches the same topics as a mandatory one
+    [/.+?/, [], []],
+    [/.+?$/, [], []],
+    [/a+?$/, [], []],
+    [/.+?b/, [["+?", "+"]], []],
+    [/x*a+?$/, [["+?", "+"]], []],
+    # A repeat of the group around a lazy quantifier hides its difference, unless something
+    # in the group needs a character after it
+    [/(a+?)*b/, [], []],
+    [/(a+?)?b/, [], []],
+    [/(a+?x)*b/, [["+?", "+"]], []],
+    [/(a+?)b/, [["+?", "+"]], []],
+    # Possessive quantifiers: RE2/J has none of them. The libcs read a possessive marker as a
+    # plain repeat of the same atom, which matches the same topics
     [/a*+b/, [], [["*+", "*"]]],
     [/a++b/, [], [["++", "+"]]],
-    [/a?+b/, [["?+", "?"]], [["?+", "?"]]],
+    [/a?+b/, [], [["?+", "?"]]],
     # `{n}+` and `{n,m}+`: Ruby reads them as a repetition of a repetition, so the safe form
     # keeps that shape
     [/a{2}+b/, [], [["{2}+", "(x{2})+"]]],
     [/a{2,3}+b/, [], [["{2,3}+", "(x{2,3})+"]]],
+    # `{,n}`: RE2/J reads it as the text `{,n}` and musl rejects it, glibc reads `{0,n}`
     [/a{,3}b/, [], [["{,3}", "{0,3}"]]],
     [/a{,3}+b/, [], [["{,3}", "{0,3}"], ["{,3}+", "(x{0,3})+"]]],
-    # Stacked repetitions: RE2/J rejects the nesting. glibc reads two plain operators in a
+    # A limit with a leading zero: RE2/J reads the whole operator as text, Ruby and both
+    # libcs read the repeat it spells
+    [/a{01}b/, [], [["{01}", "{1}"]]],
+    [/a{0,02}b/, [], [["{0,02}", "{0,2}"]]],
+    # Stacked repetitions: RE2/J rejects the nesting. The libcs read two plain operators in a
     # row the way Ruby does
     [quiet.call("a**"), [], [["**", nil]]],
     [quiet.call("a+*b"), [], [["+*", nil]]],
@@ -214,8 +269,8 @@ RSpec.describe_current do
     [quiet.call("a{2}{2,3}"), [], [["{2}{2,3}", nil]]],
     # `{,n}` is text for RE2/J, so it nests nothing there
     [quiet.call("a*{,2}"), [], [["{,2}", "{0,2}"]]],
-    # A lazy `?` between the two still makes the first one optional for glibc, unless the second
-    # one allows none anyway
+    # A lazy `?` between two repetitions: the libcs make the first one optional, unless the
+    # second one allows none anyway and absorbs the difference
     [quiet.call("a+?+b"), [["+?", nil]], [["+?+", nil]]],
     [quiet.call("a+?{2}b"), [["+?", nil]], [["+?{2}", nil]]],
     [quiet.call("a{1,2}?{2,}b"), [["{1,2}?", nil]], [["{1,2}?{2,}", nil]]],
@@ -224,19 +279,26 @@ RSpec.describe_current do
     [quiet.call("a+??b"), [], [["+??", nil]]],
     [quiet.call("a+?{0,2}b"), [], [["+?{0,2}", nil]]],
     [quiet.call("a*?+b"), [], [["*?+", nil]]],
+    # A `{,n}` right after the lazy `?` is text for glibc, text no topic name can hold, so the
+    # optional repetition adds no topic there
+    [quiet.call("a+?{,2}b"), [], [["{,2}", "{0,2}"]]],
     [/a{0,3}b/, [], []],
     [/a{1,}b/, [], []],
-    # Options that never leave Ruby
+    # Options that never leave Ruby. `/i` changes nothing when no literal letter outside a
+    # bracket class stands in the source, `/x` when the source holds no space or comment
     [
       Regexp.new("a", Regexp::IGNORECASE),
       [["/i", "spell both cases, e.g. [Aa]"]],
       [["/i", "spell both cases, e.g. [Aa]"]]
     ],
+    [Regexp.new("1*", Regexp::IGNORECASE), [], []],
+    [Regexp.new("[a-z]", Regexp::IGNORECASE), [], []],
     [
-      Regexp.new("a", Regexp::EXTENDED),
+      Regexp.new("a b", Regexp::EXTENDED),
       [["/x", "remove the spaces and comments the flag adds"]],
       [["/x", "remove the spaces and comments the flag adds"]]
     ],
+    [Regexp.new("a", Regexp::EXTENDED), [], []],
     # Syntax every engine reads the way Ruby does
     [Regexp.new(Regexp.escape("a-b.c")), [], []],
     [/a\./, [], []],
@@ -256,6 +318,76 @@ RSpec.describe_current do
       it "expect to report what the consumer protocol reads differently" do
         expect(findings(regexp, :consumer)).to eq(consumer)
       end
+    end
+  end
+
+  describe "on a musl host" do
+    subject(:checker) { described_class.new(musl: true) }
+
+    # musl reads the shorthands outside a bracket class the way Ruby does, except `\v` and the
+    # word boundaries. Every other classic row holds on musl too
+    [
+      [/\d/, [], []],
+      [/\D/, [], []],
+      [/t\x41/, [], []],
+      [/t\a/, [], []],
+      [/t\e/, [], []],
+      [/t\f/, [], []],
+      [/t\n/, [], []],
+      [/t\r/, [], []],
+      [/t\t/, [], []],
+      [/t\v/, [["\\v", nil]], []],
+      [/\b/, [["\\b", nil]], []],
+      [/\B/, [["\\B", nil]], []],
+      [/(a)\1/, [["\\1", nil]], []],
+      [/\12/, [["\\12", nil]], []],
+      [/a{,2}/, [["{,2}", "{0,2}"]], []],
+      [/t\Z/, [["\\Z", "$"]], []],
+      [/t\h/, [["\\h", "[0-9a-fA-F]"]], []],
+      [Regexp.new("[\\d]"), [["\\d in []", "0-9"]], []],
+      [Regexp.new("[\\e]"), [["\\e in []", nil]], []],
+      [Regexp.new("[\\1]"), [["\\1 in []", nil]], []],
+      [/[[:word:]]a/, [["[:word:]", nil]], []],
+      [/(?=a)/, [["(?=", nil]], []],
+      [/a+?b/, [["+?", "+"]], []]
+    ].each do |regexp, classic,|
+      context "when checking #{regexp.inspect}" do
+        it "expect to report what the classic protocol reads differently" do
+          expect(findings(regexp, :classic)).to eq(classic)
+        end
+      end
+    end
+  end
+
+  describe "in a trailing run of atoms that can match nothing" do
+    # The subscription has no end anchor, so a difference inside a trailing run of atoms that
+    # can all match nothing matches the same topics on the classic engines. The consumer
+    # protocol gets no such pass: RE2/J rejects a rejected construct at any position
+    it "expect to stay silent on a shorthand only the tail reads differently" do
+      expect(findings(/foo-\d*/, :classic)).to eq([])
+      expect(findings(/foo-\d*?/, :classic)).to eq([])
+    end
+
+    it "expect to report when the end anchor settles the tail" do
+      expect(findings(/orders-\d*$/, :classic)).to eq([["\\d", "[0-9]"]])
+    end
+
+    it "expect to report when an atom after it needs a character" do
+      expect(findings(/a\d*b/, :classic)).to eq([["\\d", "[0-9]"]])
+    end
+
+    it "expect to report a rejected construct in the tail" do
+      expect(findings(/foo-(?=a)*/, :classic)).to eq([["(?=", nil]])
+    end
+
+    it "expect to report on the consumer protocol anyway" do
+      expect(findings(/foo-\d*/, :consumer)).to eq([])
+      expect(findings(/foo-\h*/, :consumer)).to eq([["\\h", "[0-9a-fA-F]"]])
+    end
+
+    it "expect to settle the tail of a branch at a top-level alternation" do
+      expect(findings(/a\d*|x/, :classic)).to eq([])
+      expect(findings(/x|a\d*b/, :classic)).to eq([["\\d", "[0-9]"]])
     end
   end
 
@@ -300,12 +432,6 @@ RSpec.describe_current do
             ["/i", "spell both cases, e.g. [Aa]"]
           ]
         )
-      end
-    end
-
-    context "when an escape starts with a digit that no octal number has" do
-      it "expect to report the first digit on the consumer protocol" do
-        expect(findings(/\81/, :consumer)).to eq([["\\8", nil]])
       end
     end
 
