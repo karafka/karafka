@@ -526,7 +526,6 @@ module Karafka
                 # RE2/J reads the two-letter category codes and the script names the way Ruby
                 # does. It rejects every other name Ruby accepts, and every name that does not
                 # start with a capital letter
-                return if name.match?(/\A[A-Z][a-z]?\z/)
                 return unless REJECTED_PROPERTIES.include?(name.upcase) || name.match?(/\A[a-z]/)
 
                 add(state, protocol, "\\#{char}#{body}#{place}", :consumer, rejected: true, pos: pos)

@@ -374,10 +374,12 @@ RSpec.describe_current do
 
     it "expect to report when an atom after it needs a character" do
       expect(findings(/a\d*b/, :classic)).to eq([["\\d", "[0-9]"]])
+      expect(findings(/x*\d{2}/, :classic)).to eq([["\\d", "[0-9]"]])
     end
 
     it "expect to report a rejected construct in the tail" do
       expect(findings(/foo-(?=a)*/, :classic)).to eq([["(?=", nil]])
+      expect(findings(/foo-\12*/, :classic)).to eq([["\\12", nil]])
     end
 
     it "expect to report on the consumer protocol anyway" do
