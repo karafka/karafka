@@ -10,8 +10,9 @@ Bundler.require(:default)
 
 require "action_controller"
 
-# The Railtie picks the wrapper in its `after_initialize` hook and its hook runs before the app
-# initializers load, so the persistence flag set by this setup is applied only after that hook
+# The Railtie registers its `after_initialize` hook before this initializer loads, so the hook
+# runs before the `after_initialize` block below and the persistence flag set there is applied
+# only after it
 initializer_dir = Dir.mktmpdir
 FileUtils.mkdir_p(File.join(initializer_dir, "config", "initializers"))
 File.write(
