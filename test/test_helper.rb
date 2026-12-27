@@ -193,6 +193,20 @@ def generate_topic_name
   "it-#{hash}-#{SecureRandom.uuid}"
 end
 
+# @param file_path [String] path within fixtures dir to the expected file
+# @return [String] fixture file content
+def fixture_file(file_path)
+  File.read(
+    File.join(
+      Karafka.gem_root,
+      "spec",
+      "support",
+      "fixtures",
+      file_path
+    )
+  )
+end
+
 # Some operations in Kafka, like topics creation can finish successfully but cluster on a loaded
 # machine may still perform some internal operations. In such cases, when using transactional
 # producer, state may be refreshed during transaction causing critical errors.
