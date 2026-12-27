@@ -517,7 +517,7 @@ RSpec.describe_current do
     end
 
     it "expect to report what such an atom does not cover" do
-      [/a.*\db/, /a.*x\d*b/, /a\d*(x.*)b/, /a.?\d*b/, /a(.*){2}x\d*b/, /a.{1,3}\d*b/].each do |regexp|
+      [/a.*\db/, /a.*x\d*b/, /a\d*(x.+)b/, /a.?\d*b/, /a(.*){2}x\d*b/, /a.{1,3}\d*b/].each do |regexp|
         expect(findings(regexp, :classic)).to eq([["\\d", "[0-9]"]])
       end
     end
