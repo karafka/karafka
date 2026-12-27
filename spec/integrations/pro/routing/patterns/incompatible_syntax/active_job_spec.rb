@@ -27,37 +27,25 @@
 #
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
-
-# An Active Job pattern is a routing pattern like any other, so the boot report must name its
-# unsafe syntax once too, before the app starts.
-
-strio = StringIO.new
+# An Active Job pattern is a routing pattern like any other, so the boot check must refuse
+# unsafe syntax in it too, before the app starts.
 
 setup_karafka do |config|
-  config.logger = Logger.new(strio)
   config.kafka[:"topic.metadata.refresh.interval.ms"] = 2_000
 end
 
 setup_active_job
 
-Karafka.monitor.subscribe("routing.pattern.incompatible") do |event|
-  DT[:reports] << [event[:protocol], event[:findings]]
+guarded = []
+
+begin
+  draw_routes(create_topics: false) do
+    active_job_pattern(/jobs_#{DT.topics[0]}-\d/)
+  end
+rescue Karafka::Errors::InvalidConfigurationError => e
+  guarded << e.message
 end
 
-# The second part of the pattern is a topic every engine matches the way Ruby does, so the
-# subscription has something to match. The `\d` part is what we report: glibc reads it as a `d`,
-# so a topic named like it would match on glibc and not in Ruby, and we do not want that here.
-matched = "jobs_#{DT.topics[0]}-match"
-
-Karafka::Admin.create_topic(matched, 1, 1)
-
-draw_routes(create_topics: false) do
-  active_job_pattern(/jobs_#{DT.topics[0]}-\d|#{matched}/)
-end
-
-start_karafka_and_wait_until do
-  DT[:reports].any?
-end
-
-assert_equal [[:classic, [{ syntax: '\\d', suggestion: "[0-9]" }]]], DT[:reports]
-assert strio.string.include?('may be read differently by the libc of this host: \d (use [0-9])')
+assert_equal 1, guarded.size, guarded.inspect
+assert guarded[0].include?("the libc of this host reads differently than Ruby"), guarded[0]
+assert guarded[0].include?("\\d (use [0-9])"), guarded[0]

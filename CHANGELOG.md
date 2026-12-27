@@ -1,6 +1,7 @@
 # Karafka Framework Changelog
 
 ## 2.6.2 (Unreleased)
+- **[Breaking]** [Pro] Refuse at boot a routing pattern whose syntax the engine evaluating the subscription reads differently than Ruby, raising `InvalidConfigurationError` and naming a safe form (e.g. `[0-9]` for `\d`). Such a pattern can match topics on the engine that Ruby does not, and the subscription group would then reset on them in a loop.
 - **[EOL]** Drop Ruby 3.2 support; require Ruby 3.3+.
 - **[EOL]** Drop Rails 7.0 and 7.1 compatibility; require Rails 7.2+.
 - **[Feature]** Add `Instrumentation::Vendors::NewRelic::MetricsListener` for publishing Karafka metrics to New Relic. Context is encoded in the metric name, as New Relic custom metrics do not support tags (svyatmuzyka).
@@ -33,7 +34,6 @@
 - [Enhancement] [Pro] Raise `Karafka::Errors::InvalidArgumentError` for invalid `Karafka::Pro::Admin::DeadLetterQueues.copy` arguments and for a `Karafka::Pro::ScheduledMessages` schedule or cancel with an invalid key, missing schedule headers, a rejected epoch or a wrong envelope topic.
 - [Enhancement] [Pro] Use less CPU per consume job with the default scheduler, once Karafka has collected processing times for the partition.
 - [Enhancement] [Pro] Keep the cost of marking every message as consumed with Virtual Partitions constant per message in the common case (each virtual partition marking its messages in order), instead of growing with the batch size.
-- [Enhancement] [Pro] Warn at boot about each active routing pattern whose syntax the engine evaluating the subscription reads differently than Ruby, naming a safe form (e.g. `[0-9]` for `\d`), and publish it as `routing.pattern.incompatible`. Nothing is raised: the app keeps running.
 - [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.2`: lag and offset reads pass the partition list of `Admin#list_consumer_group_offsets` as the `topic_partition_list:` keyword, required since 0.32.1 (0.32.2 is the same code, released with Sigstore attestations).

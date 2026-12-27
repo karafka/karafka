@@ -298,7 +298,7 @@ module Karafka
                   char = scanner.getch
                   resolve_atom(state, nil)
                   state[:letters] << pos if char.match?(/[a-zA-Z]/)
-                  state[:atom] = [pos, char == "." ? :dot : :char]
+                  state[:atom] = [pos, (char == ".") ? :dot : :char]
                 end
 
                 resolve_atom(state, nil)
@@ -347,10 +347,8 @@ module Karafka
                   return
                 end
 
-                if zero_allows?(repeat)
-                  state[:tail] = state[:tail] ? [state[:tail], start].min : start
-                else
-                  state[:tail] = nil
+                state[:tail] = if zero_allows?(repeat)
+                  state[:tail] ? [state[:tail], start].min : start
                 end
               end
 
@@ -362,7 +360,7 @@ module Karafka
                 return true if repeat == "*" || repeat == "?"
                 return true if repeat.start_with?("{,")
 
-                repeat.match?(/\A\{0(,\d*)?\}/) ? true : false
+                repeat.match?(/\A\{0(,\d*)?\}/)
               end
 
               # Does the source carry whitespace or a `#` outside a bracket class and an escape,
@@ -766,17 +764,19 @@ module Karafka
                     suggestion: repeat.sub("{,", "{0,"),
                     pos: pos
                   )
-                  add(
-                    state,
-                    protocol,
-                    repeat,
-                    :classic,
-                    rejected: true,
-                    suggestion: repeat.sub("{,", "{0,"),
-                    pos: pos
-                  ) if @musl
+                  if @musl
+                    add(
+                      state,
+                      protocol,
+                      repeat,
+                      :classic,
+                      rejected: true,
+                      suggestion: repeat.sub("{,", "{0,"),
+                      pos: pos
+                    )
+                  end
                 elsif (limits = repeat.match(/\A\{(\d+)(?:,(\d*))?\}/)) &&
-                      [limits[1], limits[2]].compact.any? { |n| n.length > 1 && n.start_with?("0") }
+                    [limits[1], limits[2]].compact.any? { |n| n.length > 1 && n.start_with?("0") }
                   # A limit with a leading zero: Ruby and both libcs read it as the repeat it
                   # spells, RE2/J reads the whole operator as text
                   clean = "{#{limits[1].to_i}"
@@ -800,14 +800,16 @@ module Karafka
                 # Look ahead without consuming: the operator is scanned on its own next
                 stacked = scanner.check(/[*?+]/) || scanner.check(/\{\d+(?:,\d*)?\}/)
 
-                add(
-                  state,
-                  protocol,
-                  "#{repeat}#{mode}#{stacked}",
-                  :consumer,
-                  rejected: true,
-                  pos: pos
-                ) if stacked
+                if stacked
+                  add(
+                    state,
+                    protocol,
+                    "#{repeat}#{mode}#{stacked}",
+                    :consumer,
+                    rejected: true,
+                    pos: pos
+                  )
+                end
 
                 # A `{,n}` right after the lazy `?` is text for glibc, and text no topic name
                 # can hold, so the optional repetition adds no topic
@@ -883,7 +885,7 @@ module Karafka
                     )
                   end
                 elsif mandatory?(repeat) && !text_tail && !(stacked && zero_allows?(stacked)) &&
-                      !hidden_lazy?(atom, prefix_empty, scanner)
+                    !hidden_lazy?(atom, prefix_empty, scanner)
                   # Neither libc has lazy quantifiers: both read the `?` as a quantifier of its
                   # own, which makes the repetition optional. That matches other topics because
                   # the subscription has no end anchor. A stacked repeat that requires a
@@ -955,8 +957,8 @@ module Karafka
               # @param lazy [Boolean] is this a lazy quantifier, which a repeat of the atom's own
               #   group can hide
               # @param pos [Integer] source position the finding was found at
-              def add(state, protocol, reported, *protocols, suggestion: nil, rejected: false,
-                      lazy: false, pos:)
+              def add(state, protocol, reported, *protocols, pos:, suggestion: nil, rejected: false,
+                lazy: false)
                 return unless protocols.include?(protocol)
 
                 state[:findings] << {

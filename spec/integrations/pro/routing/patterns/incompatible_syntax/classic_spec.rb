@@ -27,14 +27,12 @@
 #
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
-
-# A pattern using `\d` on the classic protocol should be reported at boot with a warning naming a
-# safe form, and the process should still start and consume the way it did before the report.
-
-strio = StringIO.new
+# A pattern using `\d` on the classic protocol must stop the process at boot: glibc reads it
+# as a `d`, so the subscription could match a topic on the engine that the Ruby lookup does
+# not, and the group would reset on it in a loop. The routing contract refuses such a pattern
+# when the routes are drawn, so the app must never start with it.
 
 setup_karafka do |config|
-  config.logger = Logger.new(strio)
   config.kafka[:"topic.metadata.refresh.interval.ms"] = 2_000
 end
 
@@ -44,38 +42,19 @@ class Consumer < Karafka::BaseConsumer
   end
 end
 
-Karafka.monitor.subscribe("routing.pattern.incompatible") do |event|
-  DT[:reports] << [event[:protocol], event[:findings]]
-end
+guarded = []
 
-Karafka.monitor.subscribe("error.occurred") do |event|
-  DT[:errors] << event[:error]
-end
-
-# The second part of the pattern is a topic every engine matches the way Ruby does, so the
-# subscription has something to match. The `\d` part is what we report: glibc reads it as a `d`.
-matched = "#{DT.topics[1]}-match"
-
-Karafka::Admin.create_topic(DT.topics[0], 1, 1)
-Karafka::Admin.create_topic(matched, 1, 1)
-produce_many(DT.topics[0], DT.uuids(1))
-produce_many(matched, DT.uuids(1))
-
-draw_routes(create_topics: false) do
-  topic DT.topics[0] do
-    consumer Consumer
+begin
+  draw_routes(create_topics: false) do
+    pattern(/#{DT.topics[0]}-\d/) do
+      consumer Consumer
+    end
   end
-
-  pattern(/#{DT.topics[1]}-\d|#{matched}/) do
-    consumer Consumer
-  end
+rescue Karafka::Errors::InvalidConfigurationError => e
+  guarded << e.message
 end
 
-start_karafka_and_wait_until do
-  DT[:consumed].uniq.size >= 2 && DT[:reports].any?
-end
-
-assert_equal [[:classic, [{ syntax: '\d', suggestion: "[0-9]" }]]], DT[:reports]
-assert_equal [DT.topics[0], matched].sort, DT[:consumed].uniq.sort
-assert DT[:errors].empty?, DT[:errors]
-assert strio.string.include?('may be read differently by the libc of this host: \d (use [0-9])')
+assert_equal 1, guarded.size, guarded.inspect
+assert guarded[0].include?("the libc of this host reads differently than Ruby"), guarded[0]
+assert guarded[0].include?("\\d (use [0-9])"), guarded[0]
+assert_empty DT[:consumed]

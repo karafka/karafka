@@ -350,7 +350,7 @@ RSpec.describe_current do
       [/[[:word:]]a/, [["[:word:]", nil]], []],
       [/(?=a)/, [["(?=", nil]], []],
       [/a+?b/, [["+?", "+"]], []]
-    ].each do |regexp, classic,|
+    ].each do |regexp, classic|
       context "when checking #{regexp.inspect}" do
         it "expect to report what the classic protocol reads differently" do
           expect(findings(regexp, :classic)).to eq(classic)

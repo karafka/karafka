@@ -96,7 +96,7 @@ RSpec.describe_current do
     let(:topic) do
       {
         active: true,
-        kafka: { :"group.protocol" => protocol },
+        kafka: { "group.protocol": protocol },
         patterns: {
           active: true,
           type: :matcher,
@@ -126,7 +126,7 @@ RSpec.describe_current do
     let(:topic) do
       {
         active: true,
-        kafka: { :"group.protocol" => "consumer" },
+        kafka: { "group.protocol": "consumer" },
         patterns: {
           active: true,
           type: :matcher,
