@@ -19,7 +19,15 @@ module Karafka
           subscription_groups_builder: %i[internal routing subscription_groups_builder]
         )
 
-        attr_reader :id, :topics, :name, :group_configs
+        # Shared by all the groups without group configs
+        EMPTY_ARRAY = [].freeze
+
+        private_constant :EMPTY_ARRAY
+
+        attr_reader :topics, :name, :group_configs
+
+        # An alias, as one more instance variable almost triples the memory size of each group
+        alias_method :id, :name
 
         # This is a "virtual" attribute that is not building subscription groups.
         # It allows us to store the "current" subscription group defined in the routing
@@ -30,8 +38,6 @@ module Karafka
         # @param name [String, Symbol] name of this group.
         def initialize(name)
           @name = name.to_s
-          # This used to be different when consumer mappers existed but now it is the same
-          @id = @name
           @topics = Topics.new([])
           # Initialize the subscription group so there's always a value for it, since even if not
           # defined directly, a subscription group will be created
@@ -39,7 +45,7 @@ module Karafka
           # Track the base position for subscription groups to ensure stable positions when
           # rebuilding. This is critical for static group membership in swarm mode
           @subscription_groups_base_position = nil
-          @group_configs = []
+          @group_configs = EMPTY_ARRAY
         end
 
         # @return [Symbol] the type of this group. Overridden by subclasses (`:consumer`/`:share`).
@@ -116,7 +122,7 @@ module Karafka
         #     end
         #   end
         def group_config(entries = {})
-          @group_configs << entries
+          @group_configs += [entries]
         end
 
         # @return [Array<Routing::SubscriptionGroup>] all the subscription groups build based on

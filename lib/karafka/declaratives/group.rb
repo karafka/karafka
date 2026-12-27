@@ -75,7 +75,7 @@ module Karafka
       # @return [Boolean] true when no source declares this group anymore
       def forget(source)
         @sources.delete(source)
-        @bootstrap_servers = nil if @sources.keys == [DEFAULT_SOURCE]
+        @bootstrap_servers = nil if @sources.size == 1 && @sources.key?(DEFAULT_SOURCE)
         @sources.empty?
       end
 

@@ -49,17 +49,18 @@ module Karafka
             Admin::Configs::Resource.new(type: :group, name: group.name)
           end
 
-          described = describe(resources)
+          described = describe(resources).to_h { |resource| [resource.name, resource] }
 
           groups.each_with_object({}) do |group, changes|
             configs = described
-              .find { |resource| resource.name == group.name }
+              .fetch(group.name)
               .configs
               .to_h { |config| [config.name, config] }
 
+            details = group.details
             group_changes = []
 
-            group.details.each do |name, value|
+            details.each do |name, value|
               config = configs[name.to_s]
               set = config&.source == :group_config
               from = config&.value
@@ -73,7 +74,7 @@ module Karafka
             if @delete_undeclared
               configs.each_value do |config|
                 next unless config.source == :group_config
-                next if group.details.key?(config.name.to_sym)
+                next if details.key?(config.name.to_sym)
 
                 group_changes << { name: config.name, from: config.value, to: nil, set: true }
               end

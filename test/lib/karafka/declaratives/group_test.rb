@@ -110,6 +110,14 @@ describe_current do
 
       assert_equal "other:9092", group.bootstrap_servers
     end
+
+    it "keeps them when only another routing source is left" do
+      group.declare(:consumer, Object.new)
+      group.forget(source)
+      group.forget(described_class::DEFAULT_SOURCE)
+
+      assert_equal "other:9092", group.bootstrap_servers
+    end
   end
 
   describe "#dup" do

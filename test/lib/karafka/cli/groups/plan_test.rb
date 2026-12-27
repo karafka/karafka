@@ -239,6 +239,19 @@ describe_current do
         assert_equal({ validate_only: true }, validations.first.last)
       end
 
+      context "when the cluster returns them in another order" do
+        before do
+          described.first.configs.replace([config("consumer.session.timeout.ms", "60000", :group_config)])
+          Karafka::Admin::Configs.stubs(:describe).returns(described.reverse)
+        end
+
+        it "compares each group with its own configs" do
+          assert_same true, plan.call
+          assert(printed.any? { |line| line.include?("consumer group jobs") })
+          refute(printed.any? { |line| line.include?("consumer group orders_app") })
+        end
+      end
+
       context "when the broker would not accept a change of one of them" do
         before do
           Karafka::Admin::Configs
