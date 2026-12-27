@@ -44,45 +44,6 @@ module Karafka
           # We inject a virtual topic to hold settings but also to be able to run validations
           # during boot to ensure consistency of the pattern base setup.
           class Patterns < Base
-            # Monitor to which the boot reporting was subscribed, or nil when no setup has
-            # subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
-            # gets its own subscription. Written only after a successful subscription, so a
-            # setup that fails before it can still subscribe on a later run.
-            @subscribed_monitor = nil
-
-            class << self
-              # Reports the patterns whose syntax the engine of their subscription group reads
-              # differently than Ruby, once per boot, before any listener starts.
-              #
-              # Warmup is the earliest event having the full routing, but an embedded start never
-              # warms up, so the same report also runs on `app.running`, which every start
-              # reaches. The event that comes first reports and the flag keeps the other silent.
-              # A swarm node inherits the flag its supervisor set before forking, so a node never
-              # reports the routes its supervisor already reported.
-              #
-              # @param config [Karafka::Core::Configurable::Node] root node config
-              def post_setup(config)
-                # A second setup must not subscribe again, or each boot reports every pattern twice
-                return if @subscribed_monitor == config.monitor
-
-                reporter = SyntaxReporter.new
-                reported = false
-
-                report = lambda do |_event|
-                  next if reported
-
-                  # Set before the call so a report that raises cannot run on the other event
-                  reported = true
-
-                  reporter.call
-                end
-
-                config.monitor.subscribe("app.before_warmup", &report)
-                config.monitor.subscribe("app.running", &report)
-
-                @subscribed_monitor = config.monitor
-              end
-            end
           end
         end
       end

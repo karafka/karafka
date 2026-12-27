@@ -296,27 +296,6 @@ module Karafka
         end
       end
 
-      # Logs a pattern whose syntax the engine of its subscription group reads differently than
-      # Ruby does, so the operator can fix the pattern before a topic slips through it
-      #
-      # @param event [Karafka::Core::Monitoring::Event] event details including payload
-      def on_routing_pattern_incompatible(event)
-        pattern = event[:pattern]
-        engine = (event[:protocol] == :consumer) ? "RE2/J on the broker" : "the libc of this host"
-
-        details = event[:findings].map do |finding|
-          syntax = finding[:syntax]
-          suggestion = finding[:suggestion]
-          suggestion ? "#{syntax} (use #{suggestion})" : "#{syntax} (no simple safe form)"
-        end
-
-        warn <<~MSG.tr("\n", " ").strip!
-          Pattern #{pattern.name} #{pattern.regexp.inspect} in consumer group
-          #{event[:subscription_group].group.name} may be read differently by #{engine}:
-          #{details.join(", ")}
-        MSG
-      end
-
       # Logs info when we have dispatched a message the the DLQ
       #
       # @param event [Karafka::Core::Monitoring::Event] event details including payload
