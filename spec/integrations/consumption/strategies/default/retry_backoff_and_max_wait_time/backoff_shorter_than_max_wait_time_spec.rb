@@ -43,9 +43,15 @@ end
 assert(DT[:timeouts].size >= DT[:consumed_at].size - 1, DT[:timeouts])
 assert(DT[:timeouts].all?(800), DT[:timeouts])
 
-DT[:consumed_at].each_cons(2) do |previous, current|
-  assert(
-    current - previous >= 0.8 - 0.05,
-    "Expected #{current - previous} to be at least the 800ms pause before the retry"
-  )
+gaps = DT[:consumed_at].each_cons(2).map { |previous, current| current - previous }
+
+gaps.each do |gap|
+  assert(gap >= 0.8 - 0.05, "Expected #{gap} to be at least the 800ms pause before the retry")
 end
+
+# The median tolerates a few slow error handlings on a loaded runner while still showing that
+# the loop rounds the backoff up: a backoff honored exactly at 800ms would keep the median near
+# its own value instead of near two polls' time
+median = gaps.sort[gaps.size / 2]
+
+assert(median >= 1.5, "Expected median gap #{median} to show the backoff rounded up by max_wait_time")
