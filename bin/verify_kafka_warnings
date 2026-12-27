@@ -25,6 +25,9 @@ allowed_patterns=(
    "The replica state of replica ID"
    "Auto topic creation failed for it-e8a1b9-"
    "Renouncing the leadership due to a metadata log event"
+   # The scheduled messages future timestamp spec produces messages from the future on purpose. The
+   # broker reports them only when its periodic retention check runs while that topic exists
+   "UnifiedLog partition=it-c5030c-.*contains future timestamp"
 )
 
 # Use provided container names or default to "kafka"
