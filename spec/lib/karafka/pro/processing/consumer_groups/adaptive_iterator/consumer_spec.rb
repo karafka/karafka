@@ -43,6 +43,8 @@ RSpec.describe_current do
 
   let(:adi_settings) { { active: true } }
 
+  let(:tracker_class) { Karafka::Pro::Processing::ConsumerGroups::AdaptiveIterator::Tracker }
+
   let(:topic) do
     build(:routing_subscription_group).topics.first.tap do |topic|
       topic.adaptive_iterator(**adi_settings)
@@ -179,6 +181,65 @@ RSpec.describe_current do
         expect(consumer.seen).to eq([100, 101])
         expect(marked).to eq([100, 101].map { |offset| [:async, offset] })
         expect(seeks).to eq([102])
+        expect(raw.map(&:cleaned?)).to eq([true, true, false, false, false])
+      end
+    end
+
+    context "when the poll interval budget runs out mid-batch with the Cleaner clean: keyword" do
+      let(:body) { ->(consumer) { consumer.each(clean: true) { |message| consumer.seen << message.offset } } }
+
+      before do
+        # The real Tracker, but with its time check driven by a counter instead of the clock: it
+        # reports the budget as spent when the third message comes up, so the stop is the same on
+        # a machine of any speed.
+        allow(tracker_class).to receive(:new).and_wrap_original do |original, *args|
+          tracker = original.call(*args)
+          checks = 0
+          allow(tracker).to receive(:enough?) do
+            checks += 1
+            checks > 2
+          end
+          tracker
+        end
+      end
+
+      it "seeks back to the first unprocessed message and leaves it and the rest uncleaned" do
+        run_flow
+
+        expect(consumer.seen).to eq([100, 101])
+        expect(marked).to eq([100, 101].map { |offset| [:async, offset] })
+        expect(seeks).to eq([102])
+        expect(raw.map(&:cleaned?)).to eq([true, true, false, false, false])
+      end
+    end
+
+    context "when the block raises mid-batch with the Cleaner clean: keyword" do
+      let(:failure) { Class.new(StandardError) }
+
+      let(:body) do
+        failure_class = failure
+
+        lambda do |consumer|
+          consumer.each(clean: true) do |message|
+            consumer.seen << message.offset
+            raise failure_class, "boom" if message.offset == 102
+          end
+        end
+      end
+
+      it "leaves the failing message uncleaned and unmarked so a dead letter queue can take it" do
+        errors = []
+        Karafka.monitor.subscribe("error.occurred") { |event| errors << event[:error] }
+
+        # `#on_consume` contains the error and reports it, so the flow carries on like the worker
+        # would. What matters here is that the failing message was neither cleaned nor marked.
+        run_flow
+
+        expect(errors.size).to eq(1)
+        expect(errors.first).to be_a(failure)
+        expect(consumer.seen).to eq([100, 101, 102])
+        expect(marked).to eq([100, 101].map { |offset| [:async, offset] })
+        expect(seeks).to be_empty
         expect(raw.map(&:cleaned?)).to eq([true, true, false, false, false])
       end
     end

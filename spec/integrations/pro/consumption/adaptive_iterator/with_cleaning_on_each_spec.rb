@@ -42,7 +42,9 @@ class Consumer < Karafka::BaseConsumer
       DT[:offsets] << message.offset
     end
 
-    DT[:cleaned] = messages.map(&:cleaned?)
+    # Append per batch: the iterator can split these messages across batches, so assigning the
+    # flags here would keep only the last batch and leave the earlier ones unchecked.
+    messages.each { |message| DT[:cleaned] << message.cleaned? }
   end
 end
 
@@ -63,4 +65,6 @@ start_karafka_and_wait_until do
 end
 
 assert_equal (0..9).to_a, DT[:offsets]
-assert DT[:cleaned].all?
+# Compares the count and every flag at once, so a run that cleaned nothing or only part of the
+# batch fails. `all?` on its own would also pass on an empty array.
+assert_equal Array.new(10, true), DT[:cleaned]
