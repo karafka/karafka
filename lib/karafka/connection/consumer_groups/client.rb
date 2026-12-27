@@ -788,11 +788,10 @@ module Karafka
         # @return [Boolean] true if any of the partitions is still at eof after the drain
         def drain(room, time_poll)
           return false unless room.positive?
+          return false unless clear_sought_partitions
 
           eofed = false
           retryable = nil
-
-          @mutex.synchronize { @sought_partitions.each_value(&:clear) }
 
           kafka.poll_batch_nb(0, max_items: room).each do |item|
             unless item.is_a?(Rdkafka::RdkafkaError)
@@ -863,6 +862,28 @@ module Karafka
 
           # A message after an eof of the same partition clears its eof
           eofed && @buffer.eof?
+        end
+
+        # Forgets the partitions sought before the drain, so only the seeks newer than what it takes
+        # win over the seeks it plans.
+        #
+        # A worker can hold the mutex for many seconds, e.g. when it seeks to a `Time` and brokers
+        # are slow. We never wait for it here, because polling has to go on meanwhile. We cannot
+        # clear without the mutex either, because the seek in progress would no longer be recorded
+        # and the drain could overwrite it. So we do not drain and the batch goes on with blocking
+        # polls.
+        #
+        # @return [Boolean] false when another thread is seeking, pausing or resuming right now
+        def clear_sought_partitions
+          return false unless @mutex.try_lock
+
+          begin
+            @sought_partitions.each_value(&:clear)
+          ensure
+            @mutex.unlock
+          end
+
+          true
         end
 
         # Seeks partitions after a drain, only in the two cases where taking many messages in one
