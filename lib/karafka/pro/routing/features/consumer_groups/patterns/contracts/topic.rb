@@ -78,7 +78,7 @@ module Karafka
                     suggestion ? "#{finding[:syntax]} (use #{suggestion})" : "#{finding[:syntax]} (no simple safe form)"
                   end
 
-                  engine = consumer ? "RE2/J on the broker" : "the libc of this host"
+                  engine = consumer ? "the libc of this host or RE2/J on the broker" : "the libc of this host"
                   template = config.error_messages["patterns.syntax_format"]
 
                   [

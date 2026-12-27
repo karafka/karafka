@@ -45,9 +45,10 @@ module Karafka
             # the precompiled `karafka-rdkafka` gems link glibc on a glibc host and musl on an
             # Alpine one, and librdkafka falls back to the engine bundled with it only on Windows
             # or on a build with `RDKAFKA_DISABLE_REGEX_EXT`. Under the `consumer` (KIP-848)
-            # protocol the broker matches it with RE2/J. Where an engine and Ruby disagree, a
-            # topic can match there and not in Ruby, and the subscription group then resets on it
-            # in a loop, so the routing contract refuses such a pattern at boot.
+            # protocol librdkafka still compiles it with that libc first and refuses to subscribe
+            # when the libc rejects it, and the broker then matches it with RE2/J. Where an engine
+            # and Ruby disagree, a topic can match there and not in Ruby, and the subscription group
+            # then resets on it in a loop, so the routing contract refuses such a pattern at boot.
             #
             # We report a construct when, for the protocol, an engine certainly matches other
             # topics than Ruby or rejects a subscription Ruby accepts. We stay silent where the
@@ -170,14 +171,18 @@ module Karafka
                   tail: nil,
                   # Positions of the literal letters outside a bracket class and an escape
                   letters: [],
-                  depth: 0,
+                  # Groups not closed yet, as [position, number of findings before the group]
+                  open_groups: [],
+                  # How many findings the earlier top-level branches left
+                  settled: 0,
                   # How many capture groups the scan has opened so far
                   groups: 0,
                   # Did every atom so far match nothing at its place in some reading
                   prefix_empty: true,
                   # Where the last completed atom began
                   last_atom: 0,
-                  # The last completed atom as [position, kind], waiting for a possible repeat
+                  # The last completed atom as [position, kind], waiting for a possible repeat. A
+                  # group also carries the number of findings before it
                   atom: nil,
                   classic: protocol == :classic
                 }
@@ -194,7 +199,6 @@ module Karafka
                 # A `]` right after `[` or `[^` is a member of the class, not its end
                 literal_close = false
                 class_start = 0
-                group_starts = []
 
                 until scanner.eos?
                   pos = scanner.pos
@@ -252,9 +256,8 @@ module Karafka
 
                   if scanner.scan("(")
                     resolve_atom(state, nil)
-                    state[:depth] += 1
                     state[:groups] += 1
-                    group_starts.push(pos)
+                    open_group(state, pos)
                     next
                   end
 
@@ -262,8 +265,9 @@ module Karafka
                     # The atom inside the group completes here, so a lazy finding can tell
                     # whether something in the group still needs a character after it
                     resolve_atom(state, nil)
-                    state[:depth] -= 1
-                    state[:atom] = [group_starts.pop, :group]
+                    # Ruby accepts a `)` with no group we saw open, e.g. in `[[a])]` or `\c)`
+                    start, before = state[:open_groups].pop || [pos, state[:findings].size]
+                    state[:atom] = [start, :group, before]
                     next
                   end
 
@@ -280,11 +284,12 @@ module Karafka
                   if scanner.scan("|")
                     resolve_atom(state, nil)
 
-                    if state[:depth].zero?
+                    if state[:open_groups].empty?
                       # The branch before a top-level alternation ends here, so its own trailing
                       # run of atoms that can match nothing is settled
                       settle(state)
                       state[:tail] = nil
+                      state[:settled] = state[:findings].size
                     end
 
                     next
@@ -319,10 +324,32 @@ module Karafka
                 tail = state[:tail]
                 return unless tail
 
-                state[:findings].reject! do |found|
+                drop_findings(state, state[:settled]) do |found|
                   !found[:rejected] && found[:pos] >= tail
                 end
-                state[:letters].reject! { |letter| letter >= tail }
+
+                letters = state[:letters]
+                letters.pop while letters.any? && letters.last >= tail
+              end
+
+              # Remembers a group that opens here
+              #
+              # @param state [Hash] scan state
+              # @param pos [Integer] source position of the `(`
+              def open_group(state, pos)
+                state[:open_groups].push([pos, state[:findings].size])
+              end
+
+              # Drops the matching findings of the current branch or group only. Going over all of
+              # them for each branch or group is quadratic for a pattern built from a long list
+              #
+              # @param state [Hash] scan state
+              # @param from [Integer] index of the first finding to look at
+              # @yieldparam found [Hash] finding
+              # @yieldreturn [Boolean] true to drop the finding
+              def drop_findings(state, from, &)
+                recent = state[:findings].slice!(from..)
+                state[:findings].concat(recent.reject(&))
               end
 
               # Completes the atom that came before the current token or repeat: a mandatory one
@@ -502,8 +529,8 @@ module Karafka
               # Reads a `\p{}` or `\P{}` and reports what an engine reads differently
               #
               # glibc has no property escapes: outside a bracket class it rejects them, inside it
-              # reads the letters. RE2/J rejects some because of the name, so the consumer report
-              # has the name
+              # reads the letters. RE2/J rejects some because of the name, so inside a bracket class
+              # the consumer report has the name
               #
               # @param scanner [StringScanner] scanner placed right after the `\p` or `\P`
               # @param char [String] `p` or `P`
@@ -521,6 +548,8 @@ module Karafka
                   pos: pos
                 )
 
+                # Outside a bracket class the libc rejects every name, on both protocols
+                return if place.empty?
                 return unless (body = scanner.check(/\{\^?[a-zA-Z]+\}/))
 
                 name = body.delete("{}^")
@@ -617,6 +646,8 @@ module Karafka
               # @param state [Hash] scan state
               # @param pos [Integer] source position of the `(`
               def check_group(scanner, protocol, state, pos)
+                open_group(state, pos)
+
                 if (op = scanner.scan(/[=!]|<=|<!|>/))
                   # glibc and RE2/J both reject look-arounds and atomic groups
                   add(state, protocol, "(?#{op}", :classic, :consumer, rejected: true, pos: pos)
@@ -637,12 +668,15 @@ module Karafka
                     pos: pos
                   )
                   scanner.scan(/(?:\\.|[^\\)])*\)/)
+                  state[:open_groups].pop
                   return
                 end
 
                 if (op = scanner.scan(/[~(]/))
                   # An empty match and a conditional group: glibc and RE2/J both reject them
                   add(state, protocol, "(?#{op}", :classic, :consumer, rejected: true, pos: pos)
+                  # The condition has a `)` of its own, which does not close the group
+                  scanner.scan(/[^)]*\)/) if op == "("
                   return
                 end
 
@@ -679,7 +713,8 @@ module Karafka
                 end
 
                 flags = scanner.scan(/[a-zA-Z-]+/)
-                scanner.scan(/[):]/)
+                # `(?i)` only sets the flags and leaves no group open
+                state[:open_groups].pop if scanner.scan(/[):]/) == ")"
 
                 if flags
                   check_flags(flags, protocol, state, pos)
@@ -822,7 +857,7 @@ module Karafka
                 # A repeat of a group that allows zero hides the difference of a lazy quantifier
                 # inside it, as long as nothing in the group needs a character after it
                 if atom && atom[1] == :group && zero_allows?(repeat)
-                  state[:findings].reject! do |found|
+                  drop_findings(state, atom[2]) do |found|
                     found[:lazy] && found[:pos] >= atom[0] && found[:pos] >= state[:last_atom]
                   end
                 end
@@ -960,7 +995,9 @@ module Karafka
               # @param pos [Integer] source position the finding was found at
               def add(state, protocol, reported, *protocols, pos:, suggestion: nil, rejected: false,
                 lazy: false)
-                return unless protocols.include?(protocol)
+                # librdkafka compiles every subscription with the libc of the host before it sends
+                # it, also under the `consumer` protocol, so what the libc rejects fails on both
+                return unless protocols.include?(protocol) || (rejected && protocols.include?(:classic))
 
                 state[:findings] << {
                   syntax: reported,

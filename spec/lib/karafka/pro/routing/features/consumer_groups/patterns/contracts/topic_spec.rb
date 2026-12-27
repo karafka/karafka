@@ -122,6 +122,32 @@ RSpec.describe_current do
     end
   end
 
+  context "when the libc rejects what an active matcher pattern on the consumer engine uses" do
+    let(:topic) do
+      {
+        active: true,
+        kafka: { "group.protocol": "consumer" },
+        patterns: {
+          active: true,
+          type: :matcher,
+          pattern: pattern
+        }
+      }
+    end
+
+    let(:pattern) do
+      Karafka::Pro::Routing::Features::ConsumerGroups::Patterns::Pattern.new(nil, /a(?:-b)?/, -> {})
+    end
+
+    it "expect to name the construct and both engines" do
+      expect(check).not_to be_success
+      expect(check.errors.to_h.values.first).to include(
+        "the libc of this host or RE2/J on the broker",
+        "(?: (use (...))"
+      )
+    end
+  end
+
   context "when an active matcher pattern uses \\d on the consumer engine" do
     let(:topic) do
       {
