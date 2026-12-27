@@ -256,14 +256,8 @@ module Karafka
                   end
                 end
 
-                close_branch(branches.last, scanner.pos, findings)
-
-                # A `(` that only looks like a group to us, as in `\c(`, has no `)`
-                open_groups.reverse_each do |group, outer|
-                  close_group(group, scanner.pos, findings)
-                  close_branch(outer.last, scanner.pos, findings)
-                end
-
+                # A `(` that only looks like a group to us, as in `\c(`, stays open
+                close_branch(root.last, scanner.pos, findings)
                 root
               end
 
@@ -333,7 +327,7 @@ module Karafka
               # @param item [Item] item with its repeat already read
               # @return [Boolean] can the item match any single character
               def one_of_any?(item)
-                item.any && item.min <= 1 && item.max != 0
+                item.any && item.min <= 1
               end
 
               # @param group [Item] group that ends here, with all its branches closed
@@ -364,7 +358,6 @@ module Karafka
                 group.kind = :group
                 group.branches = [branch]
                 group.min = group.max = 1
-                group.possessive = false
                 group.repeat_finding = nil
                 close_group(group, item.stop, findings)
 
@@ -548,7 +541,7 @@ module Karafka
                     item = branch.items[index]
                     next if item.start < stop && (item.kind != :text || item.max != 1)
 
-                    mark_harmless(findings, (item.start < stop) ? item.to : item.from, branch.to)
+                    mark_harmless(findings, item.from, branch.to)
                     break
                   end
                 end
@@ -1076,8 +1069,7 @@ module Karafka
                   end
 
                 item.nullable ||= item.min.zero?
-                item.absorber = item.max != 0 &&
-                  ((item.any && item.max.nil?) || (item.absorber && item.min <= 1))
+                item.absorber ||= item.any && item.max.nil?
               end
 
               # Builds one finding for an option of the regexp

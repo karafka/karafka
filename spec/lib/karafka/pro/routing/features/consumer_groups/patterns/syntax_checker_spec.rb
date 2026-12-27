@@ -278,6 +278,7 @@ RSpec.describe_current do
     [/foo-a?+/, [], [["?+", "?"]]],
     # It repeats without a limit anyway
     [/(a?+)+b/, [], [["?+", "?"]]],
+    [/(xa?+)+b/, [["?+", "?"]], [["?+", "?"]]],
     [/(a*)?+b/, [], [["?+", "?"]]],
     [/(a*c)?+b/, [["?+", "?"]], [["?+", "?"]]],
     [/(a)?+b/, [["?+", "?"]], [["?+", "?"]]],
@@ -312,6 +313,7 @@ RSpec.describe_current do
     # A lazy `?` between two repetitions: the libcs make the first one optional, unless the
     # second one allows none anyway and absorbs the difference
     [quiet.call("a+?+b"), [["+?", nil]], [["+?+", nil]]],
+    [quiet.call("(a+?{2})?b"), [["+?", nil]], [["+?{2}", nil]]],
     [quiet.call("a+?{2}b"), [["+?", nil]], [["+?{2}", nil]]],
     [quiet.call("a{1,2}?{2,}b"), [["{1,2}?", nil]], [["{1,2}?{2,}", nil]]],
     [quiet.call("a{2,}?{1,2}b"), [["{2,}?", nil]], [["{2,}?{1,2}", nil]]],
@@ -467,6 +469,7 @@ RSpec.describe_current do
     it "expect to report when something has to follow the group" do
       [
         /(foo\d*|bar)x/,
+        /foo\d*x?b/,
         /(foo\d*){2}/,
         /(foo\d*)$/,
         /foo(-\d+)?x/,
@@ -502,19 +505,19 @@ RSpec.describe_current do
     end
 
     it "expect to report when no branch matches every topic" do
-      [/\da|.$/, /\da|x*$/, /\da|.{2}/, /\da|.x/, /\da|x?+./].each do |regexp|
+      [/\da|.$/, /\da|x*$/, /\da|.{2}/, /\da|.x/, /\da|(.x)/, /\da|x?+./].each do |regexp|
         expect(findings(regexp, :classic)).to include(["\\d", "[0-9]"])
       end
     end
 
     it "expect to stay silent next to an atom that matches any run of characters" do
-      [/foo.*\d*$/, /a\d*.*b/, /a.*x*\d*b/, /a(.*)\d*b/, /a(.)+\d*b/, /a.{2,}\d*b/].each do |regexp|
+      [/foo.*\d*$/, /a\d*.*b/, /a.*x*\d*b/, /a(.*)\d*b/, /a(.)+\d*b/, /a.{2,}\d*b/, /a.{1,3}+\d*b/].each do |regexp|
         expect(findings(regexp, :classic)).to eq([])
       end
     end
 
     it "expect to report what such an atom does not cover" do
-      [/a.*\db/, /a.*x\d*b/, /a.?\d*b/, /a(.*){2}x\d*b/, /a.{1,3}\d*b/].each do |regexp|
+      [/a.*\db/, /a.*x\d*b/, /a\d*(x.*)b/, /a.?\d*b/, /a(.*){2}x\d*b/, /a.{1,3}\d*b/].each do |regexp|
         expect(findings(regexp, :classic)).to eq([["\\d", "[0-9]"]])
       end
     end
