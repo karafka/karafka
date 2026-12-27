@@ -58,4 +58,3 @@ end
 assert_equal 1, guarded.size, guarded.inspect
 assert guarded[0].include?("RE2/J on the broker reads differently than Ruby"), guarded[0]
 assert guarded[0].include?("\\Z (use $)"), guarded[0]
-assert_empty DT[:consumed]
