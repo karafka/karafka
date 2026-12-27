@@ -153,7 +153,7 @@ describe_current do
 
   describe "#subscription_groups" do
     context "when no routes are drawn" do
-      it { assert_empty(app_class.subscription_groups) }
+      it { assert_equal({}, app_class.subscription_groups) }
     end
   end
 

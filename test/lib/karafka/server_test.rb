@@ -278,9 +278,19 @@ describe_current do
 
         context "when stdout stalls" do
           let(:stall) { Queue.new }
-          let(:stdout_flush) { -> { stall.pop(timeout: 5) } }
+          let(:flush_threads) { [] }
+          let(:stdout_flush) do
+            lambda do
+              flush_threads << Thread.current
+              stall.pop(timeout: 5)
+            end
+          end
 
-          after { stall << nil }
+          # The released thread still flushes stderr, which the next test may already stub
+          after do
+            stall << nil
+            flush_threads.each { |thread| thread.join(5) }
+          end
 
           it "expect to exit without waiting for the flush to finish" do
             assert_equal 1, forceful_steps.count(:logger)

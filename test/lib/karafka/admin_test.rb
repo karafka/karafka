@@ -498,9 +498,9 @@ describe_current do
 
       args, kwargs = calls.first
 
-      assert_empty args
+      assert_equal [], args
       assert_equal %i[external_client kafka], kwargs.keys.sort
-      assert_empty kwargs[:kafka]
+      assert_equal({}, kwargs[:kafka])
       assert_same external_client, kwargs[:external_client].wrapped
     end
 
