@@ -46,6 +46,12 @@ end
 
 ENDING = SecureRandom.uuid
 
+TOPICS = %W[
+  it-production.#{ENDING}
+  it-us01.production.#{ENDING}
+  it-sandbox.production.#{ENDING}
+].freeze
+
 draw_routes(create_topics: false) do
   pattern(/it-(us([0-9]){2}\.)?production\.#{ENDING}/o) do
     consumer Consumer
@@ -56,9 +62,8 @@ end
 start_karafka_and_wait_until do
   unless @created
     sleep(5)
-    produce_many("it-production.#{ENDING}", DT.uuids(1))
-    produce_many("it-us01.production.#{ENDING}", DT.uuids(1))
-    produce_many("it-sandbox.production.#{ENDING}", DT.uuids(1))
+    TOPICS.each { |topic| Karafka::Admin.create_topic(topic, 1, 1) }
+    TOPICS.each { |topic| produce_many(topic, DT.uuids(1)) }
     @created = true
   end
 

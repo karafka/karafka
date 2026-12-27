@@ -22,10 +22,10 @@ RSpec.describe Karafka::ExecutionMode do
     context "when invalid mode is provided" do
       let(:mode) { :invalid }
 
-      it "raises ArgumentError" do
+      it "raises UnsupportedCaseError" do
         expect { execution_mode }.to raise_error(
-          ArgumentError,
-          "Invalid execution mode: invalid. Valid modes: standalone, embedded, supervisor, swarm"
+          Karafka::Errors::UnsupportedCaseError,
+          "invalid"
         )
       end
     end

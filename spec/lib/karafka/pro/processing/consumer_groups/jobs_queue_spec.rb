@@ -448,6 +448,98 @@ RSpec.describe_current do
       end
     end
 
+    context "when another thread locks async while wait reads the async locks" do
+      let(:probe_state) { { armed: false, calls: 0, blocked: [], readers: [] } }
+
+      # The group id #hash hook fires the probe from inside the @locks[group] lookup of
+      # the read: the only public entry into the read itself. Armed only around #wait,
+      # the calls are the semaphore fetch, the #wait? in_processing, in_waiting and
+      # #locked_async? lookups, then the pinned read (the 5th)
+      let(:group) do
+        state = probe_state
+        jobs_queue = queue
+
+        count = lambda do |object|
+          state[:calls] += 1
+
+          if state[:calls] == 5
+            writer = Thread.new { jobs_queue.lock_async(object, :other, timeout: 100) }
+            state[:readers] << writer
+
+            100.times do
+              break if writer.status == "sleep" || !writer.alive?
+
+              sleep(0.01)
+            end
+
+            state[:blocked] << (writer.status == "sleep")
+          end
+        end
+
+        Object.new.tap do |object|
+          object.define_singleton_method(:hash) do
+            count.call(object) if state[:armed]
+
+            1
+          end
+        end
+      end
+
+      before do
+        queue.register(group)
+        queue.lock_async(group, :keep, timeout: 300)
+      end
+
+      after { probe_state[:readers].each(&:join) }
+
+      it "expect the other thread to wait until the locks read is done" do
+        probe_state[:armed] = true
+        queue.wait(group)
+
+        expect(probe_state[:blocked]).to eq([true])
+      end
+    end
+
+    context "when several threads keep adding async locks while a listener thread waits" do
+      # The JRuby race shape: #wait reads the group locks Hash while #lock_async inserts
+      # into it. MRI's GVL hides the mutation race, so this case is the specs_jruby cover
+      # for the Hash copy itself; the #hash-hook case above pins the lookup on MRI
+      let(:group) { 7 }
+      let(:state) { { stop: false } }
+      let(:threads) { [] }
+
+      before do
+        queue.register(group)
+        queue.lock_async(group, :keep, timeout: 30_000)
+      end
+
+      after do
+        state[:stop] = true
+        queue.clear(group)
+        threads.each { |thread| thread.join(5) if thread.alive? }
+      end
+
+      it "expect the wait loop and the writers to finish without raising" do
+        threads << Thread.new { queue.wait(group) }
+
+        3.times do |index|
+          threads << Thread.new do
+            counter = 0
+
+            until state[:stop]
+              counter += 1
+              queue.lock_async(group, "#{index}-#{counter}", timeout: 1)
+            end
+          end
+        end
+
+        sleep(2)
+        state[:stop] = true
+        queue.unlock_async(group, :keep)
+        threads.each { |thread| expect(thread.join(10)).not_to be_nil }
+      end
+    end
+
     context "when Karafka is stopping and the queue is empty" do
       before { allow(Karafka::App).to receive(:stopping?).and_return(true) }
 
@@ -522,6 +614,22 @@ RSpec.describe_current do
       end
 
       it { expect(queue.statistics).to eq(busy: 2, enqueued: 0, waiting: 0) }
+    end
+  end
+
+  describe "#in_processing" do
+    before { queue << job1 }
+
+    it "expect to return a frozen snapshot" do
+      expect(queue.in_processing).to be_frozen
+    end
+
+    it "expect to return a copy that later enqueued jobs do not change" do
+      snapshot = queue.in_processing
+      queue << job2
+
+      expect(snapshot[2]).to eq([job1])
+      expect(queue.in_processing[2]).to eq([job1, job2])
     end
   end
 

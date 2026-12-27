@@ -36,7 +36,7 @@ module Karafka
       #
       # @return [Array<Resource>] array with resources containing their configuration details
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when a resource name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when a resource name has a null byte
       #
       # @note Even if you request one resource, result will always be an array with resources
       #
@@ -59,7 +59,7 @@ module Karafka
       # @param resources [Resource, Array<Resource>] single resource we want to alter or
       #   list of resources.
       #
-      # @raise [Karafka::Errors::InvalidConfigurationError] when a resource name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when a resource name has a null byte
       #
       # @note This operation is not transactional and can work only partially if some config
       #   options are not valid. Always make sure, your alterations are correct.
@@ -121,9 +121,12 @@ module Karafka
       end
 
       # @param resource_names [Array<String>] resource names to validate
-      # @raise [Karafka::Errors::InvalidConfigurationError] when any of the names has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when any of the names has a null byte
       def validate_resource_names!(resource_names)
-        Contracts::ResourceNames.new.validate!({ resource_names: resource_names })
+        Contracts::ResourceNames.new.validate!(
+          { resource_names: resource_names },
+          Errors::InvalidArgumentError
+        )
       end
     end
   end

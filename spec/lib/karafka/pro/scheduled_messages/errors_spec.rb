@@ -40,4 +40,10 @@ RSpec.describe_current do
 
     specify { expect(error).to be < described_class::BaseError }
   end
+
+  describe "InvalidFlushError" do
+    subject(:error) { described_class::InvalidFlushError }
+
+    specify { expect(error).to be < described_class::BaseError }
+  end
 end
