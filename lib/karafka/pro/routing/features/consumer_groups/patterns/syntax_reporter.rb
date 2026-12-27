@@ -47,6 +47,9 @@ module Karafka
 
                 Karafka::App
                   .subscription_groups
+                  # Share-group topics carry no patterns API, so only consumer groups have
+                  # patterns to check
+                  .select { |group, _| group.consumer_group? }
                   .values
                   .flat_map(&:itself)
                   .flat_map { |subscription_group| subscription_group.topics.to_a }

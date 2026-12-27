@@ -35,6 +35,8 @@ RSpec.describe_current do
 
   let(:consumer_class) { Class.new(Karafka::BaseConsumer) }
 
+  let(:share_consumer_class) { Class.new(Karafka::ShareConsumer) }
+
   before do
     Karafka.monitor.subscribe("routing.pattern.incompatible") { |event| events << event }
   end
@@ -191,6 +193,49 @@ RSpec.describe_current do
 
       expect(events.size).to eq(1)
       expect(events.first[:pattern].regexp).to eq(/bad-\d/)
+    end
+  end
+
+  context "when the routes hold only a share group" do
+    before do
+      sclass = share_consumer_class
+
+      Karafka::App.routes.draw do
+        share_group("share_only") do
+          topic(:plain) { consumer sclass }
+        end
+      end
+    end
+
+    it "expect not to report anything" do
+      reporter.call
+
+      expect(events).to be_empty
+    end
+  end
+
+  context "when a share group is drawn before a consumer group with a pattern" do
+    before do
+      cclass = consumer_class
+      sclass = share_consumer_class
+
+      Karafka::App.routes.draw do
+        share_group("share_first") do
+          topic(:plain) { consumer sclass }
+        end
+
+        consumer_group("patterned_group") do
+          pattern(/bad-\d/) { consumer cclass }
+        end
+      end
+    end
+
+    it "expect to report only the pattern of the consumer group" do
+      reporter.call
+
+      expect(events.size).to eq(1)
+      expect(events.first[:pattern].regexp).to eq(/bad-\d/)
+      expect(events.first[:subscription_group].group.name).to eq("patterned_group")
     end
   end
 
