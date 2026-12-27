@@ -23,13 +23,10 @@ describe_current do
     context "when invalid mode is provided" do
       let(:mode) { :invalid }
 
-      it "raises ArgumentError" do
-        error = assert_raises(ArgumentError) { mode_instance }
+      it "raises UnsupportedCaseError" do
+        error = assert_raises(Karafka::Errors::UnsupportedCaseError) { mode_instance }
 
-        assert_equal(
-          "Invalid connection mode: invalid. Valid modes: subscribe, assign",
-          error.message
-        )
+        assert_equal("invalid", error.message)
       end
     end
 

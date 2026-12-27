@@ -1,0 +1,48 @@
+name: zizmor
+
+# Static analysis of the workflow files for security mistakes: template
+# injection, broad token permissions, persisted checkout credentials,
+# dangerous triggers, unpinned or archived actions, known-vulnerable action
+# versions (https://docs.zizmor.sh/audits/). Findings fail the job and show as
+# annotations on the PR. The weekly run catches advisories published after a
+# workflow last changed.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/**'
+  push:
+    branches: [master]
+    paths:
+      - '.github/**'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  zizmor:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github
+          config: .github/zizmor.yml
+          # Fail the job with PR annotations instead of uploading SARIF, which
+          # needs security-events: write and GitHub Advanced Security on
+          # private repositories.
+          advanced-security: false
+          annotations: true
+          # Pinned so a new zizmor release with new audits cannot fail an
+          # unrelated PR; bump it on purpose and fix what it finds.
+          version: 1.33.1

@@ -51,6 +51,8 @@ jobs:
           - ${{ github.event.inputs.ruby_version || '3.4' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install package dependencies
         run: "[ -e $APT_DEPS ] || sudo apt-get install -y --no-install-recommends $APT_DEPS"
@@ -75,8 +77,9 @@ jobs:
           cache-version: 2
           bundler: 'latest'
 
+      # Unpinned on purpose: this job tests against the latest Bundler
       - name: Install latest Bundler
-        run: |
+        run: | # zizmor: ignore[adhoc-packages]
           gem install bundler --no-document
           gem update --system
           bundle config set without 'tools benchmarks docs'

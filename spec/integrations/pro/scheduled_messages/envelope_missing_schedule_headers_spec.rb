@@ -70,6 +70,7 @@ complete = Karafka::Pro::ScheduledMessages.schedule(
 
   Karafka.producer.produce_sync(proxy)
 rescue Karafka::Errors::InvalidConfigurationError => e
+  assert e.is_a?(Karafka::Errors::InvalidArgumentError)
   DT[:rejected] << missing if e.message.include?("headers")
 end
 
