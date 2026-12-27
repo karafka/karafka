@@ -16,9 +16,9 @@ class ExampleApp < Rails::Application
 end
 
 dummy_boot_file = "#{Tempfile.new.path}.rb"
-# The Railtie picks the wrapper in its `after_initialize` hook, so the persistence flag has to be
-# set before that hook runs. The boot file loads during `initialize!` ahead of it, the same way
-# `karafka server` boots it
+# The Railtie picks the wrapper in its `after_initialize` hook. The boot file loads during
+# `initialize!` ahead of that hook, the same way `karafka server` boots it, so the persistence
+# flag is already set when the Railtie picks the wrapper
 File.write(
   dummy_boot_file,
   <<~BOOT

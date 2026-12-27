@@ -79,8 +79,19 @@ if Karafka.rails?
           app_config = Karafka::App.config
 
           # We need to wrap execution of the core user code with a wrapper in case of Rails, so
-          # the auto-reload works as expected
-          worker_job_call_wrapper = app_config.consumer_persistence ? app.executor : app.reloader
+          # the auto-reload works as expected. When the Karafka setup has not finished yet, the
+          # app may still set `consumer_persistence` in its own `after_initialize` blocks: hooks
+          # run in registration order and this one registers before the app initializers load,
+          # so the choice has to wait until each job runs
+          worker_job_call_wrapper =
+            if Karafka::App.initializing?
+              Karafka::Processing::RailsCallWrapper.new(app.executor, app.reloader)
+            elsif app_config.consumer_persistence
+              app.executor
+            else
+              app.reloader
+            end
+
           app_config.internal.processing.worker_job_call_wrapper = worker_job_call_wrapper
         end
       end
