@@ -97,6 +97,92 @@ RSpec.describe_current do
       end
     end
 
+    context "when samples tie around the p95 position" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        [19, 1, 18, 2, 17, 3, 16, 4, 15, 5, 14, 6, 13, 7, 12, 8, 11, 9, 10, 19].each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(19.0) }
+    end
+
+    context "when Integer and Float samples tie numerically" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        times = [1.0, 1, 2.0, 2, 3.0, 3, 4.0, 4, 5.0, 5, 6.0, 6, 7.0, 7, 8.0, 8, 9.0, 9, 10.0, 10]
+
+        times.each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(10.0) }
+    end
+
+    context "when the sample leaving the full window is the smallest one" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        # The p95 stays on the 1000.0 plateau only when the oldest sample is the one that
+        # leaves the window; deleting the maximum instead drops it to ~50.95
+        times = [0.5] + [1.0] * 188 + [1000.0] * 11 + [1.0]
+
+        times.each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(1000.0) }
+    end
+
+    context "when the sample leaving the full window is the largest one" do
+      let(:message) { build(:messages_message, metadata: build(:messages_metadata)) }
+      let(:messages) { instance_double(m_class, metadata: message.metadata, size: 1) }
+      let(:payload) do
+        { caller: instance_double(c_class, messages: messages, topic: c_topic), time: 0 }
+      end
+      let(:topic) { message.metadata.topic }
+      let(:partition) { 0 }
+
+      before do
+        # The p95 interpolates between the ones and the thousands that remain, so it moves when
+        # the wrong element or the wrong count leaves the window
+        times = [1000.0] * 11 + [1.0] * 189 + [1.0]
+
+        times.each do |time|
+          payload[:time] = time
+          tracker.on_consumer_consumed(event)
+        end
+      end
+
+      it { expect(p95).to be(50.949999999982964) }
+    end
+
     context "when two subscription groups consume the same topic partition" do
       let(:other_group_id) { SecureRandom.hex(6) }
       let(:other_sub_group) do

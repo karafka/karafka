@@ -85,6 +85,19 @@ module Karafka
         activity_manager.active?(:subscription_groups, name)
       end
 
+      # @return [Boolean] true when this subscription group rebalances eagerly
+      # @note librdkafka rejects assignor lists that mix eager and cooperative strategies
+      #   (`rd_kafka_assignor_rebalance_protocol_check`, rdkafka_assignor.c) and the KIP-848
+      #   consumer protocol is always cooperative (`rd_kafka_cgrp_rebalance_protocol`,
+      #   rdkafka_cgrp.c), so the config decides the rebalance protocol without waiting for
+      #   the first rebalance
+      def eager_rebalance?
+        return false if kafka[:"group.protocol"].to_s.casecmp?("consumer")
+        return false if kafka[:"partition.assignment.strategy"].to_s.include?("cooperative")
+
+        true
+      end
+
       # @return [false, Array<String>] names of topics to which we should subscribe or false when
       #   operating only on direct assignments
       #

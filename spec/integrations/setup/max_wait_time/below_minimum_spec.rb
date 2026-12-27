@@ -12,4 +12,4 @@ rescue Karafka::Errors::InvalidConfigurationError => e
   message = e.message
 end
 
-assert message.to_s.include?("needs to be an integer bigger or equal to 10"), message
+assert message.to_s.include?("must be an integer bigger or equal to 10"), message

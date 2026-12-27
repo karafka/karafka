@@ -87,6 +87,23 @@ module Karafka
         end
       end
 
+      # Resumes an expired pause and yields while still holding the lock
+      #
+      # @note A pause started from another thread waits until the block ends. Otherwise its client
+      #   pause could land before the client resume done in the block and be undone by it.
+      # @note The block must not use this tracker, because the lock is not reentrant
+      def resume_expired
+        @mutex.synchronize do
+          return unless @started_at
+          return if @ends_at && monotonic_now < @ends_at
+
+          @started_at = nil
+          @ends_at = nil
+
+          yield
+        end
+      end
+
       # Expires the pause, so it can be considered expired
       def expire
         @mutex.synchronize do

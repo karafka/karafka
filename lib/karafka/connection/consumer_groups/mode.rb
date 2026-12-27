@@ -26,7 +26,7 @@ module Karafka
         private_constant :MODES
 
         # @param mode [Symbol] initial connection mode (defaults to :subscribe)
-        # @raise [ArgumentError] when invalid mode is provided
+        # @raise [Errors::UnsupportedCaseError] when invalid mode is provided
         def initialize(mode = :subscribe)
           self.mode = mode
         end
@@ -59,15 +59,12 @@ module Karafka
         private
 
         # @param new_mode [Symbol] the new connection mode to set
-        # @raise [ArgumentError] when invalid mode is provided
+        # @raise [Errors::UnsupportedCaseError] when invalid mode is provided
         def mode=(new_mode)
           if MODES.include?(new_mode)
             @mode = new_mode
           else
-            raise(
-              ArgumentError,
-              "Invalid connection mode: #{new_mode}. Valid modes: #{MODES.join(", ")}"
-            )
+            raise(Errors::UnsupportedCaseError, new_mode)
           end
         end
       end
