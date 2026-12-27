@@ -73,8 +73,10 @@ RSpec.describe_current do
     [/t\a/, [["\\a", nil]], []],
     [/t\f/, [["\\f", nil]], []],
     [/t\v/, [["\\v", nil]], []],
+    [/t\r/, [["\\r", nil]], []],
+    [/t\t/, [["\\t", nil]], []],
     [/t\x41/, [["\\x", nil]], []],
-    # Property escapes: glibc rejects every one of them, RE2/J only the POSIX-style names
+    # Property escapes: glibc rejects every one of them, RE2/J the POSIX-style names
     [/t\p{L}/, [["\\p", nil]], []],
     [/t\P{L}/, [["\\P", nil]], []],
     [/t\p{Lu}/, [["\\p", nil]], []],
@@ -98,15 +100,38 @@ RSpec.describe_current do
     [Regexp.new("[\\H]"), [["\\H in []", nil]], [["\\H in []", nil]]],
     [Regexp.new("[\\n]"), [["\\n in []", nil]], []],
     [Regexp.new("[\\a]"), [["\\a in []", nil]], []],
+    [Regexp.new("[\\f]"), [["\\f in []", nil]], []],
+    [Regexp.new("[\\r]"), [["\\r in []", nil]], []],
+    [Regexp.new("[\\t]"), [["\\t in []", nil]], []],
+    [Regexp.new("[\\v]"), [["\\v in []", nil]], []],
+    [Regexp.new("[\\x41]"), [["\\x in []", nil]], []],
+    [Regexp.new("[\\056]"), [["\\0 in []", nil]], []],
+    [Regexp.new("[\\S]"), [["\\S in []", nil]], []],
     # A `]` right after `[` is a member of the class, so the `\d` below is still inside it
     [quiet.call("[]\\d]"), [["\\d in []", "0-9"]], []],
     [Regexp.new("[\\p{L}]"), [["\\p in []", nil]], []],
     [Regexp.new("[\\p{Alnum}]a"), [["\\p in []", nil]], [["\\p{Alnum} in []", nil]]],
+    [Regexp.new("[\\P{Alpha}]a"), [["\\P in []", nil]], [["\\P{Alpha} in []", nil]]],
     # Backreferences: glibc reads them the way Ruby does, RE2/J rejects them
     [/(a)\1/, [], [["\\1", nil]]],
     [/(a)(b)\2/, [], [["\\2", nil]]],
-    # An octal escape: glibc reads it as a backreference and rejects it, RE2/J reads it as Ruby
+    [/(a)(a)(a)(a)(a)(a)(a)(a)\8/, [], [["\\8", nil]]],
+    # Octal escapes: RE2/J reads them as Ruby, glibc takes the first digit as a backreference
+    # and inside a bracket class all of them as plain members
+    [/a\56b/, [["\\56", nil]], []],
+    [/(a)\11/, [["\\11", nil]], []],
+    [/\77/, [["\\77", nil]], []],
     [/\101/, [["\\101", nil]], []],
+    [/\1011/, [["\\101", nil]], []],
+    [/\618/, [["\\61", nil]], []],
+    [Regexp.new("[\\56]"), [["\\56 in []", nil]], []],
+    [Regexp.new("[\\77]"), [["\\77 in []", nil]], []],
+    [Regexp.new("[\\101]"), [["\\101 in []", nil]], []],
+    # RE2/J rejects an escape of one digit inside a bracket class
+    [Regexp.new("[\\1]"), [["\\1 in []", nil]], [["\\1 in []", nil]]],
+    [Regexp.new("[\\7]"), [["\\7 in []", nil]], [["\\7 in []", nil]]],
+    [Regexp.new("[\\8]"), [], [["\\8 in []", nil]]],
+    [Regexp.new("[\\9]"), [], [["\\9 in []", nil]]],
     # POSIX classes: glibc rejects its GNU extensions and every negated class
     [/[[:alpha:]]/, [], []],
     [/[[:alpha:]\d]/, [["\\d in []", "0-9"]], []],
@@ -132,6 +157,7 @@ RSpec.describe_current do
     # A comment group: both engines reject it and its text is not pattern
     [/(?#c)a/, [["(?#", "remove the comment"]], [["(?#", "remove the comment"]]],
     [/(?#\d)a/, [["(?#", "remove the comment"]], [["(?#", "remove the comment"]]],
+    [/(?#\)\h)a/, [["(?#", "remove the comment"]], [["(?#", "remove the comment"]]],
     # An empty match and a conditional group: both engines reject them
     [/(?~ab)/, [["(?~", nil]], [["(?~", nil]]],
     [/(a)?(?(1)b|d)/, [["(?(", nil]], [["(?(", nil]]],
@@ -162,7 +188,7 @@ RSpec.describe_current do
     [/a{0}?b/, [], []],
     [/a{0,3}?b/, [], []],
     [/a{,3}?b/, [], [["{,3}", "{0,3}"]]],
-    # Possessive quantifiers: RE2/J rejects them all. glibc reads `?+` as `(x?)+`, which
+    # Possessive quantifiers: RE2/J has none of them. glibc reads `?+` as `(x?)+`, which
     # matches topics Ruby does not, so it is reported on classic too; the others are not
     [/a*+b/, [], [["*+", "*"]]],
     [/a++b/, [], [["++", "+"]]],
@@ -173,13 +199,30 @@ RSpec.describe_current do
     [/a{2,3}+b/, [], [["{2,3}+", "(x{2,3})+"]]],
     [/a{,3}b/, [], [["{,3}", "{0,3}"]]],
     [/a{,3}+b/, [], [["{,3}", "{0,3}"], ["{,3}+", "(x{0,3})+"]]],
-    # Stacked repetitions: RE2/J rejects the nesting, glibc reads the pair the way Ruby does
+    # Stacked repetitions: RE2/J rejects the nesting. glibc reads two plain operators in a
+    # row the way Ruby does
     [quiet.call("a**"), [], [["**", nil]]],
     [quiet.call("a+*b"), [], [["+*", nil]]],
     [quiet.call("a?*b"), [], [["?*", nil]]],
     [quiet.call("a*{2}"), [], [["*{2}", nil]]],
     [quiet.call("a{2}*"), [], [["{2}*", nil]]],
     [quiet.call("a{2}{2}"), [], [["{2}{2}", nil]]],
+    [quiet.call("a{1,2}{2}"), [], [["{1,2}{2}", nil]]],
+    [quiet.call("a*?{2}"), [], [["*?{2}", nil]]],
+    [quiet.call("a{2}{2,}"), [], [["{2}{2,}", nil]]],
+    [quiet.call("a{2}{2,3}"), [], [["{2}{2,3}", nil]]],
+    # `{,n}` is text for RE2/J, so it nests nothing there
+    [quiet.call("a*{,2}"), [], [["{,2}", "{0,2}"]]],
+    # A lazy `?` between the two still makes the first one optional for glibc, unless the second
+    # one allows none anyway
+    [quiet.call("a+?+b"), [["+?", nil]], [["+?+", nil]]],
+    [quiet.call("a+?{2}b"), [["+?", nil]], [["+?{2}", nil]]],
+    [quiet.call("a{1,2}?{2,}b"), [["{1,2}?", nil]], [["{1,2}?{2,}", nil]]],
+    [quiet.call("a{2,}?{1,2}b"), [["{2,}?", nil]], [["{2,}?{1,2}", nil]]],
+    [quiet.call("a+?*b"), [], [["+?*", nil]]],
+    [quiet.call("a+??b"), [], [["+??", nil]]],
+    [quiet.call("a+?{0,2}b"), [], [["+?{0,2}", nil]]],
+    [quiet.call("a*?+b"), [], [["*?+", nil]]],
     [/a{0,3}b/, [], []],
     [/a{1,}b/, [], []],
     # Options that never leave Ruby
@@ -216,6 +259,14 @@ RSpec.describe_current do
   end
 
   describe "#call" do
+    %w[
+      Alnum Alpha Blank Cntrl Digit Graph Lower Print Punct Space Upper XDigit Word ASCII
+    ].each do |name|
+      it "expect to report the #{name} property on the consumer protocol" do
+        expect(findings(Regexp.new("\\p{#{name}}"), :consumer)).to eq([["\\p{#{name}}", nil]])
+      end
+    end
+
     context "when the source holds two different findings" do
       it "expect to report them in the order they appear" do
         expect(findings(/(?=a)\d/, :classic)).to eq([["(?=", nil], ["\\d", "[0-9]"]])
@@ -248,6 +299,18 @@ RSpec.describe_current do
             ["/i", "spell both cases, e.g. [Aa]"]
           ]
         )
+      end
+    end
+
+    context "when an escape starts with a digit that no octal number has" do
+      it "expect to report the first digit on the consumer protocol" do
+        expect(findings(/\81/, :consumer)).to eq([["\\8", nil]])
+      end
+    end
+
+    context "when a lazy repetition has a lower limit with a leading zero" do
+      it "expect to report it on the classic protocol" do
+        expect(findings(/a{01,2}?b/, :classic)).to eq([["{01,2}?", "{01,2}"]])
       end
     end
 

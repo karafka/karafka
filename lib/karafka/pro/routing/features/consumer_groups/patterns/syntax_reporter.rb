@@ -50,7 +50,7 @@ module Karafka
                   .values
                   .flat_map(&:itself)
                   .flat_map { |subscription_group| subscription_group.topics.to_a }
-                  .select { |topic| topic.patterns.active? && topic.patterns.matcher? }
+                  .select { |topic| topic.patterns.matcher? }
                   .uniq { |topic| topic.patterns.pattern }
                   .each { |topic| report(checker, topic) }
               end

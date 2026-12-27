@@ -72,7 +72,8 @@ module Karafka
               CONSUMER_FLAGS = %w[i m].freeze
 
               # POSIX-style property names RE2/J rejects while Ruby reads them as the class it
-              # names. RE2/J accepts the Unicode categories (`\p{L}`, `\p{Greek}`) like Ruby does
+              # names. RE2/J rejects more of the names Ruby accepts, like `\p{Letter}` or
+              # `\p{lu}`: those are not reported
               POSIX_PROPERTIES = %w[
                 ALNUM ALPHA BLANK CNTRL DIGIT GRAPH LOWER PRINT PUNCT SPACE UPPER XDIGIT WORD
                 ASCII
@@ -226,13 +227,11 @@ module Karafka
                 when *CLASSIC_SAFE
                   nil
                 when /[1-9]/
-                  if char < "8" && scanner.match?(/[0-7]{2}/)
-                    # glibc reads `\101` as a backreference and rejects it, RE2/J reads it as
-                    # the octal escape Ruby means. Consume the digits to report the whole escape
-                    octal = "#{char}#{scanner.getch}#{scanner.getch}"
+                  if (octal = scan_octal(scanner, char))
+                    # glibc has no octal escapes: it takes the first digit as a backreference
                     add(findings, protocol, "\\#{octal}", :classic)
                   else
-                    # a backreference: glibc reads it as Ruby does, RE2/J rejects it
+                    # A backreference: glibc reads it as Ruby does, RE2/J rejects it
                     add(findings, protocol, "\\#{char}", :consumer)
                   end
                 when /[a-z0-9]/i
@@ -243,23 +242,37 @@ module Karafka
                 end
               end
 
+              # Consumes the rest of an octal escape of two or three digits. RE2/J reads those the
+              # way Ruby does, but rejects an escape of one digit. In a pattern with ten or more
+              # groups Ruby can read `\10` as a backreference: that stays silent on `consumer`
+              #
+              # @param scanner [StringScanner] scanner placed right after the first digit
+              # @param char [String] the first digit
+              # @return [String, nil] all the digits or nil when it is not such an escape
+              def scan_octal(scanner, char)
+                return unless char.match?(/[1-7]/) && (rest = scanner.scan(/[0-7]{1,2}/))
+
+                "#{char}#{rest}"
+              end
+
               # Reads a `\p{}` or `\P{}` and reports what an engine reads differently
               #
-              # glibc rejects every property escape, so the classic report keeps the bare
-              # escape. RE2/J only rejects the POSIX-style names, so the consumer report names
-              # the one it found and stays silent on the Unicode categories it reads as Ruby does
+              # glibc has no property escapes, so the classic report keeps the bare escape. RE2/J
+              # rejects some because of the name, so the consumer report has the name. Only the
+              # POSIX-style names are reported there
               #
               # @param scanner [StringScanner] scanner placed right after the `\p` or `\P`
               # @param char [String] `p` or `P`
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param findings [Array<Hash>] findings collector
-              def check_property(scanner, char, protocol, findings)
-                add(findings, protocol, "\\#{char}", :classic)
+              # @param place [String] what the report says about the place of the escape
+              def check_property(scanner, char, protocol, findings, place = "")
+                add(findings, protocol, "\\#{char}#{place}", :classic)
 
                 return unless (body = scanner.check(/\{\^?[a-zA-Z]+\}/))
                 return unless POSIX_PROPERTIES.include?(body.delete("{}^").upcase)
 
-                add(findings, protocol, "\\#{char}#{body}", :consumer)
+                add(findings, protocol, "\\#{char}#{body}#{place}", :consumer)
               end
 
               # Reads an escape inside a bracket class
@@ -294,12 +307,16 @@ module Karafka
                     suggestion: "put - last in the class"
                   )
                 when "p", "P"
-                  add(findings, protocol, "\\#{char} in []", :classic)
-
-                  return unless (body = scanner.check(/\{\^?[a-zA-Z]+\}/))
-                  return unless POSIX_PROPERTIES.include?(body.delete("{}^").upcase)
-
-                  add(findings, protocol, "\\#{char}#{body} in []", :consumer)
+                  check_property(scanner, char, protocol, findings, " in []")
+                when /[1-7]/
+                  if (octal = scan_octal(scanner, char))
+                    add(findings, protocol, "\\#{octal} in []", :classic)
+                  else
+                    add(findings, protocol, "\\#{char} in []", :classic, :consumer)
+                  end
+                when "8", "9"
+                  # Ruby takes it as the digit and RE2/J rejects it
+                  add(findings, protocol, "\\#{char} in []", :consumer)
                 when *CONSUMER_CLASS_SAFE
                   add(findings, protocol, "\\#{char} in []", :classic)
                 when /[a-z0-9]/i
@@ -443,20 +460,29 @@ module Karafka
                 mode = scanner.scan(/[?+]/)
 
                 # A second repetition operator right after this one: RE2/J rejects the nesting.
-                # glibc reads the pair the way Ruby does, so only the consumer protocol is
-                # reported. `{,n}` as the second operator is text for RE2/J, so it nests nothing.
+                # glibc reads two plain operators in a row the way Ruby does. `{,n}` as the second
+                # operator is text for RE2/J, so it nests nothing.
                 # Look ahead without consuming: the operator is scanned on its own next
                 if (stacked = scanner.check(/[*?+]/) || scanner.check(/\{\d+(?:,\d*)?\}/))
                   add(findings, protocol, "#{repeat}#{mode}#{stacked}", :consumer)
+
+                  # The lazy `?` still makes the repetition optional for glibc, which shows unless
+                  # the second operator allows none. There is no advice, because dropping the `?`
+                  # can leave a possessive `++`
+                  if mode == "?" && mandatory?(repeat) && !stacked.match?(/\A(?:[*?]|\{0)/)
+                    add(findings, protocol, "#{repeat}?", :classic)
+                  end
+
                   return
                 end
 
                 return unless mode
 
                 if mode == "+"
-                  # RE2/J has no possessive quantifiers and rejects them all. glibc reads `?+`
-                  # as `(x?)+`, which matches topics Ruby does not, so it is reported on classic
-                  # too. The other possessive forms are not reported on classic
+                  # RE2/J has no possessive quantifiers and rejects them, except that it reads
+                  # `{,n}` as text. glibc reads `?+` as `(x?)+`, which matches topics Ruby does
+                  # not, so it is reported on classic too. The other possessive forms are not
+                  # reported on classic
                   if repeat == "?"
                     add(findings, protocol, "?+", :classic, :consumer, suggestion: "?")
                   elsif repeat.start_with?("{")

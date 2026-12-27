@@ -70,7 +70,9 @@ end
 
 Karafka::Embedded.start
 
-sleep(0.1) until DT[:consumed].uniq.size >= 2 && DT[:reports].any?
+deadline = Time.now + 60
+
+sleep(0.1) until (DT[:consumed].uniq.size >= 2 && DT[:reports].any?) || Time.now > deadline
 
 Karafka::Embedded.stop
 

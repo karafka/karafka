@@ -83,6 +83,16 @@ RSpec.describe_current do
       monitor.instrument("app.running", caller: self, server_id: "x")
     end
 
+    it "expect not to report again on running when the report on warmup raised" do
+      expect(reporter).to receive(:call).once.and_raise(StandardError)
+
+      described_class.post_setup(config)
+
+      expect { monitor.instrument("app.before_warmup", caller: self) }.to raise_error(StandardError)
+
+      monitor.instrument("app.running", caller: self, server_id: "x")
+    end
+
     it "expect a second setup with the same monitor to report only once" do
       expect(reporter).to receive(:call).once
 

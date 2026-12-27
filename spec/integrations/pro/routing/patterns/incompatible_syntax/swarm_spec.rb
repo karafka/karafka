@@ -67,12 +67,12 @@ end
 lines = []
 
 start_karafka_and_wait_until(mode: :swarm) do
-  line = READER.gets
-  lines << line.chomp if line
+  # A plain `gets` would block past the time limit of the wait when no line arrives
+  lines << READER.gets.chomp if READER.wait_readable(0)
   lines.grep(/^running:/).map { |line| line.split(":").last }.uniq.size >= 2
 end
 
-reports = lines.grep(/^report:/).map { |line| line.split(":").last }.uniq
+reports = lines.grep(/^report:/).map { |line| line.split(":").last }
 running = lines.grep(/^running:/).map { |line| line.split(":").last }.uniq
 
 assert_equal [Process.pid.to_s], reports
