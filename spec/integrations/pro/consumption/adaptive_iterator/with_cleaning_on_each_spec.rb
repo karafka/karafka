@@ -42,8 +42,8 @@ class Consumer < Karafka::BaseConsumer
       DT[:offsets] << message.offset
     end
 
-    # Append per batch: the iterator can split these messages across batches, so assigning the
-    # flags here would keep only the last batch and leave the earlier ones unchecked.
+    # Append per batch: the messages can arrive in more than one poll, so assigning the flags
+    # here would keep only the last batch and leave the earlier ones unchecked.
     messages.each { |message| DT[:cleaned] << message.cleaned? }
   end
 end
