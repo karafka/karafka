@@ -23,7 +23,7 @@
 #   for the purpose of providing contextual help to Karafka users
 #
 # Receipt, viewing, or possession of this software does not convey or
-# imply any license or right beyond what is expressly stated above.
+# imply any license or right beyond those expressly stated above.
 #
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
@@ -41,11 +41,11 @@ RSpec.describe_current do
     instance
   end
 
-  let(:ai_settings) { { active: true } }
+  let(:adi_settings) { { active: true } }
 
   let(:topic) do
     build(:routing_subscription_group).topics.first.tap do |topic|
-      topic.adaptive_iterator(**ai_settings)
+      topic.adaptive_iterator(**adi_settings)
     end
   end
 
@@ -85,10 +85,10 @@ RSpec.describe_current do
     marks = marked
     sks = seeks
     allow(client).to receive(:mark_as_consumed) do |message, _|
-      marks << [:async, message.offset] || true
+      marks << [:async, message.offset]
     end
     allow(client).to receive(:mark_as_consumed!) do |message, _|
-      marks << [:sync, message.offset] || true
+      marks << [:sync, message.offset]
     end
     allow(client).to receive(:seek) { |message| sks << message.offset }
     coordinator.start(messages)
@@ -120,7 +120,7 @@ RSpec.describe_current do
     end
 
     context "when the Cleaner clean: keyword is passed with clean_after_yielding disabled" do
-      let(:ai_settings) { { active: true, clean_after_yielding: false } }
+      let(:adi_settings) { { active: true, clean_after_yielding: false } }
       let(:body) { ->(consumer) { consumer.each(clean: true) { |message| consumer.seen << message.offset } } }
 
       it "processes every message and cleans it through the forwarded keyword" do

@@ -23,7 +23,7 @@
 #   for the purpose of providing contextual help to Karafka users
 #
 # Receipt, viewing, or possession of this software does not convey or
-# imply any license or right beyond what is expressly stated above.
+# imply any license or right beyond those expressly stated above.
 #
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
