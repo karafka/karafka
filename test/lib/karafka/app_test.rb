@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:app_class) { described_class }
+describe_current do
+  let(:app_class) { described_class }
 
   describe "#consumer_groups" do
     let(:builder) { described_class.config.internal.routing.builder }
 
     it "returns consumer_groups builder" do
-      expect(app_class.consumer_groups).to eq builder
+      assert_equal builder, app_class.consumer_groups
     end
   end
 
@@ -26,12 +26,12 @@ RSpec.describe_current do
         share_group("sg") { topic(:b) { consumer sclass } }
       end
 
-      expect(app_class.share_groups.map(&:name)).to eq(%w[sg])
-      expect(app_class.share_groups).to all(be_share_group)
+      assert_equal %w[sg], app_class.share_groups.map(&:name)
+      assert_predicate app_class.share_groups.first, :share_group?
     end
 
     it "is empty when no share groups are defined" do
-      expect(app_class.share_groups).to eq([])
+      assert_equal [], app_class.share_groups
     end
   end
 
@@ -41,13 +41,15 @@ RSpec.describe_current do
       env
     ].each do |delegation|
       describe "##{delegation}" do
-        let(:return_value) { double }
+        let(:return_value) { Object.new }
 
-        before { allow(Karafka).to receive(delegation).and_return(return_value) }
+        let(:calls) { [] }
+
+        before { Karafka.stubs(delegation).with { |*args| calls << args }.returns(return_value) }
 
         it "expect to delegate #{delegation} method to Karafka module" do
-          expect(app_class.public_send(delegation)).to eq return_value
-          expect(Karafka).to have_received(delegation)
+          assert_equal return_value, app_class.public_send(delegation)
+          assert_equal 1, calls.size
         end
       end
     end
@@ -61,18 +63,24 @@ RSpec.describe_current do
       done?
     ].each do |delegation|
       describe "##{delegation}" do
-        let(:return_value) { double }
+        let(:return_value) { Object.new }
+
+        let(:calls) { [] }
 
         before do
-          allow(described_class.config.internal.status)
-            .to receive(delegation)
-            .and_return(return_value)
+          described_class
+            .config
+            .internal
+            .status
+            .stubs(delegation)
+            .with { |*args| calls << args }
+            .returns(return_value)
         end
 
         it "expect to delegate #{delegation} method to Karafka module" do
-          expect(app_class.public_send(delegation)).to eq return_value
+          assert_equal return_value, app_class.public_send(delegation)
 
-          expect(described_class.config.internal.status).to have_received(delegation)
+          assert_equal 1, calls.size
         end
       end
     end
@@ -80,11 +88,11 @@ RSpec.describe_current do
 
   describe "#declaratives" do
     it "returns a Declaratives::Builder" do
-      expect(app_class.declaratives).to be_a(Karafka::Declaratives::Builder)
+      assert_kind_of Karafka::Declaratives::Builder, app_class.declaratives
     end
 
     it "returns the same builder instance on repeated calls" do
-      expect(app_class.declaratives).to equal(app_class.declaratives)
+      assert_same app_class.declaratives, app_class.declaratives
     end
 
     context "with standalone draw DSL" do
@@ -104,16 +112,16 @@ RSpec.describe_current do
 
       it "creates topic declarations" do
         topics = app_class.declaratives.topics
-        expect(topics.size).to eq(2)
+        assert_equal 2, topics.size
         names = topics.map(&:name)
-        expect(names).to contain_exactly("orders", "events")
+        assert_equal %w[events orders], names.sort
       end
 
       it "stores topic configuration correctly" do
         orders = app_class.declaratives.find_topic(:orders)
-        expect(orders.partitions).to eq(10)
-        expect(orders.replication_factor).to eq(3)
-        expect(orders.details).to eq("retention.ms": 604_800_000)
+        assert_equal 10, orders.partitions
+        assert_equal 3, orders.replication_factor
+        assert_equal({ "retention.ms": 604_800_000 }, orders.details)
       end
     end
 
@@ -137,17 +145,17 @@ RSpec.describe_current do
         standalone = app_class.declaratives.find_topic(:standalone_topic)
         routed = app_class.declaratives.find_topic(:routed_topic)
 
-        expect(standalone).not_to be_nil
-        expect(routed).not_to be_nil
-        expect(standalone.partitions).to eq(20)
-        expect(routed.partitions).to eq(5)
+        refute_nil standalone
+        refute_nil routed
+        assert_equal 20, standalone.partitions
+        assert_equal 5, routed.partitions
       end
     end
   end
 
   describe "#subscription_groups" do
     context "when no routes are drawn" do
-      it { expect(app_class.subscription_groups).to eq({}) }
+      it { assert_empty(app_class.subscription_groups) }
     end
   end
 
@@ -155,13 +163,11 @@ RSpec.describe_current do
     let(:assignments) { rand }
 
     before do
-      allow(Karafka::Instrumentation::AssignmentsTracker.instance)
-        .to receive(:current)
-        .and_return(assignments)
+      Karafka::Instrumentation::AssignmentsTracker.instance.stubs(:current).returns(assignments)
     end
 
     it "expect to delegate to the assignments tracker" do
-      expect(app_class.assignments).to eq(assignments)
+      assert_equal assignments, app_class.assignments
     end
   end
 end
