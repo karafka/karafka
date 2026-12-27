@@ -141,7 +141,7 @@ start_karafka_and_wait_until do
     end
 end
 
-other.join
+assert !other.join(60).nil?
 
 # Without a rebalance callback inside of a drain, this spec would not test anything
 assert !DT[:in_drain_callbacks].empty?

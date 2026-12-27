@@ -88,7 +88,7 @@ start_karafka_and_wait_until do
     end
 end
 
-other.join
+assert !other.join(60).nil?
 
 # The second consumer really took some partitions over
 assert DT[:other].values.sum(&:size).positive?

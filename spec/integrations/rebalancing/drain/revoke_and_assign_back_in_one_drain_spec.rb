@@ -114,7 +114,7 @@ start_karafka_and_wait_until do
     end
 end
 
-other.join
+assert !other.join(60).nil?
 
 # Without the drain hook running, this spec would not test anything
 assert DT.key?(:drained)

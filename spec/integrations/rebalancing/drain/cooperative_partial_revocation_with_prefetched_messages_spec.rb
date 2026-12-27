@@ -93,7 +93,7 @@ start_karafka_and_wait_until do
     end
 end
 
-other.join
+assert !other.join(60).nil?
 
 taken_over = DT[:other].reject { |_, offsets| offsets.empty? }.keys
 

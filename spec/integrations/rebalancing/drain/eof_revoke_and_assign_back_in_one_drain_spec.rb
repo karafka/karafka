@@ -59,6 +59,9 @@ end
 
 class Consumer < Karafka::BaseConsumer
   def consume
+    # An eof that comes together with messages does not trigger `#eofed`
+    DT[:eofed] << partition if eofed?
+
     messages.each do |message|
       return unless mark_as_consumed!(message)
 
@@ -144,8 +147,8 @@ start_karafka_and_wait_until do
     end
 end
 
-other.join
-trickle.join
+assert !other.join(60).nil?
+assert !trickle.join(60).nil?
 
 # Without a revocation and an assignment inside of one drain, this spec would not test anything
 assert DT.key?(:drained)
