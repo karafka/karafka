@@ -120,7 +120,7 @@ RSpec.describe_current do
     [/\618/, [["\\61", nil]], [["\\61", nil]]],
     [/\056/, [["\\0", nil]], []],
     # Shorthands inside a bracket class, where glibc takes the backslash as a member. The safe
-    # form of `\D` and `\W` depends on the rest of the class, so they have none
+    # form of `\D`, `\W` and `\H` depends on the rest of the class, so they have none
     [/tenant-[^\d].*/, [["\\d in []", "0-9"]], []],
     [Regexp.new("[\\d]"), [["\\d in []", "0-9"]], []],
     [Regexp.new("[\\D]"), [["\\D in []", nil]], []],
@@ -130,7 +130,7 @@ RSpec.describe_current do
     [Regexp.new("[\\s]"), [["\\s in []", nil]], []],
     [Regexp.new("[\\S]"), [["\\S in []", nil]], []],
     [Regexp.new("[\\h]"), [["\\h in []", "0-9a-fA-F"]], [["\\h in []", "0-9a-fA-F"]]],
-    [Regexp.new("[\\H]"), [["\\H in []", "^0-9a-fA-F"]], [["\\H in []", "^0-9a-fA-F"]]],
+    [Regexp.new("[\\H]"), [["\\H in []", nil]], [["\\H in []", nil]]],
     [Regexp.new("[\\b]"), [["\\b in []", nil]], [["\\b in []", nil]]],
     [Regexp.new("[\\n]"), [["\\n in []", nil]], []],
     [Regexp.new("[\\a]"), [["\\a in []", nil]], []],
@@ -182,6 +182,7 @@ RSpec.describe_current do
     # Dashes and brackets inside a bracket class
     [Regexp.new("[a\\-z]"), [["\\- in []", "put - last in the class"]], []],
     [Regexp.new("[a\\-]"), [], []],
+    [quiet.call("[a\\-\\-]"), [], []],
     [Regexp.new("[a\\.]"), [], []],
     [Regexp.new("[a\\_x]"), [], []],
     [Regexp.new("[a\\\\]"), [], []],
@@ -235,21 +236,51 @@ RSpec.describe_current do
     # character where `.` needs one, and with the end anchor right after, an optional
     # repetition of the whole source matches the same topics as a mandatory one
     [/.+?/, [], []],
+    [/(.+?)/, [], []],
+    [/(.)+?/, [], []],
+    [/^(.+?)$/, [], []],
+    [/foo|.+?/, [], []],
+    [/^.+?|foo/, [], []],
+    [/(foo|.+?)$/, [], []],
+    [/(a|b)+?$/, [], []],
+    [/^a+?$|b/, [], []],
+    [/.{2,}?/, [["{2,}?", "{2,}"]], []],
+    [/.{1,3}?$/, [], []],
+    [/(a.){1,3}?$/, [], []],
+    [/.{1,3}?(ab)*$/, [["{1,3}?", "{1,3}"]], []],
+    [/(a+?){2}$/, [["+?", "+"]], []],
+    [/b|a+?$/, [["+?", "+"]], []],
+    # The subscription is anchored only at its first branch, so the `^` counts here
+    [/b|^a+?$/, [], []],
     [/.+?$/, [], []],
     [/a+?$/, [], []],
     [/.+?b/, [["+?", "+"]], []],
     [/x*a+?$/, [["+?", "+"]], []],
     # A repeat of the group around a lazy quantifier hides its difference, unless something
     # in the group needs a character after it
-    [/(a+?)*b/, [], []],
     [/(a+?)?b/, [], []],
+    [/((a+?))?b/, [], []],
+    [/(a+?|)b/, [], []],
+    [/(a+?|x)?b/, [], []],
+    [/((a+?){2})?b/, [["+?", "+"]], []],
+    [/(xa+?)?b/, [["+?", "+"]], []],
+    # The repeated atom can match nothing, so making it optional changes nothing
+    [/(a?){1,2}?b/, [], []],
+    [/(a|b*){2,3}?c/, [], []],
     [/(a+?x)*b/, [["+?", "+"]], []],
     [/(a+?)b/, [["+?", "+"]], []],
-    # Possessive quantifiers: RE2/J has none of them. The libcs read a possessive marker as a
-    # plain repeat of the same atom, which matches the same topics
+    # Possessive quantifiers: RE2/J has none of them. The libcs read the marker as a plain
+    # repeat of the repeated atom, so an atom that `?` allows once can match many times
     [/a*+b/, [], [["*+", "*"]]],
     [/a++b/, [], [["++", "+"]]],
-    [/a?+b/, [], [["?+", "?"]]],
+    [/a?+b/, [["?+", "?"]], [["?+", "?"]]],
+    [/a?+.+/, [["?+", "?"]], [["?+", "?"]]],
+    [/foo-a?+/, [], [["?+", "?"]]],
+    # It repeats without a limit anyway
+    [/(a?+)+b/, [], [["?+", "?"]]],
+    [/(a*)?+b/, [], [["?+", "?"]]],
+    [/(a*c)?+b/, [["?+", "?"]], [["?+", "?"]]],
+    [/(a)?+b/, [["?+", "?"]], [["?+", "?"]]],
     # `{n}+` and `{n,m}+`: Ruby reads them as a repetition of a repetition, so the safe form
     # keeps that shape
     [/a{2}+b/, [], [["{2}+", "(x{2})+"]]],
@@ -261,6 +292,9 @@ RSpec.describe_current do
     # libcs read the repeat it spells
     [/a{01}b/, [], [["{01}", "{1}"]]],
     [/a{0,02}b/, [], [["{0,02}", "{0,2}"]]],
+    [/a{01,}b/, [], [["{01,}", "{1,}"]]],
+    [/a{00,}b/, [], [["{00,}", "{0,}"]]],
+    [/a{1,00012}b/, [], [["{1,00012}", "{1,12}"]]],
     # Stacked repetitions: RE2/J rejects the nesting. The libcs read two plain operators in a
     # row the way Ruby does
     [quiet.call("a**"), [], [["**", nil]]],
@@ -330,8 +364,8 @@ RSpec.describe_current do
   describe "on a musl host" do
     subject(:checker) { described_class.new(musl: true) }
 
-    # musl reads the shorthands outside a bracket class the way Ruby does, except `\v` and the
-    # word boundaries. Every other classic row holds on musl too
+    # musl reads the shorthands outside a bracket class the way Ruby does, except `\v`. Every
+    # other classic row holds on musl too
     [
       [/\d/, [], []],
       [/\D/, [], []],
@@ -343,8 +377,8 @@ RSpec.describe_current do
       [/t\r/, [], []],
       [/t\t/, [], []],
       [/t\v/, [["\\v", nil]], []],
-      [/\b/, [["\\b", nil]], []],
-      [/\B/, [["\\B", nil]], []],
+      [/foo\b/, [], []],
+      [/foo\B/, [], []],
       [/(a)\1/, [["\\1", nil]], []],
       [/\12/, [["\\12", nil]], []],
       [/a{,2}/, [["{,2}", "{0,2}"]], []],
@@ -362,6 +396,21 @@ RSpec.describe_current do
         it "expect to report what the classic protocol reads differently" do
           expect(findings(regexp, :classic)).to eq(classic)
         end
+      end
+    end
+  end
+
+  describe "with the libc of the host" do
+    # The only thing that decides which libc an app gets checked against
+    {
+      "linux-musl" => [],
+      "linux-gnu" => [["\\d", "[0-9]"]],
+      "darwin25" => [["\\d", "[0-9]"]]
+    }.each do |host_os, expected|
+      it "expect to follow #{host_os}" do
+        stub_const("RbConfig::CONFIG", RbConfig::CONFIG.merge("host_os" => host_os))
+
+        expect(findings(/\d/, :classic)).to eq(expected)
       end
     end
   end
@@ -401,6 +450,80 @@ RSpec.describe_current do
     it "expect to report a rejected construct in the tail" do
       expect(findings(/foo-(?=a)*/, :classic)).to eq([["(?=", nil]])
       expect(findings(/foo-\12*/, :classic)).to eq([["\\12", nil]])
+    end
+
+    it "expect to stay silent in any group that can end the source" do
+      [
+        /(foo\d*|bar)/,
+        /foo-(\d*|a)/,
+        /foo(|-\d+)/,
+        /foo(-\d+)?/,
+        /(foo\d*)+/,
+        /((foo\d*))/,
+        /foo\d{2}?/
+      ].each { |regexp| expect(findings(regexp, :classic)).to eq([]) }
+    end
+
+    it "expect to report when something has to follow the group" do
+      [
+        /(foo\d*|bar)x/,
+        /(foo\d*){2}/,
+        /(foo\d*)$/,
+        /foo(-\d+)?x/,
+        /foo(-\d{2}){1,2}/
+      ].each { |regexp| expect(findings(regexp, :classic)).to eq([["\\d", "[0-9]"]]) }
+    end
+
+    it "expect to stay silent on what a shorter branch already matches" do
+      [
+        /(foo|foo\d+)/,
+        /(foo\d+|foo)/,
+        /(foo|foobar\d)/,
+        /(foo|bar|foo\d|bar\d)/,
+        /bar|foo|foo\d+/
+      ].each { |regexp| expect(findings(regexp, :classic)).to eq([]) }
+    end
+
+    it "expect to report what no shorter branch matches" do
+      [
+        # The first branch is the only one the subscription anchors
+        /foo|foo\d+/,
+        /(foo|foo\d)x/,
+        /(foo|foo*\d+)/,
+        /(foo|\dfoo)/,
+        /(foo\d|foo\d)/
+      ].each { |regexp| expect(findings(regexp, :classic)).to eq([["\\d", "[0-9]"]]) }
+    end
+
+    it "expect to stay silent when a branch matches every topic" do
+      [/\da|x*/, /\da|./, /\da|x?.y?/, /\da|.*$/, /\da|^x*/].each do |regexp|
+        expect(findings(regexp, :classic)).to eq([])
+      end
+    end
+
+    it "expect to report when no branch matches every topic" do
+      [/\da|.$/, /\da|x*$/, /\da|.{2}/, /\da|.x/, /\da|x?+./].each do |regexp|
+        expect(findings(regexp, :classic)).to include(["\\d", "[0-9]"])
+      end
+    end
+
+    it "expect to stay silent next to an atom that matches any run of characters" do
+      [/foo.*\d*$/, /a\d*.*b/, /a.*x*\d*b/, /a(.*)\d*b/, /a(.)+\d*b/, /a.{2,}\d*b/].each do |regexp|
+        expect(findings(regexp, :classic)).to eq([])
+      end
+    end
+
+    it "expect to report what such an atom does not cover" do
+      [/a.*\db/, /a.*x\d*b/, /a.?\d*b/, /a(.*){2}x\d*b/, /a.{1,3}\d*b/].each do |regexp|
+        expect(findings(regexp, :classic)).to eq([["\\d", "[0-9]"]])
+      end
+    end
+
+    it "expect to forget only the letters of the tail in a group" do
+      expect(findings(/1(a*|2)/i, :classic)).to eq([])
+      expect(findings(/1(a|2)/i, :classic)).to eq([["/i", "spell both cases, e.g. [Aa]"]])
+      expect(findings(/1a?/i, :classic)).to eq([])
+      expect(findings(/ab?/i, :classic)).to eq([["/i", "spell both cases, e.g. [Aa]"]])
     end
 
     it "expect to report on the consumer protocol anyway" do
@@ -465,8 +588,8 @@ RSpec.describe_current do
     end
 
     it "expect to keep what stands before the group" do
-      expect(findings(/a+?b(c+?)*d/, :classic)).to eq([["+?", "+"]])
-      expect(findings(/a+?(c+?)*d/, :classic)).to eq([["+?", "+"]])
+      expect(findings(/a+?b(c{1,2}?)?d/, :classic)).to eq([["+?", "+"]])
+      expect(findings(/a+?(c{1,2}?)?d/, :classic)).to eq([["+?", "+"]])
     end
   end
 

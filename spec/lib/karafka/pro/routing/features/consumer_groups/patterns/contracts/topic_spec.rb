@@ -143,7 +143,7 @@ RSpec.describe_current do
       expect(check).not_to be_success
       expect(check.errors.to_h.values.first).to include(
         "the libc of this host or RE2/J on the broker",
-        "(?: (use (...))"
+        "(?: (instead: (...))"
       )
     end
   end
@@ -286,7 +286,7 @@ RSpec.describe_current do
 
         expect(message).to include("the libc of this host")
         expect(message).to include("/a-\\d/")
-        expect(message).to include('\d (use [0-9])')
+        expect(message).to include('\d (instead: [0-9])')
       end
     end
 

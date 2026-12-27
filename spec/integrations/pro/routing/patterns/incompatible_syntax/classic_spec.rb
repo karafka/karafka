@@ -30,7 +30,8 @@
 # A pattern using `\d` on the classic protocol must stop the process at boot: glibc reads it
 # as a `d`, so the subscription could match a topic on the engine that the Ruby lookup does
 # not, and the group would reset on it in a loop. The routing contract refuses such a pattern
-# when the routes are drawn, so the app must never start with it.
+# when the routes are drawn, so the app must never start with it. The same goes for `a?+`: the
+# libc repeats the optional `a`, so it also matches a topic with two of them.
 
 setup_karafka do |config|
   config.kafka[:"topic.metadata.refresh.interval.ms"] = 2_000
@@ -44,16 +45,19 @@ end
 
 guarded = []
 
-begin
+[/#{DT.topics[0]}-\d/, /#{DT.topics[0]}-a?+-x/].each do |regexp|
   draw_routes(create_topics: false) do
-    pattern(/#{DT.topics[0]}-\d/) do
+    pattern(regexp) do
       consumer Consumer
     end
   end
 rescue Karafka::Errors::InvalidConfigurationError => e
   guarded << e.message
+  # The refused route stays in the builder and the next draw would report it again
+  Karafka::App.routes.clear
 end
 
-assert_equal 1, guarded.size, guarded.inspect
+assert_equal 2, guarded.size, guarded.inspect
 assert guarded[0].include?("the libc of this host reads differently than Ruby"), guarded[0]
-assert guarded[0].include?("\\d (use [0-9])"), guarded[0]
+assert guarded[0].include?("\\d (instead: [0-9])"), guarded[0]
+assert guarded[1].include?("?+ (instead: ?)"), guarded[1]

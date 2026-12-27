@@ -52,16 +52,15 @@ module Karafka
             #
             # We report a construct when, for the protocol, an engine certainly matches other
             # topics than Ruby or rejects a subscription Ruby accepts. We stay silent where the
-            # difference cannot add a topic: syntax inside a trailing run of atoms that can all
-            # match nothing (the subscription has no end anchor), a lazy quantifier that only
-            # makes a repetition optional where that adds no topic, and an option that changes
-            # nothing for the source the engines get.
+            # difference cannot add a topic, for example in `foo-\d*`: the subscription has no end
+            # anchor, so `foo-` alone already matches. That depends on the groups and branches
+            # around the construct, so we read the source into a tree and decide on it.
             #
             # The check is not complete: a rare construct an engine reads differently can stay
             # silent. The classic rows come from glibc and musl, the libcs of the Linux hosts
             # Karafka runs on; another libc can read more syntax differently than Ruby does.
             class SyntaxChecker
-              # Escapes glibc reads the same way Ruby does outside of a bracket class
+              # Escapes both libcs read the same way Ruby does outside of a bracket class
               CLASSIC_SAFE = %w[w W s S b B].freeze
 
               # Escapes musl reads the same way Ruby does outside of a bracket class. The other
@@ -103,12 +102,45 @@ module Karafka
                 "\\H" => "[^0-9a-fA-F]",
                 "\\d in []" => "0-9",
                 "\\w in []" => "a-zA-Z0-9_",
-                "\\h in []" => "0-9a-fA-F",
-                "\\H in []" => "^0-9a-fA-F"
+                "\\h in []" => "0-9a-fA-F"
               }.freeze
 
-              private_constant :CLASSIC_SAFE, :MUSL_SAFE, :CONSUMER_SAFE, :CLASS_SAFE_IN_CLASS,
-                :CLASSIC_LETTER_SAFE, :CONSUMER_FLAGS, :REJECTED_PROPERTIES, :SUGGESTIONS
+              # One atom of the source with its repeat. `from` and `to` delimit its findings, those
+              # of everything inside it included
+              Item = Struct.new(
+                :kind, :start, :stop, :from, :to, :min, :max, :possessive, :repeat_finding, :branches,
+                # Can it match nothing
+                :nullable,
+                # Can one repetition of it match any single character
+                :any,
+                # Does it match any run of characters, so an optional neighbour adds nothing to it
+                :absorber
+              )
+
+              # One alternative of a group or of the whole source
+              Branch = Struct.new(
+                :start, :stop, :from, :to, :items,
+                # Can it match nothing
+                :nullable,
+                # Can it match any single character
+                :any,
+                # Does it match any run of characters
+                :absorber,
+                # Does it match every topic when nothing else has to follow
+                :universal
+              )
+
+              # What surrounds the branches of a group
+              #
+              # - `tail`: can everything after them match nothing, up to the end of the source
+              # - `only_end`: do only end anchors follow, at least one
+              # - `anchored`: does only the start anchor stand before them
+              # - `free`: is a branch that matches nothing no news, because the group can be skipped
+              # - `loop`: does the group repeat with no upper limit and hold nothing else
+              Context = Struct.new(:tail, :only_end, :anchored, :free, :loop)
+
+              private_constant :Item, :Branch, :Context, :CLASSIC_SAFE, :MUSL_SAFE,
+                :CONSUMER_SAFE, :CLASS_SAFE_IN_CLASS, :CLASSIC_LETTER_SAFE, :CONSUMER_FLAGS, :REJECTED_PROPERTIES, :SUGGESTIONS
 
               # @param musl [Boolean] read the classic engine as the musl `regcomp`, which reads
               #   more escapes the way Ruby does. Defaults to true on a host whose libc is musl,
@@ -125,7 +157,6 @@ module Karafka
               # @return [Array<Hash>] findings in the order they appear in the source, each with
               #   `:syntax` and `:suggestion`. `:suggestion` is `nil` when no safe form exists.
               def call(regexp, protocol)
-                state = new_state(protocol)
                 options = regexp.options
                 extended = (options & Regexp::EXTENDED) == Regexp::EXTENDED
                 ignorecase = (options & Regexp::IGNORECASE) == Regexp::IGNORECASE
@@ -143,16 +174,16 @@ module Karafka
                   return reports.freeze
                 end
 
-                scan(regexp.source, protocol, state)
-                settle(state)
+                state = { findings: [], groups: 0 }
+                root = scan(regexp.source, protocol, state, ignorecase)
+                drop_harmless(root, regexp.source, state[:findings]) if protocol == :classic
 
-                # /i changes nothing when no literal letter outside a bracket class, an escape
-                # and the no-op tail stands in the source
-                if ignorecase && state[:letters].any?
-                  state[:findings].unshift(finding("/i", "spell both cases, e.g. [Aa]"))
-                end
+                # /i changes nothing when no literal letter outside a bracket class and an escape
+                # is left
+                letters, findings = state[:findings].partition { |found| found[:letter] }
+                findings.unshift(finding("/i", "spell both cases, e.g. [Aa]")) if letters.any?
 
-                state[:findings]
+                findings
                   .map { |found| found.slice(:syntax, :suggestion) }
                   .uniq
                   .freeze
@@ -160,236 +191,374 @@ module Karafka
 
               private
 
-              # @param protocol [Symbol] `:classic` or `:consumer` the patterns of this topic
-              #   will be evaluated with
-              # @return [Hash] fresh scan state for one pattern and protocol
-              def new_state(protocol)
-                {
-                  findings: [],
-                  # Source position where the trailing run of atoms that can match nothing began,
-                  # or nil when the last atom needed a character
-                  tail: nil,
-                  # Positions of the literal letters outside a bracket class and an escape
-                  letters: [],
-                  # Groups not closed yet, as [position, number of findings before the group]
-                  open_groups: [],
-                  # How many findings the earlier top-level branches left
-                  settled: 0,
-                  # How many capture groups the scan has opened so far
-                  groups: 0,
-                  # Did every atom so far match nothing at its place in some reading
-                  prefix_empty: true,
-                  # Where the last completed atom began
-                  last_atom: 0,
-                  # The last completed atom as [position, kind], waiting for a possible repeat. A
-                  # group also carries the number of findings before it
-                  atom: nil,
-                  classic: protocol == :classic
-                }
-              end
-
-              # Walks the source left to right and collects what an engine reads differently
+              # Reads the source left to right into a tree and collects what an engine reads
+              # differently
               #
               # @param source [String] regexp source
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              def scan(source, protocol, state)
+              # @param ignorecase [Boolean] should the literal letters be marked
+              # @return [Array<Branch>] top-level branches
+              def scan(source, protocol, state, ignorecase)
                 scanner = StringScanner.new(source)
-                in_class = false
-                # A `]` right after `[` or `[^` is a member of the class, not its end
-                literal_close = false
-                class_start = 0
+                findings = state[:findings]
+                root = [new_branch(0, findings)]
+                branches = root
+                # The groups not closed yet, each with the branches it stands in
+                open_groups = []
 
                 until scanner.eos?
                   pos = scanner.pos
+                  from = findings.size
+                  items = branches.last.items
 
-                  # A doubled backslash is one literal backslash in every engine, so it must never
-                  # let the character after it look like an escape
-                  if scanner.scan("\\\\")
-                    resolve_atom(state, nil)
-                    literal_close = false
-                    state[:atom] = [pos, :escape]
-                    next
-                  end
-
-                  if scanner.scan("\\")
-                    resolve_atom(state, nil)
-                    literal_close = false
-                    state[:atom] = [pos, check_escape(scanner, protocol, state, in_class, pos)]
-                    next
-                  end
-
-                  if in_class
-                    if scanner.scan("]")
-                      unless literal_close
-                        in_class = false
-                        state[:atom] = [class_start, :class]
-                      end
-                      literal_close = false
-                      next
+                  # Plain text at once, without its last character when that one repeats
+                  if scanner.scan(/[^\\\[()*+?{|^$.]+(?![*+?{])/) ||
+                      scanner.scan(/[^\\\[()*+?{|^$.]/)
+                    findings << { letter: true } if ignorecase && scanner.matched.match?(/[a-zA-Z]/)
+                    items << new_item(:text, pos, scanner, from, findings)
+                  elsif scanner.scan("\\")
+                    kind = check_escape(scanner, protocol, state, false)
+                    items << new_item(kind, pos, scanner, from, findings)
+                  elsif scanner.scan(/\[\^?/)
+                    scan_class(scanner, protocol, state)
+                    items << new_item(:class, pos, scanner, from, findings)
+                  elsif scanner.scan("(")
+                    if scanner.scan("?")
+                      next unless check_group(scanner, protocol, state)
+                    else
+                      state[:groups] += 1
                     end
 
-                    literal_close = false
-
-                    if (posix = scanner.scan(/\[:\^?[a-z]+:\]/))
-                      check_posix_class(posix, protocol, state, class_start)
-                      next
-                    end
-
+                    group = new_item(:group, pos, scanner, from, findings)
+                    items << group
+                    open_groups << [group, branches]
+                    branches = group.branches = [new_branch(scanner.pos, findings)]
+                  elsif open_groups.any? && scanner.scan(")")
+                    close_branch(branches.last, pos, findings)
+                    group, branches = open_groups.pop
+                    close_group(group, scanner.pos, findings)
+                  elsif (repeat = scanner.scan(/\{(?:\d+,\d*|,\d+|\d+)\}|[*+?]/))
+                    check_repeat(items, repeat, scanner, protocol, state)
+                  elsif scanner.scan("|")
+                    close_branch(branches.last, pos, findings)
+                    branches << new_branch(scanner.pos, findings)
+                  elsif (anchor = scanner.scan(/[\^$]/))
+                    kind = (anchor == "$") ? :end_anchor : :start_anchor
+                    items << new_item(kind, pos, scanner, from, findings)
+                  elsif scanner.scan(".")
+                    items << new_item(:dot, pos, scanner, from, findings)
+                  else
+                    # A `{` that opens no repeat, or a `)` with no group we saw open: Ruby nests
+                    # bracket classes, as in `[[a])]`, and we do not
                     scanner.getch
-                    next
+                    items << new_item(:text, pos, scanner, from, findings)
                   end
-
-                  if scanner.scan(/\[\^?/)
-                    resolve_atom(state, nil)
-                    in_class = true
-                    literal_close = true
-                    class_start = pos
-                    next
-                  end
-
-                  if scanner.scan("(?")
-                    resolve_atom(state, nil)
-                    check_group(scanner, protocol, state, pos)
-                    next
-                  end
-
-                  if scanner.scan("(")
-                    resolve_atom(state, nil)
-                    state[:groups] += 1
-                    open_group(state, pos)
-                    next
-                  end
-
-                  if scanner.scan(")")
-                    # The atom inside the group completes here, so a lazy finding can tell
-                    # whether something in the group still needs a character after it
-                    resolve_atom(state, nil)
-                    # Ruby accepts a `)` with no group we saw open, e.g. in `[[a])]` or `\c)`
-                    start, before = state[:open_groups].pop || [pos, state[:findings].size]
-                    state[:atom] = [start, :group, before]
-                    next
-                  end
-
-                  if (repeat = scanner.scan(/\{(?:\d+,\d*|,\d+|\d+)\}/))
-                    check_repeat(repeat, scanner, protocol, state, pos)
-                    next
-                  end
-
-                  if (repeat = scanner.scan(/[*+?]/))
-                    check_repeat(repeat, scanner, protocol, state, pos)
-                    next
-                  end
-
-                  if scanner.scan("|")
-                    resolve_atom(state, nil)
-
-                    if state[:open_groups].empty?
-                      # The branch before a top-level alternation ends here, so its own trailing
-                      # run of atoms that can match nothing is settled
-                      settle(state)
-                      state[:tail] = nil
-                      state[:settled] = state[:findings].size
-                    end
-
-                    next
-                  end
-
-                  # An anchor needs no character and keeps the subscription where it is
-                  if scanner.scan(/[\^$]/)
-                    resolve_atom(state, nil)
-                    state[:atom] = [pos, :anchor]
-                    next
-                  end
-
-                  char = scanner.getch
-                  resolve_atom(state, nil)
-                  state[:letters] << pos if char.match?(/[a-zA-Z]/)
-                  state[:atom] = [pos, (char == ".") ? :dot : :char]
                 end
 
-                resolve_atom(state, nil)
-              end
+                close_branch(branches.last, scanner.pos, findings)
 
-              # Settles the trailing run of atoms that can match nothing: the subscription has no
-              # end anchor, so a difference inside that run matches the same topics on both
-              # engines. Only the classic protocol gets the run, and only findings where an
-              # engine still compiles the pattern: a rejected one breaks the subscription at any
-              # position.
-              #
-              # @param state [Hash] scan state
-              def settle(state)
-                return unless state[:classic]
-
-                tail = state[:tail]
-                return unless tail
-
-                drop_findings(state, state[:settled]) do |found|
-                  !found[:rejected] && found[:pos] >= tail
+                # A `(` that only looks like a group to us, as in `\c(`, has no `)`
+                open_groups.reverse_each do |group, outer|
+                  close_group(group, scanner.pos, findings)
+                  close_branch(outer.last, scanner.pos, findings)
                 end
 
-                letters = state[:letters]
-                letters.pop while letters.any? && letters.last >= tail
+                root
               end
 
-              # Remembers a group that opens here
+              # Reads a bracket class up to its closing `]`
               #
+              # @param scanner [StringScanner] scanner placed right after the `[` or `[^`
+              # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              # @param pos [Integer] source position of the `(`
-              def open_group(state, pos)
-                state[:open_groups].push([pos, state[:findings].size])
-              end
+              def scan_class(scanner, protocol, state)
+                # A `]` right after `[` or `[^` is a member of the class, not its end
+                scanner.scan("]")
 
-              # Drops the matching findings of the current branch or group only. Going over all of
-              # them for each branch or group is quadratic for a pattern built from a long list
-              #
-              # @param state [Hash] scan state
-              # @param from [Integer] index of the first finding to look at
-              # @yieldparam found [Hash] finding
-              # @yieldreturn [Boolean] true to drop the finding
-              def drop_findings(state, from, &)
-                recent = state[:findings].slice!(from..)
-                state[:findings].concat(recent.reject(&))
-              end
-
-              # Completes the atom that came before the current token or repeat: a mandatory one
-              # ends the trailing run of atoms that can match nothing and needs a character, a
-              # repeat that allows zero extends the run
-              #
-              # @param state [Hash] scan state
-              # @param repeat [String, nil] the repeat operator that follows, if any
-              def resolve_atom(state, repeat)
-                atom = state[:atom]
-                state[:atom] = nil
-                return unless atom
-
-                start, kind = atom
-                state[:last_atom] = start
-                state[:prefix_empty] = false unless kind == :anchor
-
-                if repeat.nil?
-                  # A group without a repeat can still match nothing on its own, so it neither
-                  # ends nor starts the run
-                  return if kind == :group
-
-                  state[:tail] = nil
-                  return
-                end
-
-                state[:tail] = if zero_allows?(repeat)
-                  state[:tail] ? [state[:tail], start].min : start
+                until scanner.eos? || scanner.scan("]")
+                  if scanner.scan("\\")
+                    check_escape(scanner, protocol, state, true)
+                  elsif (posix = scanner.scan(/\[:\^?[a-z]+:\]/))
+                    check_posix_class(posix, protocol, state)
+                  else
+                    scanner.getch
+                  end
                 end
               end
 
-              # Does a repeat operator allow its atom to match nothing
-              #
-              # @param repeat [String] the operator as written
-              # @return [Boolean] true for `*`, `?` and `{0,n}`-shaped repeats
-              def zero_allows?(repeat)
-                return true if repeat == "*" || repeat == "?"
-                return true if repeat.start_with?("{,")
+              # @param kind [Symbol] kind of the atom
+              # @param start [Integer] source position it starts at
+              # @param scanner [StringScanner] scanner placed right after it
+              # @param from [Integer] number of findings before it
+              # @param findings [Array<Hash>] findings so far
+              # @return [Item] item with no repeat
+              def new_item(kind, start, scanner, from, findings)
+                Item.new(
+                  kind, start, scanner.pos, from, findings.size, 1, 1, false, nil, nil, false, kind == :dot, false
+                )
+              end
 
-                repeat.match?(/\A\{0(,\d*)?\}/)
+              # @param start [Integer] source position it starts at
+              # @param findings [Array<Hash>] findings so far
+              # @return [Branch] branch with no items
+              def new_branch(start, findings)
+                Branch.new(start, nil, findings.size, nil, [])
+              end
+
+              # @param branch [Branch] branch that ends here
+              # @param stop [Integer] source position it ends at
+              # @param findings [Array<Hash>] findings so far
+              def close_branch(branch, stop, findings)
+                items = branch.items
+                branch.stop = stop
+                branch.to = findings.size
+                branch.nullable = items.all?(&:nullable)
+
+                # A possessive item gives nothing back, so what follows it can fail because of it
+                needed = items.reject { |item| item.nullable && !item.possessive }
+                candidates = needed.empty? ? items : needed
+                branch.any = needed.size <= 1 && candidates.any? { |item| one_of_any?(item) }
+                branch.absorber = needed.size <= 1 && candidates.any?(&:absorber)
+
+                needed.shift if items.first&.kind == :start_anchor
+                ended = items.last&.kind == :end_anchor && needed.pop
+                candidates = items if needed.empty?
+
+                # An end anchor leaves the topic to one item that has to match any run
+                branch.universal = branch.nullable || (needed.empty? && !ended) ||
+                  (needed.size <= 1 && candidates.any? { |item| one_of_any?(item) && (!ended || item.absorber) })
+              end
+
+              # @param item [Item] item with its repeat already read
+              # @return [Boolean] can the item match any single character
+              def one_of_any?(item)
+                item.any && item.min <= 1 && item.max != 0
+              end
+
+              # @param group [Item] group that ends here, with all its branches closed
+              # @param stop [Integer] source position it ends at
+              # @param findings [Array<Hash>] findings so far
+              def close_group(group, stop, findings)
+                group.stop = stop
+                group.to = findings.size
+                group.nullable = group.branches.any?(&:nullable)
+                group.any = group.branches.any?(&:any)
+                group.absorber = group.branches.any?(&:absorber)
+              end
+
+              # Gives the item the next repeat applies to. Ruby repeats a repeat as if it stood in
+              # a group, so an item that already has one gets a group around it
+              #
+              # @param items [Array<Item>] items of the current branch
+              # @param findings [Array<Hash>] findings so far
+              # @return [Item, nil] item to repeat, nil when nothing stands before the repeat
+              def repeated_item(items, findings)
+                item = items.last
+                return item if item.nil? || (item.min == 1 && item.max == 1)
+
+                branch = Branch.new(item.start, nil, item.from, nil, [item])
+                close_branch(branch, item.stop, findings)
+
+                group = item.dup
+                group.kind = :group
+                group.branches = [branch]
+                group.min = group.max = 1
+                group.possessive = false
+                group.repeat_finding = nil
+                close_group(group, item.stop, findings)
+
+                items[-1] = group
+              end
+
+              # Drops the findings that add no topic on the classic protocol
+              #
+              # @param root [Array<Branch>] top-level branches
+              # @param source [String] regexp source
+              # @param findings [Array<Hash>] findings of the whole source
+              def drop_harmless(root, source, findings)
+                return if findings.empty?
+
+                # Such a branch makes the subscription match every topic, on the libc and in Ruby
+                if root.any?(&:universal)
+                  mark_harmless(findings, 0, findings.size)
+                else
+                  # Only the first branch gets the `^` the subscription starts with
+                  first, *others = root
+                  mark_longer_branches(root, others, source, findings)
+
+                  # A list and not a recursion: Ruby accepts thousands of nested groups
+                  pending = [[first, Context.new(true, false, true, false, false)]]
+                  others.each do |branch|
+                    pending << [branch, Context.new(true, false, false, false, false)]
+                  end
+
+                  while (branch, context = pending.pop)
+                    check_branch(branch, context, source, findings, pending) if branch.to > branch.from
+                  end
+                end
+
+                findings.reject! { |found| found[:harmless] && !found[:rejected] }
+              end
+
+              # Looks at every item of a branch with findings and adds the groups that need a look
+              # inside to the list
+              #
+              # @param branch [Branch] branch with at least one finding
+              # @param context [Context] what surrounds it
+              # @param source [String] regexp source
+              # @param findings [Array<Hash>] findings of the whole source
+              # @param pending [Array<Array>] branches still to check, with their contexts
+              def check_branch(branch, context, source, findings, pending)
+                items = branch.items
+                alone = items.one?
+                contexts = item_contexts(items, context)
+                covered = covered_items(items)
+
+                items.each_with_index do |item, index|
+                  next if item.to == item.from
+
+                  around = contexts[index]
+
+                  # Without the item the same topics match, so what is inside it cannot matter
+                  if item.nullable && (around.tail || covered[index])
+                    mark_harmless(findings, item.from, item.to)
+                    next
+                  end
+
+                  if item.repeat_finding && harmless_repeat?(item, around, alone)
+                    mark_harmless(findings, item.repeat_finding, item.repeat_finding + 1)
+                  end
+
+                  next unless item.branches
+
+                  inner = inner_context(item, around, alone)
+                  mark_longer_branches(item.branches, item.branches, source, findings) if inner.tail
+                  item.branches.each { |inside| pending << [inside, inner] }
+                end
+              end
+
+              # @param items [Array<Item>] items of one branch
+              # @param context [Context] what surrounds the branch
+              # @return [Array<Context>] what surrounds each item
+              def item_contexts(items, context)
+                contexts = Array.new(items.size) { context.dup }
+
+                contexts.each_with_index do |around, index|
+                  next if index.zero?
+
+                  around.anchored = items[index - 1].kind == :start_anchor
+                end
+
+                (items.size - 2).downto(0) do |index|
+                  after = items[index + 1]
+                  contexts[index].tail = contexts[index + 1].tail && after.nullable
+                  contexts[index].only_end = after.kind == :end_anchor
+                end
+
+                contexts
+              end
+
+              # Finds the items that stand next to one that matches any run of characters, with
+              # nothing mandatory between them: `.*` matches what the `\d*` of `.*\d*x` does
+              #
+              # @param items [Array<Item>] items of one branch
+              # @return [Array<Boolean>] is each item covered by such a neighbour
+              def covered_items(items)
+                covered = Array.new(items.size, false)
+
+                [items.each_index, items.each_index.reverse_each].each do |indexes|
+                  absorbing = false
+
+                  indexes.each do |index|
+                    item = items[index]
+                    covered[index] ||= absorbing && !item.possessive
+                    absorbing = item.absorber || (absorbing && item.nullable)
+                  end
+                end
+
+                covered
+              end
+
+              # @param group [Item] group
+              # @param around [Context] what surrounds it
+              # @param alone [Boolean] is it the only item of its branch
+              # @return [Context] what surrounds the branches of the group
+              def inner_context(group, around, alone)
+                # With two or more mandatory repetitions another one can follow each branch
+                once = group.min <= 1
+
+                Context.new(
+                  once && around.tail,
+                  once && around.only_end,
+                  around.anchored,
+                  group.nullable || (once && alone && around.free),
+                  group.max.nil? || (alone && around.loop)
+                )
+              end
+
+              # Does a lazy or possessive repeat match the same topics on both libcs as in Ruby
+              #
+              # @param item [Item] item with the repeat
+              # @param around [Context] what surrounds it
+              # @param alone [Boolean] is it the only item of its branch
+              # @return [Boolean] true when the difference adds no topic
+              def harmless_repeat?(item, around, alone)
+                branches = item.branches
+
+                # The libcs repeat what Ruby reads as `?+`. That is no news when it repeats anyway
+                if item.possessive
+                  return true if alone && around.loop
+
+                  inside = branches.first.items if branches&.one?
+                  return !inside.nil? && inside.one? && inside.first.max.nil?
+                end
+
+                # The libcs also skip what Ruby reads as a lazy `+?`. That is no news when it can
+                # match nothing anyway, or when its group can be skipped with it
+                return true if branches&.any?(&:nullable)
+                return true if alone && around.free
+                # No topic name is empty, so skipping the whole source adds none
+                around.anchored && around.only_end
+              end
+
+              # Marks what follows the text of a shorter branch, when nothing has to follow the
+              # branches: `foo` already matches every topic that `foo\d+` does
+              #
+              # @param branches [Array<Branch>] branches to look at
+              # @param shorter [Array<Branch>] branches that may match on their own
+              # @param source [String] regexp source
+              # @param findings [Array<Hash>] findings of the whole source
+              def mark_longer_branches(branches, shorter, source, findings)
+                return if branches.one?
+
+                texts = Set.new(shorter) { |branch| source.byteslice(branch.start...branch.stop) }
+                sizes = texts.map(&:bytesize).uniq.sort
+
+                branches.each do |branch|
+                  next if branch.to == branch.from
+
+                  sizes.each do |size|
+                    stop = branch.start + size
+                    break if stop >= branch.stop
+                    next unless texts.include?(source.byteslice(branch.start, size))
+
+                    # The shorter text must not end inside an item: `foo` is no start of `foo*`
+                    index = branch.items.index { |item| item.stop > stop }
+                    item = branch.items[index]
+                    next if item.start < stop && (item.kind != :text || item.max != 1)
+
+                    mark_harmless(findings, (item.start < stop) ? item.to : item.from, branch.to)
+                    break
+                  end
+                end
+              end
+
+              # @param findings [Array<Hash>] findings of the whole source
+              # @param from [Integer] index of the first one to mark
+              # @param to [Integer] index after the last one to mark
+              def mark_harmless(findings, from, to)
+                (from...to).each { |index| findings[index][:harmless] = true }
               end
 
               # Does the source carry whitespace or a `#` outside a bracket class and an escape,
@@ -440,42 +609,38 @@ module Karafka
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
               # @param in_class [Boolean] are we inside a bracket class
-              # @param pos [Integer] source position of the backslash
               # @return [Symbol] what kind of atom the escape is in the Ruby reading
-              def check_escape(scanner, protocol, state, in_class, pos)
+              def check_escape(scanner, protocol, state, in_class)
                 char = scanner.getch
                 # A trailing backslash cannot come from a regexp Ruby accepted
                 return :escape if char.nil?
 
-                return check_class_escape(scanner, char, protocol, state, pos) if in_class
+                return check_class_escape(scanner, char, protocol, state) if in_class
 
                 case char
                 when "d", "D"
                   # glibc compiles them as the letter itself, RE2/J as the class Ruby means.
                   # musl reads them the way Ruby does
-                  add(state, protocol, "\\#{char}", :classic, pos: pos) unless @musl
+                  add(state, protocol, "\\#{char}", :classic) unless @musl
                 when "A"
                   # glibc reads it as the letter. Dropping it is not a safe form: the
                   # subscription is anchored with a leading `^`, so in `a|\Ab` the second
                   # branch would then match anywhere
-                  add(state, protocol, "\\A", :classic, suggestion: "^", pos: pos)
+                  add(state, protocol, "\\A", :classic, suggestion: "^")
                   return :anchor
                 when "z"
-                  add(state, protocol, "\\z", :classic, pos: pos)
+                  add(state, protocol, "\\z", :classic)
                   return :anchor
                 when "Z"
                   # glibc reads it as a letter, RE2/J rejects it
-                  add(state, protocol, "\\Z", :classic, :consumer, pos: pos)
+                  add(state, protocol, "\\Z", :classic, :consumer)
                   return :anchor
                 when "h", "H"
                   # glibc reads them as letters, RE2/J rejects them
-                  add(state, protocol, "\\#{char}", :classic, :consumer, pos: pos)
+                  add(state, protocol, "\\#{char}", :classic, :consumer)
                 when "p", "P"
-                  check_property(scanner, char, protocol, state, pos)
+                  check_property(scanner, char, protocol, state)
                 when "b", "B"
-                  # glibc reads `\b` as a word boundary like Ruby; musl reads both as the
-                  # letter itself
-                  add(state, protocol, "\\#{char}", :classic, pos: pos) if @musl
                   return :anchor
                 when *CLASSIC_SAFE
                   nil
@@ -491,23 +656,22 @@ module Karafka
                       protocol,
                       "\\#{octal}",
                       :classic,
-                      rejected: !@musl && state[:groups].zero?,
-                      pos: pos
+                      rejected: !@musl && state[:groups].zero?
                     )
                   elsif state[:groups] >= char.to_i
                     # A backreference: glibc reads it as Ruby does, RE2/J rejects it and musl
                     # reads it as the digit. Ruby rejects the escape until that many groups
                     # exist, so a source Ruby accepted can only carry it with enough of them
-                    add(state, protocol, "\\#{char}", :classic, pos: pos) if @musl
-                    add(state, protocol, "\\#{char}", :consumer, rejected: true, pos: pos)
+                    add(state, protocol, "\\#{char}", :classic) if @musl
+                    add(state, protocol, "\\#{char}", :consumer, rejected: true)
                   end
                 when /[a-z0-9]/i
                   unless CLASSIC_LETTER_SAFE.include?(char) || (@musl && MUSL_SAFE.include?(char))
-                    add(state, protocol, "\\#{char}", :classic, pos: pos)
+                    add(state, protocol, "\\#{char}", :classic)
                   end
 
                   # RE2/J rejects every escape it does not know
-                  add(state, protocol, "\\#{char}", :consumer, rejected: true, pos: pos) unless CONSUMER_SAFE.include?(char)
+                  add(state, protocol, "\\#{char}", :consumer, rejected: true) unless CONSUMER_SAFE.include?(char)
                 end
 
                 :escape
@@ -536,16 +700,14 @@ module Karafka
               # @param char [String] `p` or `P`
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              # @param pos [Integer] source position of the backslash
               # @param place [String] what the report says about the place of the escape
-              def check_property(scanner, char, protocol, state, pos, place = "")
+              def check_property(scanner, char, protocol, state, place = "")
                 add(
                   state,
                   protocol,
                   "\\#{char}#{place}",
                   :classic,
-                  rejected: place.empty?,
-                  pos: pos
+                  rejected: place.empty?
                 )
 
                 # Outside a bracket class the libc rejects every name, on both protocols
@@ -559,7 +721,7 @@ module Karafka
                 # start with a capital letter
                 return unless REJECTED_PROPERTIES.include?(name.upcase) || name.match?(/\A[a-z]/)
 
-                add(state, protocol, "\\#{char}#{body}#{place}", :consumer, rejected: true, pos: pos)
+                add(state, protocol, "\\#{char}#{body}#{place}", :consumer, rejected: true)
               end
 
               # Reads an escape inside a bracket class
@@ -571,29 +733,28 @@ module Karafka
               # @param char [String] escaped character
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              # @param pos [Integer] source position of the backslash
-              def check_class_escape(scanner, char, protocol, state, pos)
+              def check_class_escape(scanner, char, protocol, state)
                 case char
                 when "-"
                   # Only a `-` before the closing `]` stays a plain dash for glibc, anywhere else
-                  # it opens a range starting at the backslash
-                  return if scanner.match?(/\]/)
+                  # it opens a range starting at the backslash. A second `\-` before the `]` ends
+                  # that range at once
+                  return if scanner.match?(/(?:\\-)?\]/)
 
                   add(
                     state,
                     protocol,
                     "\\- in []",
                     :classic,
-                    suggestion: "put - last in the class",
-                    pos: pos
+                    suggestion: "put - last in the class"
                   )
                 when "p", "P"
-                  check_property(scanner, char, protocol, state, pos, " in []")
+                  check_property(scanner, char, protocol, state, " in []")
                 when "h", "H", "b"
                   # Ruby reads `\h \H` as hex classes and `\b` as a backspace there, glibc as
                   # the letter, and RE2/J rejects all three
-                  add(state, protocol, "\\#{char} in []", :classic, pos: pos)
-                  add(state, protocol, "\\#{char} in []", :consumer, rejected: true, pos: pos)
+                  add(state, protocol, "\\#{char} in []", :classic)
+                  add(state, protocol, "\\#{char} in []", :consumer, rejected: true)
                 when /[1-7]/
                   # Ruby reads the octal escapes and the single digits as control characters
                   # and both libcs read the digits as themselves. RE2/J reads a multi-digit
@@ -601,26 +762,26 @@ module Karafka
                   octal = scan_octal(scanner, char)
 
                   if octal
-                    add(state, protocol, "\\#{octal} in []", :classic, pos: pos)
+                    add(state, protocol, "\\#{octal} in []", :classic)
                   else
-                    add(state, protocol, "\\#{char} in []", :classic, pos: pos)
-                    add(state, protocol, "\\#{char} in []", :consumer, rejected: true, pos: pos)
+                    add(state, protocol, "\\#{char} in []", :classic)
+                    add(state, protocol, "\\#{char} in []", :consumer, rejected: true)
                   end
                 when "0"
                   # Ruby and RE2/J read `\0` as NUL and both libcs as the digit
-                  add(state, protocol, "\\0 in []", :classic, pos: pos)
+                  add(state, protocol, "\\0 in []", :classic)
                 when "e"
                   # Ruby reads the escape as the control character and both libcs as the letter
-                  add(state, protocol, "\\e in []", :classic, pos: pos)
-                  add(state, protocol, "\\e in []", :consumer, rejected: true, pos: pos)
+                  add(state, protocol, "\\e in []", :classic)
+                  add(state, protocol, "\\e in []", :consumer, rejected: true)
                 when *CLASS_SAFE_IN_CLASS
                   # Ruby reads these differently than the letter both libcs take there, while
                   # RE2/J reads them the way Ruby does
-                  add(state, protocol, "\\#{char} in []", :classic, pos: pos)
+                  add(state, protocol, "\\#{char} in []", :classic)
                 when /[a-z0-9]/i
                   # Ruby reads the other escapes as the letter itself and both libcs agree;
                   # RE2/J rejects them
-                  add(state, protocol, "\\#{char} in []", :consumer, rejected: true, pos: pos)
+                  add(state, protocol, "\\#{char} in []", :consumer, rejected: true)
                 end
               end
 
@@ -630,13 +791,12 @@ module Karafka
               # @param posix [String] the class as written, e.g. `[:word:]`
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              # @param pos [Integer] source position of the opening `[`
-              def check_posix_class(posix, protocol, state, pos)
+              def check_posix_class(posix, protocol, state)
                 name = posix.delete("[]:")
 
                 return unless name.start_with?("^") || %w[word ascii].include?(name)
 
-                add(state, protocol, posix, :classic, rejected: true, pos: pos)
+                add(state, protocol, posix, :classic, rejected: true)
               end
 
               # Reads what follows a `(?`
@@ -644,14 +804,12 @@ module Karafka
               # @param scanner [StringScanner] scanner placed right after `(?`
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              # @param pos [Integer] source position of the `(`
-              def check_group(scanner, protocol, state, pos)
-                open_group(state, pos)
-
+              # @return [Boolean] does it open a group that a `)` closes later
+              def check_group(scanner, protocol, state)
                 if (op = scanner.scan(/[=!]|<=|<!|>/))
                   # glibc and RE2/J both reject look-arounds and atomic groups
-                  add(state, protocol, "(?#{op}", :classic, :consumer, rejected: true, pos: pos)
-                  return
+                  add(state, protocol, "(?#{op}", :classic, :consumer, rejected: true)
+                  return true
                 end
 
                 if scanner.scan("#")
@@ -664,20 +822,18 @@ module Karafka
                     :classic,
                     :consumer,
                     rejected: true,
-                    suggestion: "remove the comment",
-                    pos: pos
+                    suggestion: "remove the comment"
                   )
                   scanner.scan(/(?:\\.|[^\\)])*\)/)
-                  state[:open_groups].pop
-                  return
+                  return false
                 end
 
                 if (op = scanner.scan(/[~(]/))
                   # An empty match and a conditional group: glibc and RE2/J both reject them
-                  add(state, protocol, "(?#{op}", :classic, :consumer, rejected: true, pos: pos)
+                  add(state, protocol, "(?#{op}", :classic, :consumer, rejected: true)
                   # The condition has a `)` of its own, which does not close the group
                   scanner.scan(/[^)]*\)/) if op == "("
-                  return
+                  return true
                 end
 
                 if scanner.scan("<")
@@ -691,10 +847,9 @@ module Karafka
                     :classic,
                     :consumer,
                     rejected: true,
-                    suggestion: "(...)",
-                    pos: pos
+                    suggestion: "(...)"
                   )
-                  return
+                  return true
                 end
 
                 if scanner.scan("'")
@@ -706,21 +861,22 @@ module Karafka
                     :classic,
                     :consumer,
                     rejected: true,
-                    suggestion: "(...)",
-                    pos: pos
+                    suggestion: "(...)"
                   )
-                  return
+                  return true
                 end
 
                 flags = scanner.scan(/[a-zA-Z-]+/)
-                # `(?i)` only sets the flags and leaves no group open
-                state[:open_groups].pop if scanner.scan(/[):]/) == ")"
+                # `(?i)` only sets the flags and opens no group
+                opened = scanner.scan(/[):]/) != ")"
 
                 if flags
-                  check_flags(flags, protocol, state, pos)
+                  check_flags(flags, protocol, state)
                 else
-                  add(state, protocol, "(?:", :classic, rejected: true, suggestion: "(...)", pos: pos)
+                  add(state, protocol, "(?:", :classic, rejected: true, suggestion: "(...)")
                 end
+
+                opened
               end
 
               # Reads the flags of an inline group
@@ -728,8 +884,7 @@ module Karafka
               # @param flags [String] the flags as written, `-` included
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              # @param pos [Integer] source position of the `(`
-              def check_flags(flags, protocol, state, pos)
+              def check_flags(flags, protocol, state)
                 reported = "(?#{flags})"
                 letters = flags.delete("-").chars
                 # Only the enabled letters change what the group matches, the ones after the
@@ -745,13 +900,12 @@ module Karafka
                     :classic,
                     :consumer,
                     rejected: true,
-                    suggestion: "interpolate Regexp#source instead of the whole regexp",
-                    pos: pos
+                    suggestion: "interpolate Regexp#source instead of the whole regexp"
                   )
                 elsif (letters - CONSUMER_FLAGS).empty?
                   # RE2/J reads these flags the way Ruby does, glibc rejects the group
                   suggestion = "spell both cases, e.g. [Aa]" if enabled.include?("i")
-                  add(state, protocol, reported, :classic, rejected: true, suggestion: suggestion, pos: pos)
+                  add(state, protocol, reported, :classic, rejected: true, suggestion: suggestion)
                 elsif letters.include?("x")
                   # `/i` interpolated into another regexp arrives as `(?i-mx:...)`
                   if enabled.include?("i")
@@ -762,8 +916,7 @@ module Karafka
                       :classic,
                       :consumer,
                       rejected: true,
-                      suggestion: "spell both cases, e.g. [Aa]",
-                      pos: pos
+                      suggestion: "spell both cases, e.g. [Aa]"
                     )
                   else
                     add(
@@ -773,23 +926,22 @@ module Karafka
                       :classic,
                       :consumer,
                       rejected: true,
-                      suggestion: "remove the spaces and comments the flag adds",
-                      pos: pos
+                      suggestion: "remove the spaces and comments the flag adds"
                     )
                   end
                 else
-                  add(state, protocol, reported, :classic, :consumer, rejected: true, pos: pos)
+                  add(state, protocol, reported, :classic, :consumer, rejected: true)
                 end
               end
 
               # Reads a repetition operator and the lazy or possessive marker after it
               #
+              # @param items [Array<Item>] items of the current branch
               # @param repeat [String] the operator as written
               # @param scanner [StringScanner] scanner placed right after the operator
               # @param protocol [Symbol] `:classic` or `:consumer`
               # @param state [Hash] scan state
-              # @param pos [Integer] source position of the operator
-              def check_repeat(repeat, scanner, protocol, state, pos)
+              def check_repeat(items, repeat, scanner, protocol, state)
                 if repeat.start_with?("{,")
                   # RE2/J reads it as the text `{,n}`, glibc as `{0,n}` and musl rejects it
                   add(
@@ -797,8 +949,7 @@ module Karafka
                     protocol,
                     repeat,
                     :consumer,
-                    suggestion: repeat.sub("{,", "{0,"),
-                    pos: pos
+                    suggestion: repeat.sub("{,", "{0,")
                   )
                   if @musl
                     add(
@@ -807,8 +958,7 @@ module Karafka
                       repeat,
                       :classic,
                       rejected: true,
-                      suggestion: repeat.sub("{,", "{0,"),
-                      pos: pos
+                      suggestion: repeat.sub("{,", "{0,")
                     )
                   end
                 elsif (limits = repeat.match(/\A\{(\d+)(?:,(\d*))?\}/)) &&
@@ -816,15 +966,14 @@ module Karafka
                   # A limit with a leading zero: Ruby and both libcs read it as the repeat it
                   # spells, RE2/J reads the whole operator as text
                   clean = "{#{limits[1].to_i}"
-                  clean += ",#{limits[2].to_i}" if limits[2]
+                  clean += ",#{limits[2][/[1-9]\d*|0\z/]}" if limits[2]
 
                   add(
                     state,
                     protocol,
                     repeat,
                     :consumer,
-                    suggestion: "#{clean}}",
-                    pos: pos
+                    suggestion: "#{clean}}"
                   )
                 end
 
@@ -842,143 +991,102 @@ module Karafka
                     protocol,
                     "#{repeat}#{mode}#{stacked}",
                     :consumer,
-                    rejected: true,
-                    pos: pos
+                    rejected: true
                   )
                 end
 
-                # A `{,n}` right after the lazy `?` is text for glibc, and text no topic name
-                # can hold, so the optional repetition adds no topic
-                text_tail = mode == "?" && !stacked && scanner.check(/\{,\d+\}/)
-
-                atom = state[:atom]
-                prefix_empty = state[:prefix_empty]
-
-                # A repeat of a group that allows zero hides the difference of a lazy quantifier
-                # inside it, as long as nothing in the group needs a character after it
-                if atom && atom[1] == :group && zero_allows?(repeat)
-                  drop_findings(state, atom[2]) do |found|
-                    found[:lazy] && found[:pos] >= atom[0] && found[:pos] >= state[:last_atom]
-                  end
-                end
-
-                resolve_atom(state, repeat)
-
-                return unless mode
+                exact = repeat[/\A\{(\d+)\}\z/, 1]
+                item = repeat_last(items, repeat, mode, state[:findings], !exact.nil?)
 
                 if mode == "+"
                   # RE2/J has no possessive quantifiers and rejects them, except that it reads
-                  # `{,n}` as text. glibc reads a possessive marker as a plain repeat of the
-                  # same atom, which matches the same topics, so it is not reported there
+                  # `{,n}` as text. Both libcs read the marker as a plain repeat of the repeated
+                  # atom. After `*` and `+` that changes nothing by itself, but it makes an
+                  # optional atom repeat
                   if repeat == "?"
-                    add(
-                      state,
-                      protocol,
-                      "?+",
-                      :consumer,
-                      rejected: true,
-                      suggestion: "?",
-                      pos: pos
-                    )
+                    item.repeat_finding = state[:findings].size if item
+                    add(state, protocol, "?+", :classic, suggestion: "?")
+                    add(state, protocol, "?+", :consumer, rejected: true, suggestion: "?")
                   elsif repeat.start_with?("{")
                     # Ruby reads `x{n}+` as a repetition of a repetition, so the safe form
                     # keeps that shape instead of dropping the marker
                     safe = repeat.sub("{,", "{0,")
-                    add(
-                      state,
-                      protocol,
-                      "#{repeat}+",
-                      :consumer,
-                      rejected: true,
-                      suggestion: "(x#{safe})+",
-                      pos: pos
-                    )
+                    add(state, protocol, "#{repeat}+", :consumer, rejected: true, suggestion: "(x#{safe})+")
                   else
-                    add(
-                      state,
-                      protocol,
-                      "#{repeat}+",
-                      :consumer,
-                      rejected: true,
-                      suggestion: repeat,
-                      pos: pos
-                    )
+                    add(state, protocol, "#{repeat}+", :consumer, rejected: true, suggestion: repeat)
                   end
-
-                  return
-                end
-
-                if (exact = repeat[/\A\{(\d+)\}\z/, 1])
+                elsif mode == "?" && exact
                   # Ruby and glibc read `x{n}?` as optional, RE2/J as exactly n
                   if exact.to_i >= 1
-                    add(
-                      state,
-                      protocol,
-                      "#{repeat}?",
-                      :consumer,
-                      suggestion: "(x#{repeat})?",
-                      pos: pos
-                    )
+                    add(state, protocol, "#{repeat}?", :consumer, suggestion: "(x#{repeat})?")
                   end
-                elsif mandatory?(repeat) && !text_tail && !(stacked && zero_allows?(stacked)) &&
-                    !hidden_lazy?(atom, prefix_empty, scanner)
+                elsif mode == "?" && item && item.min >= 1
                   # Neither libc has lazy quantifiers: both read the `?` as a quantifier of its
-                  # own, which makes the repetition optional. That matches other topics because
-                  # the subscription has no end anchor. A stacked repeat that requires a
-                  # character keeps the difference but leaves no simple safe form, and one that
-                  # allows none absorbs it
-                  add(
-                    state,
-                    protocol,
-                    "#{repeat}?",
-                    :classic,
-                    suggestion: stacked ? nil : repeat,
-                    lazy: true,
-                    pos: pos
-                  )
+                  # own, which makes the repetition optional. A stacked repeat leaves no simple
+                  # safe form
+                  item.repeat_finding = state[:findings].size
+                  add(state, protocol, "#{repeat}?", :classic, suggestion: stacked ? nil : repeat)
                 end
+
+                return unless item
+
+                item.stop = scanner.pos
+                item.to = state[:findings].size
               end
 
-              # Can the difference of a lazy quantifier match no extra topic: its atom needs a
-              # character that every topic name already has at that place, or the source ends
-              # with the end anchor right after it while nothing before it needs a character
+              # Repeats the last item of the branch
               #
-              # @param atom [Array, nil] the repeated atom as [position, kind]
-              # @param prefix_empty [Boolean] did nothing before the atom need a character
-              # @param scanner [StringScanner] scanner placed right after the lazy `?`
-              # @return [Boolean] true when the classic engines read it like Ruby
-              def hidden_lazy?(atom, prefix_empty, scanner)
-                return false unless atom
-                return false unless prefix_empty
-
-                rest = scanner.rest
-
-                return true if rest.empty? && atom[1] == :dot
-                return true if rest == "$"
-
-                false
-              end
-
-              # Does a repetition operator require at least one repetition, so that a lazy `?`
-              # after it changes what the pattern matches
-              #
+              # @param items [Array<Item>] items of the current branch
               # @param repeat [String] the operator as written
-              # @return [Boolean] true for `+` and for `{n,}` and `{n,m}` starting at 1 or more
-              def mandatory?(repeat)
-                return true if repeat == "+"
+              # @param mode [String, nil] the lazy or possessive marker
+              # @param findings [Array<Hash>] findings so far
+              # @param exact [Boolean] is it a `{n}`
+              # @return [Item, nil] the repeated item, nil when nothing stands before the repeat
+              def repeat_last(items, repeat, mode, findings, exact)
+                return if items.empty?
 
-                count = repeat[/\A\{(\d+)(?:,\d*)?\}/, 1]
+                item = repeated_item(items, findings)
 
-                !count.nil? && count.to_i >= 1
+                # Ruby reads `x{n}?` as `(x{n})?` and any `x{...}+` as `(x{...})+`
+                if repeat.start_with?("{") && (mode == "+" || (mode == "?" && exact))
+                  limit_item(item, repeat)
+                  item = repeated_item(items, findings)
+                  repeat = mode
+                else
+                  item.possessive = mode == "+"
+                end
+
+                limit_item(item, repeat)
+                item
               end
 
-              # Builds one finding that no scan rule produces
+              # Stores the limits of a repeat in the item it repeats
+              #
+              # @param item [Item] the item to change
+              # @param repeat [String] the operator with no marker
+              def limit_item(item, repeat)
+                item.min, item.max =
+                  case repeat
+                  when "*" then [0, nil]
+                  when "+" then [1, nil]
+                  when "?" then [0, 1]
+                  else
+                    low, comma, high = repeat[1..-2].partition(",")
+                    [low.to_i, comma.empty? ? low.to_i : (high.to_i unless high.empty?)]
+                  end
+
+                item.nullable ||= item.min.zero?
+                item.absorber = item.max != 0 &&
+                  ((item.any && item.max.nil?) || (item.absorber && item.min <= 1))
+              end
+
+              # Builds one finding for an option of the regexp
               #
               # @param reported [String] the syntax as the user wrote it
               # @param suggestion [String] a safe form or an instruction
               # @return [Hash] finding
               def finding(reported, suggestion)
-                { syntax: reported, suggestion: suggestion, pos: -1, rejected: true, lazy: false }
+                { syntax: reported, suggestion: suggestion, rejected: true }
               end
 
               # Adds a finding when the given protocol reads it differently
@@ -990,11 +1098,7 @@ module Karafka
               # @param suggestion [String, nil] a safe form, when the known one is not enough
               # @param rejected [Boolean] do the engines reject the pattern, so no position in it
               #   can hide the difference
-              # @param lazy [Boolean] is this a lazy quantifier, which a repeat of the atom's own
-              #   group can hide
-              # @param pos [Integer] source position the finding was found at
-              def add(state, protocol, reported, *protocols, pos:, suggestion: nil, rejected: false,
-                lazy: false)
+              def add(state, protocol, reported, *protocols, suggestion: nil, rejected: false)
                 # librdkafka compiles every subscription with the libc of the host before it sends
                 # it, also under the `consumer` protocol, so what the libc rejects fails on both
                 return unless protocols.include?(protocol) || (rejected && protocols.include?(:classic))
@@ -1002,9 +1106,7 @@ module Karafka
                 state[:findings] << {
                   syntax: reported,
                   suggestion: suggestion || SUGGESTIONS[reported],
-                  pos: pos,
-                  rejected: rejected,
-                  lazy: lazy
+                  rejected: rejected
                 }
               end
             end

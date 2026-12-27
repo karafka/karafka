@@ -30,6 +30,7 @@
 # A subscription has no end anchor, so a repetition that can match nothing at the very end
 # of a pattern adds no topic to it: glibc reads the `\d` inside `(-\d+)?` as a `d`, but the
 # whole group is optional at the end, so both engines match exactly the topics Ruby does.
+# The same goes for the end of each alternative in a group that ends the pattern.
 # The boot check stays silent on such a tail and the pattern must work.
 
 setup_karafka do |config|
@@ -47,13 +48,16 @@ Karafka.monitor.subscribe("error.occurred") do |event|
 end
 
 suffixed = "#{DT.topics[1]}-7"
+grouped = "#{DT.topics[2]}-7"
 
 Karafka::Admin.create_topic(DT.topics[0], 1, 1)
 Karafka::Admin.create_topic(DT.topics[1], 1, 1)
 Karafka::Admin.create_topic(suffixed, 1, 1)
+Karafka::Admin.create_topic(grouped, 1, 1)
 produce_many(DT.topics[0], DT.uuids(1))
 produce_many(DT.topics[1], DT.uuids(1))
 produce_many(suffixed, DT.uuids(1))
+produce_many(grouped, DT.uuids(1))
 
 draw_routes(create_topics: false) do
   topic DT.topics[0] do
@@ -63,11 +67,15 @@ draw_routes(create_topics: false) do
   pattern(/#{DT.topics[1]}(-\d+)?/) do
     consumer Consumer
   end
+
+  pattern(/#{DT.topics[2]}-(\d*|a)/) do
+    consumer Consumer
+  end
 end
 
 start_karafka_and_wait_until do
-  DT[:consumed].uniq.size >= 3
+  DT[:consumed].uniq.size >= 4
 end
 
-assert_equal [DT.topics[0], DT.topics[1], suffixed].sort, DT[:consumed].uniq.sort
+assert_equal [DT.topics[0], DT.topics[1], suffixed, grouped].sort, DT[:consumed].uniq.sort
 assert DT[:errors].empty?, DT[:errors]

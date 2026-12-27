@@ -56,8 +56,7 @@ module Karafka
                 #
                 # The group contract has already validated the regexp of every pattern of the
                 # group before this rule runs, so we can use it directly.
-                virtual do |data, errors|
-                  next unless errors.empty?
+                virtual do |data, _errors|
                   next unless data[:active]
 
                   patterns = data[:patterns]
@@ -75,7 +74,7 @@ module Karafka
                   details = findings.map do |finding|
                     suggestion = finding[:suggestion]
 
-                    suggestion ? "#{finding[:syntax]} (use #{suggestion})" : "#{finding[:syntax]} (no simple safe form)"
+                    suggestion ? "#{finding[:syntax]} (instead: #{suggestion})" : "#{finding[:syntax]} (no simple safe form)"
                   end
 
                   engine = consumer ? "the libc of this host or RE2/J on the broker" : "the libc of this host"

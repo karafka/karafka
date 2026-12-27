@@ -48,4 +48,4 @@ end
 
 assert_equal 1, guarded.size, guarded.inspect
 assert guarded[0].include?("the libc of this host reads differently than Ruby"), guarded[0]
-assert guarded[0].include?("\\d (use [0-9])"), guarded[0]
+assert guarded[0].include?("\\d (instead: [0-9])"), guarded[0]
