@@ -1,5 +1,10 @@
 # frozen_string_literal: true
 
+require "ffi"
+require "open-uri"
+require "stringio"
+require "tempfile"
+
 describe_current do
   let(:map) { described_class }
 
@@ -81,16 +86,88 @@ describe_current do
   end
 
   describe "#generate" do
-    let(:generated_list) { described_class.generate }
+    # Excerpt of librdkafka's CONFIGURATION.md (v2.16.0) in its real format, so #generate can
+    # be tested without a network download. Its rows are in a deliberately unsorted order, so
+    # the generated lists have to be sorted to match.
+    let(:fixture) { fixture_file("CONFIGURATION.md") }
 
-    it "expect to have correct settings for both consumer and producer" do
+    # Rebuilds the private SOURCE from lib/, so a wrong source URL fails the stub match
+    let(:source_url) do
+      format(
+        "https://raw.githubusercontent.com/confluentinc/librdkafka/v%s/CONFIGURATION.md",
+        Rdkafka::LIBRDKAFKA_VERSION
+      )
+    end
+
+    it "expect to download the source file and parse it into sorted symbol lists" do
+      OpenURI.expects(:open_uri)
+        .with { |uri, *| uri.to_s == source_url }
+        .returns(StringIO.new(fixture))
+
+      generated = described_class.generate
+
+      assert_equal(
+        %i[
+          auto.offset.reset
+          client.id
+          group.id
+          sasl.kerberos.kinit.cmd
+          session.timeout.ms
+          socket.timeout.ms
+        ],
+        generated[:consumer]
+      )
+
+      assert_equal(
+        %i[
+          acks
+          client.id
+          compression.codec
+          linger.ms
+          sasl.kerberos.kinit.cmd
+          socket.timeout.ms
+        ],
+        generated[:producer]
+      )
+    end
+
+    # The installed librdkafka prints the same table through `rd_kafka_conf_properties_show`,
+    # so the constants are checked against the library itself: offline and on every bump
+    let(:native) do
+      Module.new do
+        extend FFI::Library
+
+        ext = Gem.loaded_specs["karafka-rdkafka"].full_gem_path
+        ffi_lib Dir["#{ext}/ext/librdkafka.{so,dylib}"].first
+        attach_function :rd_kafka_conf_properties_show, [:pointer], :void
+        attach_function :fopen, [:string, :string], :pointer
+        attach_function :fclose, [:pointer], :int
+      end
+    end
+
+    it "expect to generate lists matching the constants from the installed librdkafka table" do
+      table = Tempfile.create("rdkafka-conf") do |file|
+        handle = native.fopen(file.path, "w")
+        native.rd_kafka_conf_properties_show(handle)
+        native.fclose(handle)
+        File.read(file.path)
+      end
+
+      OpenURI.expects(:open_uri)
+        .with { |uri, *| uri.to_s == source_url }
+        .returns(StringIO.new(table))
+
+      generated = described_class.generate
+
       # librdkafka classifies share-consumer-only options (`max.poll.records`,
       # `share.acknowledgement.mode`) under the generic consumer (`C`) scope, so the generated
       # consumer set is the union of the regular consumer-group and share-group attributes.
-      consumer = (described_class::CONSUMER_GROUP | described_class::SHARE_GROUP).sort
+      assert_equal(
+        (described_class::CONSUMER_GROUP | described_class::SHARE_GROUP).sort,
+        generated[:consumer]
+      )
 
-      assert_equal consumer, generated_list[:consumer]
-      assert_equal described_class::PRODUCER, generated_list[:producer]
+      assert_equal described_class::PRODUCER, generated[:producer]
     end
   end
 
