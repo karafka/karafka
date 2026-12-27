@@ -76,9 +76,10 @@ RSpec.describe_current do
     [/t\r/, [["\\r", nil]], []],
     [/t\t/, [["\\t", nil]], []],
     [/t\x41/, [["\\x", nil]], []],
-    # Property escapes: glibc rejects every one of them, RE2/J the POSIX-style names
+    # Property escapes: glibc rejects every one of them, RE2/J the POSIX-style names. The `/u`
+    # on the `\P{L}` row: JRuby compiles an ASCII-only `\P{}` as US-ASCII and rejects the name
     [/t\p{L}/, [["\\p", nil]], []],
-    [/t\P{L}/, [["\\P", nil]], []],
+    [/t\P{L}/u, [["\\P", nil]], []],
     [/t\p{Lu}/, [["\\p", nil]], []],
     [/t\p{Greek}/, [["\\p", nil]], []],
     [/t\p{^L}/, [["\\p", nil]], []],
