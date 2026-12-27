@@ -937,6 +937,62 @@ describe_current do
           assert_equal [[0, 1]], seeks
         end
 
+        [[], [1]].each do |later|
+          context "when an assign of #{later} without it follows inside of the drain" do
+            before do
+              stub_drains(
+                lambda do
+                  rebalance(:revoked, 0)
+                  rebalance(:assigned, 0)
+                  rebalance(:assigned, *later)
+                  drained
+                end
+              )
+            end
+
+            it "expect to still seek it back" do
+              client.batch_poll
+
+              assert_equal [[0, 1]], seeks
+            end
+          end
+        end
+
+        context "when it is revoked again inside of the drain" do
+          before do
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0)
+                rebalance(:assigned, 0)
+                rebalance(:revoked, 0)
+                drained
+              end
+            )
+          end
+
+          it "expect not to seek it" do
+            client.batch_poll
+
+            assert_empty seeks
+          end
+        end
+
+        context "when only its eof was drained" do
+          let(:first) { fetched(1, 0) }
+          let(:drained) { [eof_error(0, 1)] }
+
+          it "expect to keep the eof" do
+            assert_equal(
+              {
+                [topic_name, 0] => { offsets: [], eof: true },
+                [topic_name, 1] => { offsets: [0], eof: false }
+              },
+              buffer_state
+            )
+            assert_empty seeks
+          end
+        end
+
         context "when another thread seeks while the drain seeks it back" do
           it "expect the other seek to wait for it" do
             assert_equal [[1], [1, 7]], seek_offsets_with_drain_seek_held(1)

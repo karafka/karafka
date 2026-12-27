@@ -20,15 +20,16 @@ module Karafka
         #
         # @param buffer [Karafka::Connection::RawMessagesBuffer] buffer after the drain
         # @param revoked [Hash{String => Array<Integer>}] partitions revoked per topic
-        # @param assigned [Hash{String => Array<Integer>}] partitions assigned per topic
+        # @param reassigned [Hash{String => Array<Integer>}] partitions revoked and assigned back
+        #   per topic
         # @return [Array<Karafka::Messages::Seek>] seeks to the lowest drained offsets
-        def rewinds(buffer, revoked, assigned)
+        def rewinds(buffer, revoked, reassigned)
           rewinds = []
 
           buffer.each do |topic_name, partition, messages|
             next if messages.empty?
             next unless revoked.fetch(topic_name, EMPTY_ARRAY).include?(partition)
-            next unless assigned.fetch(topic_name, EMPTY_ARRAY).include?(partition)
+            next unless reassigned.fetch(topic_name, EMPTY_ARRAY).include?(partition)
 
             rewinds << Messages::Seek.new(topic_name, partition, messages.map(&:offset).min)
           end

@@ -93,6 +93,44 @@ describe_current do
     end
   end
 
+  describe "#reassigned_partitions" do
+    let(:revoke) { ->(tpl) { manager.on_rebalance_partitions_revoked(event.merge(tpl: tpl)) } }
+    let(:assign) { ->(tpl) { manager.on_rebalance_partitions_assigned(event.merge(tpl: tpl)) } }
+
+    it "expect to have none without a revoke before the assign" do
+      assign.call(partitions)
+      revoke.call(partitions)
+
+      assert_equal({}, manager.reassigned_partitions)
+    end
+
+    it "expect to keep those assigned back when other events follow" do
+      revoke.call("topic_name" => [partition1])
+      assign.call("topic_name" => [partition1, partition2])
+      revoke.call("topic_name" => [partition2])
+      assign.call({})
+
+      assert_equal({ "topic_name" => [1] }, manager.reassigned_partitions)
+    end
+
+    it "expect not to have those revoked again" do
+      revoke.call(partitions)
+      assign.call(partitions)
+      revoke.call(partitions)
+
+      assert_equal({ "topic_name" => [] }, manager.reassigned_partitions)
+    end
+
+    it "expect to forget them on clear" do
+      revoke.call(partitions)
+      assign.call(partitions)
+      manager.clear
+      assign.call(partitions)
+
+      assert_equal({}, manager.reassigned_partitions)
+    end
+  end
+
   describe "events mapping" do
     it { assert_same true, NotificationsChecker.valid?(manager) }
   end

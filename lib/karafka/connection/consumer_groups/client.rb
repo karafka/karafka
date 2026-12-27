@@ -847,12 +847,15 @@ module Karafka
             rewinds = @drain_seek_planner.rewinds(
               @buffer,
               @rebalance_manager.revoked_partitions,
-              @rebalance_manager.assigned_partitions
+              @rebalance_manager.reassigned_partitions
             )
+            eofs = reassigned_eofs
 
             @rebalance_buffer_cleaner.remove_revoked_and_duplicated_messages(
               @rebalance_manager.revoked_partitions
             )
+
+            eofs.each { |topic, partition| @buffer.eof(topic, partition) }
           end
 
           rewound = @offset_regression_tracker.rewound
@@ -862,6 +865,25 @@ module Karafka
 
           # A message after an eof of the same partition clears its eof
           eofed && @buffer.eof?
+        end
+
+        # Finds partitions revoked and assigned back within the drain that returned only an eof. We
+        # drop everything the drain took for them, but librdkafka reports an eof once per fetch
+        # start, so without new messages there would be no other one. With messages we do not need
+        # it, because we seek back to them and get the eof again.
+        #
+        # @return [Array<Array(String, Integer)>] topics and partitions to have the eof kept
+        def reassigned_eofs
+          eofs = []
+
+          @buffer.each do |topic, partition, messages, eof|
+            next unless eof && messages.empty?
+            next unless @rebalance_manager.reassigned_partitions[topic]&.include?(partition)
+
+            eofs << [topic, partition]
+          end
+
+          eofs
         end
 
         # Forgets the partitions sought before the drain, so only the seeks newer than what it takes
