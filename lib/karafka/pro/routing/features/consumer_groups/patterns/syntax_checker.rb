@@ -159,6 +159,8 @@ module Karafka
 
               private
 
+              # @param protocol [Symbol] `:classic` or `:consumer` the patterns of this topic
+              #   will be evaluated with
               # @return [Hash] fresh scan state for one pattern and protocol
               def new_state(protocol)
                 {
