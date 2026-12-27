@@ -42,7 +42,6 @@ describe_current do
     ].each do |delegation|
       describe "##{delegation}" do
         let(:return_value) { Object.new }
-
         let(:calls) { [] }
 
         before { Karafka.stubs(delegation).with { |*args| calls << args }.returns(return_value) }
@@ -64,7 +63,6 @@ describe_current do
     ].each do |delegation|
       describe "##{delegation}" do
         let(:return_value) { Object.new }
-
         let(:calls) { [] }
 
         before do

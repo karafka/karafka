@@ -37,7 +37,7 @@ describe_current do
       embedded.stop
 
       assert_equal [], calls.pop(timeout: 5)
-      assert_empty calls
+      assert_nil calls.pop(timeout: 0.1)
     end
   end
 
