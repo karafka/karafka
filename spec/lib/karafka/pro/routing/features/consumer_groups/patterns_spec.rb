@@ -30,4 +30,40 @@
 
 RSpec.describe_current do
   it { expect(described_class).to be < Karafka::Routing::Features::Base }
+
+  describe ".post_setup" do
+    let(:monitor) do
+      Karafka::Core::Monitoring::Monitor.new(Karafka::Instrumentation::Notifications.new)
+    end
+    let(:config) { Karafka::App.config }
+    let(:reporter) { instance_double(described_class::SyntaxReporter) }
+
+    before do
+      allow(config).to receive(:monitor).and_return(monitor)
+      allow(described_class::SyntaxReporter).to receive(:new).and_return(reporter)
+    end
+
+    it "expect to report the patterns on warmup" do
+      expect(reporter).to receive(:call).once
+
+      described_class.post_setup(config)
+
+      monitor.instrument("app.before_warmup", caller: self)
+    end
+
+    it "expect not to report before the warmup" do
+      expect(reporter).not_to receive(:call)
+
+      described_class.post_setup(config)
+    end
+
+    it "expect a second setup with the same monitor to report only once" do
+      expect(reporter).to receive(:call).once
+
+      described_class.post_setup(config)
+      described_class.post_setup(config)
+
+      monitor.instrument("app.before_warmup", caller: self)
+    end
+  end
 end

@@ -44,6 +44,26 @@ module Karafka
           # We inject a virtual topic to hold settings but also to be able to run validations
           # during boot to ensure consistency of the pattern base setup.
           class Patterns < Base
+            class << self
+              # Reports the patterns whose syntax the engine of their subscription group reads
+              # differently than Ruby, once the routing and its config are complete.
+              #
+              # Warmup is the earliest event having the full routing and runs in a standalone
+              # process, in an embedded one and in the swarm supervisor. Swarm nodes skip it because
+              # the supervisor that forked them already reported the very same routes.
+              #
+              # @param config [Karafka::Core::Configurable::Node] root node config
+              def post_setup(config)
+                # A second setup must not subscribe again, or each boot reports every pattern twice
+                return if @subscribed_monitor == config.monitor
+
+                reporter = SyntaxReporter.new
+
+                config.monitor.subscribe("app.before_warmup") { reporter.call }
+
+                @subscribed_monitor = config.monitor
+              end
+            end
           end
         end
       end

@@ -100,6 +100,8 @@ module Karafka
         rebalance.partitions_revoke
         rebalance.partitions_revoked
 
+        routing.pattern.incompatible
+
         statistics.emitted
 
         swarm.node.after_fork
