@@ -13,6 +13,7 @@ rescue Karafka::Errors::InvalidConfigurationError => e
   DT[:error] = e
 end
 
+assert DT[:error].is_a?(Karafka::Errors::InvalidArgumentError)
 assert DT[:error].message.include?("topic_names")
 
 names = Karafka::Admin.cluster_info.topics.map { |topic| topic[:topic_name] }

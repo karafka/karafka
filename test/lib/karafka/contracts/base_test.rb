@@ -25,7 +25,17 @@ describe_current do
     context "when data is not valid" do
       let(:data) { { id: 1 } }
 
-      it { assert_raises(Karafka::Errors::InvalidConfigurationError) { validation } }
+      it "raises InvalidConfigurationError itself, not a subclass" do
+        error = assert_raises(Karafka::Errors::InvalidConfigurationError) { validation }
+        assert_same Karafka::Errors::InvalidConfigurationError, error.class
+      end
+    end
+
+    context "when an error class is given" do
+      let(:data) { { id: 1 } }
+      let(:validation) { validator_class.new.validate!(data, Karafka::Errors::InvalidArgumentError) }
+
+      it { assert_raises(Karafka::Errors::InvalidArgumentError) { validation } }
     end
   end
 end

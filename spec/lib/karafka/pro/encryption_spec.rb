@@ -71,11 +71,10 @@ RSpec.describe_current do
         stub_const("OpenSSL::VERSION", "2.2.3")
       end
 
-      it "expect to raise the dependency constraints error pointing to MRI and direct mode" do
+      it "expect to raise the dependency constraints error with the engine" do
         expect { verification }.to raise_error(
           Karafka::Errors::DependencyConstraintsError,
-          "encryption.mode = :envelope requires MRI, as JRuby-OpenSSL has no " \
-          "`OpenSSL::PKey#encrypt`/`#decrypt`. Use encryption.mode = :direct on JRuby"
+          "jruby"
         )
       end
     end

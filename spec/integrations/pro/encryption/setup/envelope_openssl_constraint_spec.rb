@@ -50,7 +50,7 @@ begin
 rescue Karafka::Errors::DependencyConstraintsError => e
   failed = true
 
-  expected = (RUBY_ENGINE == "jruby") ? "requires MRI" : "openssl gem >= 3.0"
+  expected = (RUBY_ENGINE == "jruby") ? "jruby" : "openssl gem >= 3.0"
 
   assert e.message.include?(expected), e.message
 end

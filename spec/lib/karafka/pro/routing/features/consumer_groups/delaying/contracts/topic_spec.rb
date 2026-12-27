@@ -62,7 +62,7 @@ RSpec.describe_current do
     it { expect(check).not_to be_success }
 
     it "reports a positive integer requirement" do
-      expect(check.errors[:"delaying.delay"]).to eq("needs to be a positive integer")
+      expect(check.errors[:"delaying.delay"]).to eq("must be a positive integer")
     end
   end
 

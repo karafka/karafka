@@ -46,5 +46,5 @@ assert guarded
 
 assert_equal(
   error.message,
-  { "config.recurring_tasks.interval": "needs to be equal or more than 1000 and an integer" }.to_s
+  { "config.recurring_tasks.interval": "must be equal or more than 1000 and an integer" }.to_s
 )

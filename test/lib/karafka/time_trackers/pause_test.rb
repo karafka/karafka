@@ -138,6 +138,131 @@ describe_current do
       it { assert_same true, tracker.paused? }
       it { assert_equal 10, tracker.current_timeout }
     end
+
+    describe "#resume_expired" do
+      let(:yielded) { [] }
+
+      context "when not paused" do
+        it "expect not to yield" do
+          tracker.resume_expired { yielded << true }
+
+          assert_empty yielded
+        end
+      end
+
+      context "when paused and not over timeout" do
+        let(:times) { [0.763, 0.764] }
+
+        before { tracker.pause }
+
+        it "expect to stay paused and not to yield" do
+          tracker.resume_expired { yielded << true }
+
+          assert_empty yielded
+          assert_same true, tracker.paused?
+        end
+      end
+
+      context "when held" do
+        before { tracker.hold }
+
+        it "expect to stay paused and not to yield" do
+          tracker.resume_expired { yielded << true }
+
+          assert_empty yielded
+          assert_same true, tracker.paused?
+        end
+      end
+
+      context "when paused exactly for the timeout" do
+        let(:times) { [0, 0.01] }
+
+        before { tracker.pause }
+
+        it "expect to resume and yield once" do
+          tracker.resume_expired { yielded << true }
+
+          assert_equal [true], yielded
+          assert_same false, tracker.paused?
+        end
+      end
+
+      context "when expired manually" do
+        before do
+          tracker.pause
+          tracker.expire
+        end
+
+        it "expect to resume and yield once" do
+          tracker.resume_expired { yielded << true }
+
+          assert_equal [true], yielded
+          assert_same false, tracker.paused?
+        end
+      end
+
+      context "when the block raises" do
+        before do
+          tracker.pause
+          tracker.expire
+        end
+
+        it "expect to be resumed and usable again" do
+          assert_raises(StandardError) { tracker.resume_expired { raise StandardError } }
+
+          assert_same false, tracker.paused?
+        end
+      end
+
+      context "when another thread holds the tracker during the block" do
+        let(:blocked) { [] }
+        let(:holders) { [] }
+
+        before do
+          tracker.pause
+          tracker.expire
+        end
+
+        it "expect the other thread to wait and its hold not to be lost" do
+          tracker.resume_expired do
+            holders << Thread.new { tracker.hold }
+            blocked << holders.first.join(0.2).nil?
+          end
+
+          holders.each(&:join)
+
+          assert_equal [true], blocked
+          assert_same true, tracker.paused?
+          assert_same false, tracker.expired?
+        end
+      end
+
+      context "when another thread holds the tracker during the expiry check" do
+        let(:holders) { [] }
+
+        before do
+          tracker.pause
+
+          tracker.stubs(:monotonic_now).with do
+            if holders.empty?
+              holders << Thread.new { tracker.hold }
+              holders.first.join(0.2)
+            end
+
+            true
+          end.returns(1_000_000)
+        end
+
+        it "expect the hold not to be lost" do
+          tracker.resume_expired { yielded << true }
+          holders.each(&:join)
+
+          assert_equal [true], yielded
+          assert_same true, tracker.paused?
+          assert_same false, tracker.expired?
+        end
+      end
+    end
   end
 
   context "when max timeout defined and no exponential backoff" do
