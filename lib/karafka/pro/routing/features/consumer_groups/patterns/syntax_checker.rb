@@ -7,7 +7,7 @@
 # requiring a paid license for use. It is NOT covered by LGPL.
 #
 # The author retains all right, title, and interest in this software,
-# including all copyrights, patents, and other intellectual rights.
+# including all copyrights, patents, and other intellectual property rights.
 # No patent rights are granted under this license.
 #
 # PROHIBITED:
@@ -23,7 +23,7 @@
 #   for the purpose of providing contextual help to Karafka users
 #
 # Receipt, viewing, or possession of this software does not convey or
-# imply any license or right beyond what is expressly stated above.
+# imply any license or right beyond those expressly stated above.
 #
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
