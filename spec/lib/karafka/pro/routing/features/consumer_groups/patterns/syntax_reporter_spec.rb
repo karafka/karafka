@@ -89,6 +89,51 @@ RSpec.describe_current do
     end
   end
 
+  context "when a consumer protocol group writes its protocol in upper case" do
+    before do
+      cclass = consumer_class
+
+      Karafka::App.routes.draw do
+        consumer_group("upper_group") do
+          pattern(/bad-\Z/) do
+            consumer cclass
+            kafka("group.protocol": "CONSUMER", inherit: true)
+          end
+        end
+      end
+    end
+
+    it "expect to report it with the consumer protocol" do
+      reporter.call
+
+      expect(events.size).to eq(1)
+      expect(events.first[:protocol]).to eq(:consumer)
+    end
+  end
+
+  context "when a pattern already discovered a topic next to its matcher" do
+    before do
+      cclass = consumer_class
+
+      Karafka::App.routes.draw do
+        consumer_group("discovered_group") do
+          pattern(/bad-\d/) { consumer cclass }
+        end
+      end
+    end
+
+    it "expect to report the pattern once" do
+      _group, subscription_groups = Karafka::App.subscription_groups.first
+      subscription_group = subscription_groups.first
+      subscription_group.topics.find("bad-1")
+
+      reporter.call
+
+      expect(events.size).to eq(1)
+      expect(events.first[:pattern].regexp).to eq(/bad-\d/)
+    end
+  end
+
   context "when a pattern uses syntax both engines read the way Ruby does" do
     before do
       cclass = consumer_class

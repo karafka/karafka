@@ -57,6 +57,32 @@ RSpec.describe_current do
       described_class.post_setup(config)
     end
 
+    it "expect to report the patterns on running when there was no warmup, as in an embedded start" do
+      expect(reporter).to receive(:call).once
+
+      described_class.post_setup(config)
+
+      monitor.instrument("app.running", caller: self, server_id: "x")
+    end
+
+    it "expect to report once when warmup runs and then the server runs" do
+      expect(reporter).to receive(:call).once
+
+      described_class.post_setup(config)
+
+      monitor.instrument("app.before_warmup", caller: self)
+      monitor.instrument("app.running", caller: self, server_id: "x")
+    end
+
+    it "expect to report once when running arrives twice" do
+      expect(reporter).to receive(:call).once
+
+      described_class.post_setup(config)
+
+      monitor.instrument("app.running", caller: self, server_id: "x")
+      monitor.instrument("app.running", caller: self, server_id: "x")
+    end
+
     it "expect a second setup with the same monitor to report only once" do
       expect(reporter).to receive(:call).once
 
@@ -64,6 +90,15 @@ RSpec.describe_current do
       described_class.post_setup(config)
 
       monitor.instrument("app.before_warmup", caller: self)
+    end
+
+    it "expect a second setup with the same monitor to report only once on running" do
+      expect(reporter).to receive(:call).once
+
+      described_class.post_setup(config)
+      described_class.post_setup(config)
+
+      monitor.instrument("app.running", caller: self, server_id: "x")
     end
   end
 end

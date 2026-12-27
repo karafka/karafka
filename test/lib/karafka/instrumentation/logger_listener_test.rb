@@ -408,7 +408,7 @@ describe_current do
       end
     end
 
-    context "when a finding has no safe equivalent" do
+    context "when a finding has no simple safe form" do
       let(:payload) do
         {
           caller: listener,
@@ -422,10 +422,10 @@ describe_current do
       let(:log_message) do
         "Pattern #{pattern_name} #{regexp.inspect} in consumer group " \
           "#{subscription_group.group.name} may be read differently by the libc of this host: " \
-          "(?= (no safe equivalent)"
+          "(?= (no simple safe form)"
       end
 
-      it "expect logger to say there is no safe equivalent" do
+      it "expect logger to say there is no simple safe form" do
         assert_includes logs[:warn], [log_message]
       end
     end

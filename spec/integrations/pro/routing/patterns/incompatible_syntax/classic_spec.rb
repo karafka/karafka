@@ -75,7 +75,7 @@ start_karafka_and_wait_until do
   DT[:consumed].uniq.size >= 2 && DT[:reports].any?
 end
 
-assert_equal [[:classic, [{ syntax: '\d', suggestion: "[0-9]" }]]], DT[:reports].uniq
+assert_equal [[:classic, [{ syntax: '\d', suggestion: "[0-9]" }]]], DT[:reports]
 assert_equal [DT.topics[0], matched].sort, DT[:consumed].uniq.sort
 assert DT[:errors].empty?, DT[:errors]
 assert strio.string.include?('may be read differently by the libc of this host: \d (use [0-9])')

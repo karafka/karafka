@@ -307,7 +307,7 @@ module Karafka
         details = event[:findings].map do |finding|
           syntax = finding[:syntax]
           suggestion = finding[:suggestion]
-          suggestion ? "#{syntax} (use #{suggestion})" : "#{syntax} (no safe equivalent)"
+          suggestion ? "#{syntax} (use #{suggestion})" : "#{syntax} (no simple safe form)"
         end
 
         warn <<~MSG.tr("\n", " ").strip!

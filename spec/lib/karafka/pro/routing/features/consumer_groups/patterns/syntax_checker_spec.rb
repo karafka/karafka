@@ -36,6 +36,18 @@ RSpec.describe_current do
   #
   # The classic column follows glibc, which librdkafka compiles through `regcomp(REG_EXTENDED)`.
   # The consumer column follows RE2/J on the broker.
+  #
+  # Stacked repetitions make Ruby warn when it compiles them. The warning is about the pattern,
+  # not about this spec, and the suite fails on any warning, so they are built quietly
+  quiet = lambda do |source|
+    verbose = $VERBOSE
+    $VERBOSE = nil
+
+    Regexp.new(source)
+  ensure
+    $VERBOSE = verbose
+  end
+
   [
     # Shorthands outside of a bracket class
     [/\d/, [["\\d", "[0-9]"]], []],
@@ -46,8 +58,9 @@ RSpec.describe_current do
     [/\S/, [], []],
     [/\b/, [], []],
     [/\B/, [], []],
-    # Anchors outside of a bracket class
-    [/\At/, [["\\A", "drop it: the subscription is already anchored at the start"]], []],
+    # Anchors outside of a bracket class. Dropping `\A` is no safe form: in `a|\Ab` the second
+    # branch would then match anywhere
+    [/\At/, [["\\A", "^"]], []],
     [/t\z/, [["\\z", "$"]], []],
     [/t\Z/, [["\\Z", "$"]], [["\\Z", "$"]]],
     # Shorthands no engine reads the way Ruby does
@@ -57,24 +70,49 @@ RSpec.describe_current do
     [/t\G/, [["\\G", nil]], [["\\G", nil]]],
     [/t\n/, [["\\n", nil]], []],
     [/t\0/, [["\\0", nil]], []],
-    [/t\p{L}/, [["\\p", nil]], []],
     [/t\a/, [["\\a", nil]], []],
     [/t\f/, [["\\f", nil]], []],
     [/t\v/, [["\\v", nil]], []],
     [/t\x41/, [["\\x", nil]], []],
+    # Property escapes: glibc rejects every one of them, RE2/J only the POSIX-style names
+    [/t\p{L}/, [["\\p", nil]], []],
     [/t\P{L}/, [["\\P", nil]], []],
-    # Shorthands inside a bracket class, where glibc takes the backslash as a member
+    [/t\p{Lu}/, [["\\p", nil]], []],
+    [/t\p{Greek}/, [["\\p", nil]], []],
+    [/t\p{^L}/, [["\\p", nil]], []],
+    [/t\p{Alnum}a/, [["\\p", nil]], [["\\p{Alnum}", nil]]],
+    [/t\p{Word}/, [["\\p", nil]], [["\\p{Word}", nil]]],
+    [/t\p{alnum}/, [["\\p", nil]], [["\\p{alnum}", nil]]],
+    [/t\p{^Digit}/, [["\\p", nil]], [["\\p{^Digit}", nil]]],
+    [/t\P{Alpha}/, [["\\P", nil]], [["\\P{Alpha}", nil]]],
+    # Shorthands inside a bracket class, where glibc takes the backslash as a member. The safe
+    # form of `\D` and `\W` depends on the rest of the class, so they have none
     [/tenant-[^\d].*/, [["\\d in []", "0-9"]], []],
     [Regexp.new("[\\d]"), [["\\d in []", "0-9"]], []],
-    [Regexp.new("[\\D]"), [["\\D in []", "^0-9"]], []],
+    [Regexp.new("[\\D]"), [["\\D in []", nil]], []],
     [/[a-z0-9]/, [], []],
     [Regexp.new("[\\w-]"), [["\\w in []", "a-zA-Z0-9_"]], []],
-    [Regexp.new("[\\W]"), [["\\W in []", "^a-zA-Z0-9_"]], []],
+    [Regexp.new("[\\W]"), [["\\W in []", nil]], []],
     [Regexp.new("[\\s]"), [["\\s in []", nil]], []],
-    [Regexp.new("[\\h]"), [["\\h in []", nil]], [["\\h in []", nil]]],
+    [Regexp.new("[\\h]"), [["\\h in []", "0-9a-fA-F"]], [["\\h in []", "0-9a-fA-F"]]],
+    [Regexp.new("[\\H]"), [["\\H in []", nil]], [["\\H in []", nil]]],
     [Regexp.new("[\\n]"), [["\\n in []", nil]], []],
     [Regexp.new("[\\a]"), [["\\a in []", nil]], []],
+    # A `]` right after `[` is a member of the class, so the `\d` below is still inside it
+    [quiet.call("[]\\d]"), [["\\d in []", "0-9"]], []],
     [Regexp.new("[\\p{L}]"), [["\\p in []", nil]], []],
+    [Regexp.new("[\\p{Alnum}]a"), [["\\p in []", nil]], [["\\p{Alnum} in []", nil]]],
+    # Backreferences: glibc reads them the way Ruby does, RE2/J rejects them
+    [/(a)\1/, [], [["\\1", nil]]],
+    [/(a)(b)\2/, [], [["\\2", nil]]],
+    # An octal escape: glibc reads it as a backreference and rejects it, RE2/J reads it as Ruby
+    [/\101/, [["\\101", nil]], []],
+    # POSIX classes: glibc rejects its GNU extensions and every negated class
+    [/[[:alpha:]]/, [], []],
+    [/[[:alpha:]\d]/, [["\\d in []", "0-9"]], []],
+    [/[[:word:]]a/, [["[:word:]", nil]], []],
+    [/[[:ascii:]]a/, [["[:ascii:]", nil]], []],
+    [/[[:^alpha:]]a/, [["[:^alpha:]", nil]], []],
     # Dashes and brackets inside a bracket class
     [Regexp.new("[a\\-z]"), [["\\- in []", "put - last in the class"]], []],
     [Regexp.new("[a\\-]"), [], []],
@@ -82,7 +120,6 @@ RSpec.describe_current do
     [Regexp.new("[a\\.]"), [], []],
     [Regexp.new("[a\\_x]"), [], []],
     [Regexp.new("[a\\\\]"), [], []],
-    [/[[:alpha:]]/, [], []],
     # Groups no engine opens the way Ruby does
     [/(?=a)/, [["(?=", nil]], [["(?=", nil]]],
     [/(?!a)/, [["(?!", nil]], [["(?!", nil]]],
@@ -91,6 +128,13 @@ RSpec.describe_current do
     [/(?>a)/, [["(?>", nil]], [["(?>", nil]]],
     [/(?:a)/, [["(?:", "(...)"]], []],
     [/(?<n>a)/, [["(?<name>", "(...)"]], [["(?<name>", "(...)"]]],
+    [/(?'n'a)/, [["(?'name'", "(...)"]], [["(?'name'", "(...)"]]],
+    # A comment group: both engines reject it and its text is not pattern
+    [/(?#c)a/, [["(?#", "remove the comment"]], [["(?#", "remove the comment"]]],
+    [/(?#\d)a/, [["(?#", "remove the comment"]], [["(?#", "remove the comment"]]],
+    # An empty match and a conditional group: both engines reject them
+    [/(?~ab)/, [["(?~", nil]], [["(?~", nil]]],
+    [/(a)?(?(1)b|d)/, [["(?(", nil]], [["(?(", nil]]],
     # Inline flags
     [/(?i:a)/, [["(?i)", "spell both cases, e.g. [Aa]"]], []],
     [/(?m:a)/, [["(?m)", nil]], []],
@@ -99,23 +143,43 @@ RSpec.describe_current do
       [["(?x)", "remove the spaces and comments the flag adds"]]],
     [/(?-mix:a)/, [["(?-mix)", "interpolate Regexp#source instead of the whole regexp"]],
       [["(?-mix)", "interpolate Regexp#source instead of the whole regexp"]]],
-    # Lazy quantifiers after a repetition that requires at least one: libc reads the `?` as a
+    # Only the letters before the `-` are on: Ruby writes `(?i-mx:` for an interpolated `/i`,
+    # so it needs the case advice, and `(?-i:` turns the case off, so it needs none
+    [/(?i-mx:a)/, [["(?i-mx)", "spell both cases, e.g. [Aa]"]],
+      [["(?i-mx)", "spell both cases, e.g. [Aa]"]]],
+    [/(?-i:a)/, [["(?-i)", nil]], []],
+    # Lazy quantifiers after a repetition that requires at least one: glibc reads the `?` as a
     # quantifier of its own and makes the repetition optional, so it matches more topics
     [/a+?b/, [["+?", "+"]], []],
     [/a{1,2}?b/, [["{1,2}?", "{1,2}"]], []],
-    [/a{2}?b/, [["{2}?", "{2}"]], []],
-    # Lazy quantifiers after a repetition that already allowed none: libc reads them as
+    [Regexp.new("a{1,}?b"), [["{1,}?", "{1,}"]], []],
+    # `{n}?` with n >= 1: Ruby and glibc read it as optional, RE2/J as exactly n
+    [/a{2}?b/, [], [["{2}?", "(x{2})?"]]],
+    # Lazy quantifiers after a repetition that already allowed none: glibc reads them as
     # optional too, which matches the same topics as Ruby, so they are not reported
     [/a*?b/, [], []],
     [/a??b/, [], []],
+    [/a{0}?b/, [], []],
     [/a{0,3}?b/, [], []],
     [/a{,3}?b/, [], [["{,3}", "{0,3}"]]],
-    # Possessive quantifiers: RE2/J rejects them, libc reads them as a repetition of a
-    # repetition, which matches the same topics as Ruby
+    # Possessive quantifiers: RE2/J rejects them all. glibc reads `?+` as `(x?)+`, which
+    # matches topics Ruby does not, so it is reported on classic too; the others are not
     [/a*+b/, [], [["*+", "*"]]],
     [/a++b/, [], [["++", "+"]]],
-    [/a?+b/, [], [["?+", "?"]]],
+    [/a?+b/, [["?+", "?"]], [["?+", "?"]]],
+    # `{n}+` and `{n,m}+`: Ruby reads them as a repetition of a repetition, so the safe form
+    # keeps that shape
+    [/a{2}+b/, [], [["{2}+", "(x{2})+"]]],
+    [/a{2,3}+b/, [], [["{2,3}+", "(x{2,3})+"]]],
     [/a{,3}b/, [], [["{,3}", "{0,3}"]]],
+    [/a{,3}+b/, [], [["{,3}", "{0,3}"], ["{,3}+", "(x{0,3})+"]]],
+    # Stacked repetitions: RE2/J rejects the nesting, glibc reads the pair the way Ruby does
+    [quiet.call("a**"), [], [["**", nil]]],
+    [quiet.call("a+*b"), [], [["+*", nil]]],
+    [quiet.call("a?*b"), [], [["?*", nil]]],
+    [quiet.call("a*{2}"), [], [["*{2}", nil]]],
+    [quiet.call("a{2}*"), [], [["{2}*", nil]]],
+    [quiet.call("a{2}{2}"), [], [["{2}{2}", nil]]],
     [/a{0,3}b/, [], []],
     [/a{1,}b/, [], []],
     # Options that never leave Ruby

@@ -28,20 +28,22 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# A lazy quantifier after `+` is reported at boot on the classic protocol because libc reads
+# A lazy quantifier after `+` is reported at boot on the classic protocol because glibc reads
 # the `?` as a quantifier of its own and makes the repetition optional. This spec creates a
-# topic that libc then matches and Ruby does not, so the report must arrive before the
-# subscription group starts looping on not finding that topic in the routing.
+# topic that glibc then matches and Ruby does not, so the report must arrive before the
+# subscription group starts failing on that topic.
 
 strio = StringIO.new
 
-# The group loops on the topic libc matched and Ruby did not: both the assignment of that
-# topic and the rollback of the failed assignment fail on it. We let those errors through
-# instead of the framework exiting the process on them
+# The group fails on the topic glibc matched and Ruby did not: the polled batch holds it and
+# the lookup in the routing raises on it, so the listener resets, waits `reset_backoff` and
+# polls the same batch again. We let those errors through instead of the framework exiting the
+# process on them
 setup_karafka(
   allow_errors: %w[
     callbacks.rebalance.partitions_assigned.error
     callbacks.rebalance.partitions_revoked.error
+    connection.listener.fetch_loop.error
   ]
 ) do |config|
   config.logger = Logger.new(strio)
@@ -59,14 +61,16 @@ Karafka.monitor.subscribe("routing.pattern.incompatible") do |event|
 end
 
 Karafka.monitor.subscribe("error.occurred") do |event|
-  DT[:errors] << event[:error]
+  DT[:errors] << [event[:type], event[:error].class.name]
 end
 
-# The trailing dash is what makes the topic match on libc and not in Ruby: libc reads `-.+?$`
-# as `-(.+)?$`, so the dash alone is enough for it
+# The trailing dash is what makes the topic match on glibc and not in Ruby: glibc reads
+# `-.+?$` as `-(.+)?$`, so the dash alone is enough for it. The message is what carries the
+# topic into the lookup on every reset: without it the group would only fail on the assignment
 diverged = "#{DT.topics[0]}-"
 
 Karafka::Admin.create_topic(diverged, 1, 1)
+produce_many(diverged, DT.uuids(1))
 
 draw_routes(create_topics: false) do
   pattern(/^#{DT.topics[0]}-.+?$/) do
@@ -75,9 +79,15 @@ draw_routes(create_topics: false) do
 end
 
 start_karafka_and_wait_until do
-  DT[:reports].any? && DT[:errors].any?
+  DT[:errors].count { |type, _| type == "connection.listener.fetch_loop.error" } >= 2
 end
 
-assert_equal [[:classic, [{ syntax: "+?", suggestion: "+" }]]], DT[:reports].uniq
-assert DT[:errors].any? { |error| error.is_a?(Karafka::Errors::TopicNotFoundError) }, DT[:errors].inspect
+fetch_loop_errors = DT[:errors].select { |pair| pair.first == "connection.listener.fetch_loop.error" }
+
+assert_equal [[:classic, [{ syntax: "+?", suggestion: "+" }]]], DT[:reports]
+assert fetch_loop_errors.size >= 2, DT[:errors].inspect
+assert(
+  fetch_loop_errors.all? { |_, klass| klass == "Karafka::Errors::TopicNotFoundError" },
+  DT[:errors].inspect
+)
 assert strio.string.include?("may be read differently by the libc of this host: +? (use +)")
