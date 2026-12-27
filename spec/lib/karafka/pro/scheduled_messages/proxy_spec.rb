@@ -107,6 +107,17 @@ RSpec.describe_current do
       it { expect { proxy }.to raise_error(Karafka::Errors::InvalidArgumentError) }
     end
 
+    context "when the envelope topic is the states topic" do
+      let(:envelope) { { topic: "proxy_topic_states", key: "unique-key" } }
+
+      it "raises with the states topic validation error" do
+        expect { proxy }.to raise_error(
+          Karafka::Errors::InvalidArgumentError,
+          /the envelope topic must be the messages topic, not the states topic/
+        )
+      end
+    end
+
     context "when envelope overrides headers with all the schedule headers" do
       let(:envelope) { { topic: "proxy_topic", headers: schedule_headers } }
       let(:schedule_headers) do
@@ -169,6 +180,22 @@ RSpec.describe_current do
       end
 
       it { expect { cancel_message }.to raise_error(Karafka::Errors::InvalidArgumentError) }
+    end
+
+    context "when trying to cancel on the states topic" do
+      let(:envelope) do
+        {
+          topic: "proxy_topic_states",
+          partition: 1
+        }
+      end
+
+      it "raises with the states topic validation error" do
+        expect { cancel_message }.to raise_error(
+          Karafka::Errors::InvalidArgumentError,
+          /the envelope topic must be the messages topic, not the states topic/
+        )
+      end
     end
   end
 

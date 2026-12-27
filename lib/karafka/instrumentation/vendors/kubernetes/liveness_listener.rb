@@ -338,7 +338,7 @@ module Karafka
               .max
 
             max_poll_interval ||= begin
-              # DefaultsInjector#consumer mutates a kafka config hash to ensure
+              # DefaultsInjector#consumer_group mutates a kafka config hash to ensure
               # max.poll.interval.ms is set (using the same librdkafka default Karafka injects
               # per subscription group). We dup so we don't mutate the global config.
               kafka_config = Karafka::App.config.kafka.dup
