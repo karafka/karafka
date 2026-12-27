@@ -26,7 +26,6 @@ module Karafka
 
         attr_reader :topics, :name, :group_configs
 
-        # An alias, as one more instance variable almost triples the memory size of each group
         alias_method :id, :name
 
         # This is a "virtual" attribute that is not building subscription groups.
