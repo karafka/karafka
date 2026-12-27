@@ -25,6 +25,7 @@ SPEC_HASH = Digest::MD5.hexdigest(
 TOPIC = "it-#{SPEC_HASH}-#{SecureRandom.hex(6)}".freeze
 RESULT_FILE = File.join(__dir__, "..", "result.txt")
 SHUTDOWN_FILE = File.join(__dir__, "..", "shutdown.txt")
+BOOTED_FILE = File.join(__dir__, "..", "booted.txt")
 
 workers 1
 silence_single_worker_warning
@@ -59,6 +60,9 @@ end
 Karafka::App.setup do |config|
   config.kafka = { "bootstrap.servers": "127.0.0.1:9092" }
   config.client_id = SecureRandom.hex(6)
+  # The killed worker never leaves its group, so with a shared one the next run would wait for its
+  # session to time out
+  config.group_id = TOPIC
   # Give Karafka plenty of time — but Puma won't wait that long
   config.shutdown_timeout = 120_000
 end
@@ -76,6 +80,13 @@ on_worker_boot do
   Karafka.producer.produce_sync(topic: TOPIC, payload: "big-log-drop-s3-event")
 
   Karafka::Embedded.start
+end
+
+# Runs in the master once the worker reported its boot, so after the worker is ready for SIGTERM. The
+# consumer can start the job before that, because `on_worker_boot` runs earlier, and a worker that
+# gets SIGTERM too early exits without running the shutdown hook
+on_booted do
+  File.write(BOOTED_FILE, "booted")
 end
 
 on_worker_shutdown do
