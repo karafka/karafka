@@ -6,49 +6,77 @@
 # where the drain seeks in normal operation, so only the failed batch may be delivered again and
 # nothing may be skipped after it.
 #
-# Small partition fetches and a slow first batch make librdkafka queue the messages before we poll
-# again. Slower other partitions and batches larger than one fetch make a drain take messages of
-# more than one partition, so the first messages after the retry come from a drain.
+# The drain plans a seek only when it takes the first message after the retry. When the blocking
+# poll takes it, there is nothing to align. So a message of the other partition waits for that
+# poll, and the drain after it is held until the messages of the retried partition are fetched.
 
-PARTITIONS = 3
 PER_TRANSACTION = 20
 TRANSACTIONS = 3
 
 setup_karafka(allow_errors: %w[consumer.consume.error]) do |config|
   config.kafka[:"transactional.id"] = SecureRandom.uuid
   config.kafka[:"isolation.level"] = "read_committed"
-  config.kafka[:"max.partition.fetch.bytes"] = 1_024
-  config.max_messages = 25
-  config.concurrency = 3
 end
 
 track_drains
 
 track_drain_seek_plans
 
-class Consumer < Karafka::BaseConsumer
-  def consume
-    unless DT.key?(:slowed)
-      DT[:slowed] = true
-      sleep(5)
+def produce_transaction(partition, count)
+  messages = DT.uuids(count).map do |payload|
+    { topic: DT.topic, payload: payload, partition: partition }
+  end
+
+  Karafka::App.producer.transaction { Karafka::App.producer.produce_many_sync(messages) }
+end
+
+module HeldDrain
+  private
+
+  def drain(room, time_poll)
+    if DT.key?(:failed) && !DT.key?(:held)
+      DT[:held] = true
+      sleep(3)
     end
 
+    super
+  end
+end
+
+Karafka::Connection::ConsumerGroups::Client.prepend(HeldDrain)
+
+# Runs after the pause and before the resume, so nothing of the retried partition can be fetched
+# before this message
+Karafka.monitor.subscribe("consumer.consuming.retry") do
+  produce_transaction(1, 1)
+  sleep(3)
+end
+
+class Consumer < Karafka::BaseConsumer
+  def consume
     offsets = messages.map(&:offset)
     DT[partition] << offsets
 
-    sleep(0.5) unless partition.zero?
+    return unless partition.zero?
 
-    return unless partition.zero? && !DT.key?(:failed) && offsets.last > PER_TRANSACTION
+    # Each transaction is produced after the previous one was consumed, so the failed batch starts
+    # with the second one and the last one comes after the retry
+    if offsets.last < PER_TRANSACTION
+      produce_transaction(0, PER_TRANSACTION) if offsets.last == PER_TRANSACTION - 1
+    elsif !DT.key?(:failed)
+      DT[:failed] = DT[0].size - 1
 
-    DT[:failed] = DT[partition].size - 1
-
-    raise StandardError
+      raise StandardError
+    elsif !DT.key?(:followed)
+      DT[:followed] = true
+      produce_transaction(0, PER_TRANSACTION)
+    end
   end
 end
 
 draw_topics do
   topic DT.topic do
-    partitions PARTITIONS
+    partitions 2
   end
 end
 
@@ -58,37 +86,27 @@ draw_routes(create_topics: false) do
   end
 end
 
+produce_transaction(0, PER_TRANSACTION)
+
 # Each transaction takes its messages and one marker offset
-TRANSACTIONS.times do
-  Karafka::App.producer.transaction do
-    PARTITIONS.times do |partition|
-      messages = DT.uuids(PER_TRANSACTION).map do |payload|
-        { topic: DT.topic, payload: payload, partition: partition }
-      end
-
-      Karafka::App.producer.produce_many_sync(messages)
-    end
-  end
-end
-
 expected = (0...TRANSACTIONS).flat_map do |transaction|
   start = transaction * (PER_TRANSACTION + 1)
   (start...(start + PER_TRANSACTION)).to_a
 end
 
 start_karafka_and_wait_until do
-  PARTITIONS.times.all? { |partition| DT[partition].flatten.last == expected.last }
+  DT[0].flatten.last == expected.last && !DT[1].empty?
 end
 
 assert DT[:drains].any?(&:positive?)
 assert(DT[:drain_alignments].any? { |partition, _| partition.zero? }, DT[:drain_alignments])
 
 failed = DT[0][DT[:failed]]
+assert_equal PER_TRANSACTION + 1, failed.first
 assert_equal failed.first, DT[0][DT[:failed] + 1].first
 
-PARTITIONS.times do |partition|
-  batches = DT[partition].dup
-  batches.delete_at(DT[:failed]) if partition.zero?
+batches = DT[0].dup
+batches.delete_at(DT[:failed])
 
-  assert_equal expected, batches.flatten
-end
+assert_equal expected, batches.flatten
+assert_equal [0], DT[1].flatten
