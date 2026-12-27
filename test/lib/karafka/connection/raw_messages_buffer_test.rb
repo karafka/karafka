@@ -287,6 +287,24 @@ describe_current do
 
       it { assert_same true, buffer.eof? }
     end
+
+    context "when there are many topics and none is at eof" do
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+
+        10.times { |i| buffer << build(:kafka_fetched_message, topic: "topic#{i}") }
+      end
+
+      it "expect not to allocate per topic" do
+        # Warm up, so one-time allocations are not counted
+        buffer.eof?
+
+        before = GC.stat(:total_allocated_objects)
+        buffer.eof?
+
+        assert_operator GC.stat(:total_allocated_objects) - before, :<, 10
+      end
+    end
   end
 
   describe "#clear" do

@@ -75,8 +75,8 @@ module Karafka
       #
       # @return [Boolean] true if any of the partitions is marked as eof
       def eof?
-        @groups.each_value.any? do |partitions|
-          partitions.each_value.any? { |details| details[:eof] }
+        @groups.any? do |_, partitions|
+          partitions.any? { |_, details| details[:eof] }
         end
       end
 
