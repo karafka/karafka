@@ -28,7 +28,8 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# Karafka parallel segments should fail with ArgumentError when an invalid action is provided
+# Karafka parallel segments should fail with UnrecognizedCommandError when an invalid action
+# is provided
 
 setup_karafka
 
@@ -56,7 +57,7 @@ ARGV[1] = "invalid_action"
 failed = false
 begin
   Karafka::Cli.start
-rescue ArgumentError
+rescue Karafka::Errors::UnrecognizedCommandError
   failed = true
 end
 

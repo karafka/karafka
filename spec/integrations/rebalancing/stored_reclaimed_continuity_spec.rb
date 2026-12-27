@@ -10,6 +10,8 @@ end
 
 DT[:all] = { 0 => [], 1 => [] }
 DT[:data] = { 0 => [], 1 => [] }
+DT[:revoked] = []
+DT[:reclaimed] = []
 
 class Consumer < Karafka::BaseConsumer
   def initialized
@@ -17,7 +19,8 @@ class Consumer < Karafka::BaseConsumer
   end
 
   def consume
-    DT[:running] = true
+    # Only a consume after a revoke proves Karafka got the partition back
+    DT[:reclaimed] << partition if DT[:revoked].include?(partition)
 
     messages.each do |message|
       DT[:all][partition] << message.offset
@@ -29,6 +32,10 @@ class Consumer < Karafka::BaseConsumer
     end
 
     mark_as_consumed(messages.last)
+  end
+
+  def revoked
+    DT[:revoked] << partition
   end
 end
 
@@ -64,8 +71,9 @@ Thread.new do
 end
 
 other = Thread.new do
-  # Join only once Karafka consumes, so our first commit is not hit by its group join
-  sleep(0.1) until DT.key?(:running)
+  # Join only once Karafka consumed from both partitions, so our attempts cannot end the
+  # run before both lists have data and its group join does not hit our first commit
+  sleep(0.1) until DT[:all].values.none?(&:empty?)
 
   loop do
     consumer = setup_rdkafka_consumer
@@ -90,10 +98,18 @@ other = Thread.new do
 end
 
 start_karafka_and_wait_until do
-  DT[:attempts].size >= 4
+  DT[:attempts].size >= 4 && !DT[:revoked].empty? &&
+    DT[:revoked].uniq.all? { |partition| DT[:reclaimed].include?(partition) }
 end
 
 other.join
+
+# Karafka must have gotten back and consumed from every partition it lost
+assert_equal(
+  DT[:revoked].uniq.sort,
+  DT[:reclaimed].uniq.sort,
+  [DT[:revoked], DT[:reclaimed]]
+)
 
 # This ensures we do not skip over offsets
 DT[:all].each do |partition, offsets|

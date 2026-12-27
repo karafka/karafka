@@ -139,7 +139,8 @@ module Karafka
               end_offset: end_offset,
               producer: producer,
               custom_kafka: !@custom_kafka.empty?
-            }
+            },
+            Karafka::Errors::InvalidArgumentError
           )
 
           topics = Karafka::Admin::Topics.new(kafka: @custom_kafka, external_client: @external_client)

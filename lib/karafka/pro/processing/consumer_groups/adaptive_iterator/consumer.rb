@@ -38,8 +38,9 @@ module Karafka
           # It automatically marks as consumed, ensures that we do not reach `max.poll.interval.ms`
           # and does other stuff to simplify user per-message processing
           module Consumer
-            # @param args [Array] anything accepted by `Karafka::Messages::Messages#each`
-            def each(*args)
+            # @param kwargs [Hash] forwarded to `Karafka::Messages::Messages#each`
+            # @option kwargs [Boolean] :clean clean each message after it is processed
+            def each(**kwargs)
               adi_config = topic.adaptive_iterator
 
               tracker = Tracker.new(
@@ -48,7 +49,7 @@ module Karafka
                 topic.subscription_group.kafka.fetch(:"max.poll.interval.ms")
               )
 
-              messages.each(*args) do |message|
+              messages.each(**kwargs) do |message|
                 # Always stop if we've lost the assignment
                 return if revoked?
                 # No automatic marking risk when mom is enabled so we can fast stop

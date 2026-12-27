@@ -118,8 +118,11 @@ RSpec.describe_current do
       expect(dispatcher.buffer).to be_empty
     end
 
-    it "expect to raise ArgumentError when called without a block" do
-      expect { dispatcher.flush }.to raise_error(ArgumentError, /requires a block/)
+    it "expect to raise InvalidFlushError when called without a block" do
+      expect { dispatcher.flush }.to raise_error(
+        Karafka::Pro::ScheduledMessages::Errors::InvalidFlushError,
+        /requires a block/
+      )
     end
 
     context "when flush_batch_size is odd" do

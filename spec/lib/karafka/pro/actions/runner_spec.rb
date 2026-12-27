@@ -103,7 +103,7 @@ RSpec.describe_current do
 
     it "expect to reject a page size above the limit" do
       expect(runner.call("spec", { per_page: 1_001 }).to_h[:details])
-        .to eq(errors: { per_page: "needs to be between the minimum and the maximum of the argument schema" })
+        .to eq(errors: { per_page: "must be between the minimum and the maximum of the argument schema" })
     end
 
     it "expect to reject a page below one" do
@@ -137,7 +137,7 @@ RSpec.describe_current do
   end
 
   context "when a required argument is missing" do
-    it { expect(runner.call("spec").to_h[:details]).to eq(errors: { name: "needs to be present" }) }
+    it { expect(runner.call("spec").to_h[:details]).to eq(errors: { name: "must be present" }) }
   end
 
   context "when an argument is not declared" do
@@ -166,7 +166,7 @@ RSpec.describe_current do
       end
     end
 
-    it { expect(runner.call("spec", { count: 0 }).to_h[:details]).to eq(errors: { count: "needs to be between the minimum and the maximum of the argument schema" }) }
+    it { expect(runner.call("spec", { count: 0 }).to_h[:details]).to eq(errors: { count: "must be between the minimum and the maximum of the argument schema" }) }
     it { expect(runner.call("spec", { count: 4 }).error).to eq("invalid_args") }
     it { expect(runner.call("spec", { count: 3 }).to_h[:data]).to eq(3) }
     it { expect(action.schema[:properties]["count"]).to include(minimum: 1, maximum: 3) }

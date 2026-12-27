@@ -1,0 +1,359 @@
+# frozen_string_literal: true
+
+describe_current do
+  let(:proxy) { described_class.new(consumer) }
+
+  let(:consumer) { Rdkafka::Config.new(subscription_group.kafka).consumer }
+  let(:subscription_group) { build(:routing_subscription_group) }
+  let(:wrapped_object) { consumer }
+  let(:all_down_error) { Rdkafka::RdkafkaError.new(-187) }
+  let(:calls) { [] }
+
+  after { consumer.close }
+
+  describe "#initialize" do
+    context "when the given object is not a proxy" do
+      it "expect to wrap the provided object" do
+        assert_equal wrapped_object, proxy.wrapped
+      end
+    end
+
+    context "when the given object is a proxy" do
+      let(:wrapped_object) { described_class.new(consumer) }
+
+      it "expect wrap the underlying object of the provided proxy" do
+        assert_equal wrapped_object.wrapped, proxy.wrapped
+      end
+    end
+  end
+
+  describe "#query_watermark_offsets" do
+    let(:topic) { "test_topic" }
+    let(:partition) { 0 }
+    let(:result) { [1, 2] }
+
+    before do
+      wrapped_object
+        .stubs(:query_watermark_offsets)
+        .with(topic, partition, 5_000)
+        .returns(result)
+    end
+
+    it "expect to delegate to the wrapped object" do
+      assert_equal result, proxy.query_watermark_offsets(topic, partition)
+    end
+
+    context "when an all_brokers_down error occurs" do
+      before do
+        wrapped_object
+          .stubs(:query_watermark_offsets)
+          .with { |*args| calls << args }
+          .raises(all_down_error)
+      end
+
+      it "retries up to the max attempts and then raises the error" do
+        error = assert_raises(Rdkafka::RdkafkaError) do
+          proxy.query_watermark_offsets(topic, partition)
+        end
+
+        assert_match(/all_brokers_down/, error.message)
+        assert_equal 3 + 1, calls.size
+      end
+    end
+  end
+
+  describe "#read_partition_offsets" do
+    let(:specs) { { "test_topic" => [{ partition: 0, offset: :latest }] } }
+    let(:offsets) { [{ topic: "test_topic", partition: 0, offset: 10 }] }
+    let(:handle) { stub.responds_like_instance_of(Rdkafka::Admin::ListOffsetsHandle) }
+    let(:report) do
+      stub(offsets: offsets).responds_like_instance_of(Rdkafka::Admin::ListOffsetsReport)
+    end
+
+    before do
+      wrapped_object
+        .stubs(:list_offsets)
+        .with(specs, isolation_level: nil)
+        .returns(handle)
+
+      handle.stubs(:wait).with(max_wait_timeout_ms: 5_000).returns(report)
+    end
+
+    it "expect to resolve the batched query and return the offsets" do
+      assert_equal offsets, proxy.read_partition_offsets(specs)
+    end
+
+    it "expect to resolve all the requested partitions with one batched query" do
+      wrapped_object
+        .stubs(:list_offsets)
+        .with { |*args| args == [specs, { isolation_level: nil }] && calls << args }
+        .returns(handle)
+
+      proxy.read_partition_offsets(specs)
+
+      assert_equal 1, calls.size
+    end
+
+    context "when an isolation level is provided" do
+      let(:isolation_level) { Karafka::Admin::IsolationLevels::READ_COMMITTED }
+
+      before do
+        wrapped_object
+          .stubs(:list_offsets)
+          .with { |*args| args == [specs, { isolation_level: isolation_level }] && calls << args }
+          .returns(handle)
+      end
+
+      it "expect to forward it to the wrapped object" do
+        proxy.read_partition_offsets(specs, isolation_level: isolation_level)
+
+        refute_empty calls
+      end
+    end
+
+    context "when the batched query times out" do
+      before do
+        wrapped_object
+          .stubs(:list_offsets)
+          .with { |*args| calls << args }
+          .returns(handle)
+
+        handle.stubs(:wait).raises(Rdkafka::AbstractHandle::WaitTimeoutError)
+      end
+
+      it "expect to surface it as a timed out error and retry up to the max attempts" do
+        error = assert_raises(Rdkafka::RdkafkaError) { proxy.read_partition_offsets(specs) }
+
+        assert_match(/timed_out/, error.message)
+        assert_equal 3 + 1, calls.size
+      end
+    end
+
+    context "when an all_brokers_down error occurs" do
+      before do
+        wrapped_object
+          .stubs(:list_offsets)
+          .with { |*args| calls << args }
+          .raises(all_down_error)
+      end
+
+      it "retries up to the max attempts and then raises the error" do
+        error = assert_raises(Rdkafka::RdkafkaError) { proxy.read_partition_offsets(specs) }
+
+        assert_match(/all_brokers_down/, error.message)
+        assert_equal 3 + 1, calls.size
+      end
+    end
+  end
+
+  describe "#offsets_for_times" do
+    let(:tpl) { mock("tpl") }
+    let(:result) { mock("result") }
+
+    before do
+      wrapped_object.stubs(:offsets_for_times).with(tpl, 5_000).returns(result)
+    end
+
+    it "expect to delegate to the wrapped object" do
+      assert_equal result, proxy.offsets_for_times(tpl)
+    end
+
+    context "when an all_brokers_down error occurs" do
+      before do
+        wrapped_object
+          .stubs(:offsets_for_times)
+          .with { |*args| calls << args }
+          .raises(all_down_error)
+      end
+
+      it "expect to retry up to the max attempts and then raises the error" do
+        error = assert_raises(Rdkafka::RdkafkaError) { proxy.offsets_for_times(tpl) }
+
+        assert_match(/all_brokers_down/, error.message)
+        assert_equal 3 + 1, calls.size
+      end
+    end
+  end
+
+  describe "#committed" do
+    let(:result) { mock("result") }
+
+    before do
+      wrapped_object.stubs(:committed).with(nil, 5_000).returns(result)
+    end
+
+    it "expect to delegate to the wrapped object" do
+      assert_equal result, proxy.committed
+    end
+
+    context "when an all_brokers_down error occurs" do
+      before do
+        wrapped_object
+          .stubs(:committed)
+          .with { |*args| calls << args }
+          .raises(all_down_error)
+      end
+
+      it "expect to retry up to the max attempts and then raises the error" do
+        error = assert_raises(Rdkafka::RdkafkaError) { proxy.committed }
+
+        assert_match(/all_brokers_down/, error.message)
+        assert_equal 3 + 1, calls.size
+      end
+    end
+  end
+
+  describe "#store_offset" do
+    # Minitest reserves `message` and `metadata`
+    let(:stored_message) { stub.responds_like_instance_of(Karafka::Messages::Message) }
+    let(:offset_metadata) { "metadata" }
+
+    context "when storing the offset is successful" do
+      before do
+        wrapped_object
+          .stubs(:store_offset)
+          .with(stored_message, offset_metadata)
+          .returns(true)
+      end
+
+      it "returns true" do
+        assert_same true, proxy.store_offset(stored_message, offset_metadata)
+      end
+    end
+
+    context "when an assignment_lost error occurs" do
+      let(:assignment_lost_error) { Rdkafka::RdkafkaError.new(-142) }
+
+      before do
+        wrapped_object
+          .stubs(:store_offset)
+          .with(stored_message, offset_metadata)
+          .raises(assignment_lost_error)
+      end
+
+      it "returns false" do
+        assert_same false, proxy.store_offset(stored_message, offset_metadata)
+      end
+    end
+
+    context "when a state error occurs" do
+      let(:state_error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE) }
+
+      before do
+        wrapped_object
+          .stubs(:store_offset)
+          .with(stored_message, offset_metadata)
+          .raises(state_error)
+      end
+
+      it "returns false" do
+        assert_same false, proxy.store_offset(stored_message, offset_metadata)
+      end
+    end
+
+    context "when another RdkafkaError occurs" do
+      let(:other_error) { Rdkafka::RdkafkaError.new(-1) }
+
+      before do
+        wrapped_object
+          .stubs(:store_offset)
+          .with(stored_message, offset_metadata)
+          .raises(other_error)
+      end
+
+      it "raises the error" do
+        assert_raises(Rdkafka::RdkafkaError) do
+          proxy.store_offset(stored_message, offset_metadata)
+        end
+      end
+    end
+  end
+
+  describe "#commit_offsets" do
+    context "when committing offsets asynchronously" do
+      before do
+        wrapped_object.stubs(:commit).with(nil, true).returns(true)
+      end
+
+      it "returns true" do
+        assert_same true, proxy.commit_offsets
+      end
+    end
+
+    context "when committing offsets synchronously" do
+      before do
+        wrapped_object.stubs(:commit).with(nil, false).returns(true)
+      end
+
+      it "returns true" do
+        assert_same true, proxy.commit_offsets(async: false)
+      end
+    end
+
+    context "when an assignment_lost error occurs" do
+      let(:error) { Rdkafka::RdkafkaError.new(-142) }
+
+      before do
+        wrapped_object.stubs(:commit).raises(error)
+      end
+
+      it "returns false" do
+        assert_same false, proxy.commit_offsets
+      end
+    end
+
+    context "when an unknown_member_id error occurs" do
+      let(:error) { Rdkafka::RdkafkaError.new(25) }
+
+      before do
+        wrapped_object.stubs(:commit).raises(error)
+      end
+
+      it "returns false" do
+        assert_same false, proxy.commit_offsets
+      end
+    end
+
+    context "when a no_offset error occurs" do
+      let(:error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__NO_OFFSET) }
+
+      before do
+        wrapped_object.stubs(:commit).raises(error)
+      end
+
+      it "returns true" do
+        assert_same true, proxy.commit_offsets
+      end
+    end
+
+    context "when a coordinator_load_in_progress error occurs" do
+      let(:error) { Rdkafka::RdkafkaError.new(14) }
+
+      before do
+        wrapped_object
+          .stubs(:commit)
+          .with { |*args| calls << args }
+          .raises(error)
+          .then
+          .returns(true)
+      end
+
+      it "retries once and then succeeds" do
+        assert_same true, proxy.commit_offsets
+        assert_equal 2, calls.size
+      end
+    end
+
+    context "when another RdkafkaError occurs" do
+      let(:other_error) { Rdkafka::RdkafkaError.new(13) }
+
+      before do
+        wrapped_object.stubs(:commit).raises(other_error)
+      end
+
+      it "raises the error" do
+        assert_raises(Rdkafka::RdkafkaError) { proxy.commit_offsets }
+      end
+    end
+  end
+end

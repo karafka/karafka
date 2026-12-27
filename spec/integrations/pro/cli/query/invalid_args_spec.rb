@@ -46,7 +46,7 @@ assert_equal 2, status
 assert_equal "invalid_args", result["error"]
 
 assert_equal(
-  { "per_page" => "needs to be between the minimum and the maximum of the argument schema" },
+  { "per_page" => "must be between the minimum and the maximum of the argument schema" },
   result["details"]["errors"]
 )
 
@@ -57,7 +57,7 @@ assert_equal({ "per_page" => "has a wrong type or format" }, result["details"]["
 status, result = run("topic")
 assert_equal 2, status
 assert_equal "invalid_args", result["error"]
-assert_equal({ "topic_name" => "needs to be present" }, result["details"]["errors"])
+assert_equal({ "topic_name" => "must be present" }, result["details"]["errors"])
 
 status, result = run("delete")
 assert_equal 2, status

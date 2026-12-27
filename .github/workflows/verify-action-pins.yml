@@ -4,12 +4,17 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/**'
+permissions:
+  contents: read
+
 jobs:
   verify_action_pins:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check SHA pins
         run: |
           # Every remote action must be pinned to a full 40-character commit SHA. Local actions

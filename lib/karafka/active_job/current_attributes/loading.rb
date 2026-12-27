@@ -28,7 +28,11 @@ module Karafka
 
               # The contract allocates on each call, so it runs only to report an invalid shape
               unless attributes.is_a?(Hash)
-                CONTRACT.validate!({ attributes: attributes }, scope: [key])
+                CONTRACT.validate!(
+                  { attributes: attributes },
+                  Karafka::Errors::InvalidArgumentError,
+                  scope: [key]
+                )
               end
 
               attributes.each do |name, value|

@@ -26,7 +26,7 @@ module Karafka
     private_constant :MODES
 
     # @param mode [Symbol] initial execution mode (defaults to :standalone)
-    # @raise [ArgumentError] when invalid mode is provided
+    # @raise [Errors::UnsupportedCaseError] when invalid mode is provided
     def initialize(mode = :standalone)
       self.mode = mode
     end
@@ -88,15 +88,12 @@ module Karafka
     private
 
     # @param new_mode [Symbol] the new execution mode to set
-    # @raise [ArgumentError] when invalid mode is provided
+    # @raise [Errors::UnsupportedCaseError] when invalid mode is provided
     def mode=(new_mode)
       if MODES.include?(new_mode)
         @mode = new_mode
       else
-        raise(
-          ArgumentError,
-          "Invalid execution mode: #{new_mode}. Valid modes: #{MODES.join(", ")}"
-        )
+        raise(Errors::UnsupportedCaseError, new_mode)
       end
     end
   end
