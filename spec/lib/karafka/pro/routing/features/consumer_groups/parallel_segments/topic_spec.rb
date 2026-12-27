@@ -77,6 +77,7 @@ RSpec.describe_current do
       parallel_segments: parallel_segments_config,
       name: consumer_group_name
     )
+    consumer_group.assign_segment("group-name", 1)
   end
 
   context "when parallel segments are disabled" do

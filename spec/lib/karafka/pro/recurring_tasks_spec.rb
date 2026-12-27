@@ -41,18 +41,135 @@ RSpec.describe_current do
 
   describe "#post_setup" do
     let(:original_logging) { Karafka::App.config.recurring_tasks.logging }
+    let(:original_monitor) { Karafka::App.config.monitor }
+    let(:fresh_monitor) { Karafka::Instrumentation::Monitor.new }
 
     before do
+      # Read the values before this hook changes them, so `after` can restore them.
       original_logging
-      Karafka::App.config.recurring_tasks.logging = false
+      original_monitor
+      # The subscription memo is module state and survives the per-example notifications bus
+      # clear, so each example gets a monitor the memo has never seen.
+      Karafka::App.config.monitor = fresh_monitor
+      Karafka.refresh!
     end
 
-    after { Karafka::App.config.recurring_tasks.logging = original_logging }
+    after do
+      Karafka::App.config.recurring_tasks.logging = original_logging
+      Karafka::App.config.monitor = original_monitor
+      Karafka.refresh!
+      Karafka.monitor.notifications_bus.clear
+    end
 
-    it "expect not to subscribe the executions listener" do
-      described_class.post_setup(Karafka::App.config)
+    # @return [Array] this feature's listeners subscribed to the given event on the monitor
+    def subscribed_listeners(event)
+      listeners = Karafka.monitor.listeners[event]
+      return [] unless listeners
 
-      expect(Karafka.monitor.listeners["recurring_tasks.task.executed"]).to be_empty
+      listeners.select { |listener| listener.is_a?(Karafka::Pro::RecurringTasks::Listener) }
+    end
+
+    context "when logging is disabled" do
+      before { Karafka::App.config.recurring_tasks.logging = false }
+
+      it "expect not to subscribe the executions listener" do
+        described_class.post_setup(Karafka::App.config)
+
+        expect(Karafka.monitor.listeners["recurring_tasks.task.executed"]).to be_empty
+      end
+    end
+
+    context "when logging is enabled" do
+      before { Karafka::App.config.recurring_tasks.logging = true }
+
+      it "expect to subscribe one executions listener on a single setup" do
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+        expect(subscribed_listeners("error.occurred").size).to eq(1)
+      end
+
+      it "expect not to subscribe a second executions listener on a second setup" do
+        described_class.post_setup(Karafka::App.config)
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+        expect(subscribed_listeners("error.occurred").size).to eq(1)
+      end
+    end
+
+    context "when logging is disabled and then enabled on a later setup" do
+      it "expect to subscribe one executions listener once logging is on" do
+        Karafka::App.config.recurring_tasks.logging = false
+        described_class.post_setup(Karafka::App.config)
+
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
+    context "when a non-listener subscriber is already on the executions event" do
+      it "expect to still subscribe one executions listener when logging turns on" do
+        Karafka::App.config.recurring_tasks.logging = false
+        described_class.post_setup(Karafka::App.config)
+
+        Karafka.monitor.subscribe("recurring_tasks.task.executed") { nil }
+
+        Karafka::App.config.recurring_tasks.logging = true
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
+    context "when a setup raises before subscribing" do
+      before { Karafka::App.config.recurring_tasks.logging = true }
+
+      it "expect a later setup to subscribe one executions listener" do
+        allow(described_class).to receive(:schedule).and_raise(StandardError)
+        expect { described_class.post_setup(Karafka::App.config) }.to raise_error(StandardError)
+
+        allow(described_class).to receive(:schedule).and_call_original
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
+    context "when the subscription itself raises" do
+      before { Karafka::App.config.recurring_tasks.logging = true }
+
+      it "expect a later setup to subscribe one executions listener" do
+        allow(fresh_monitor).to receive(:subscribe).and_raise(StandardError)
+        expect { described_class.post_setup(Karafka::App.config) }.to raise_error(StandardError)
+
+        allow(fresh_monitor).to receive(:subscribe).and_call_original
+        described_class.post_setup(Karafka::App.config)
+
+        expect(subscribed_listeners("recurring_tasks.task.executed").size).to eq(1)
+      end
+    end
+
+    context "when the monitor is replaced between setups" do
+      let(:new_monitor) { Karafka::Instrumentation::Monitor.new }
+
+      before { Karafka::App.config.recurring_tasks.logging = true }
+
+      it "expect to subscribe the executions listener to the new monitor" do
+        described_class.post_setup(Karafka::App.config)
+
+        Karafka::App.config.monitor = new_monitor
+        Karafka.refresh!
+
+        described_class.post_setup(Karafka::App.config)
+
+        listeners = new_monitor.listeners["recurring_tasks.task.executed"]
+        expect(
+          listeners.count { |listener| listener.is_a?(Karafka::Pro::RecurringTasks::Listener) }
+        ).to eq(1)
+      end
     end
   end
 end

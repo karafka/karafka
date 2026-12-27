@@ -32,7 +32,7 @@ RSpec.describe_current do
 
   let(:format_version) { Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator::FORMAT_VERSION }
   let(:version_message) do
-    "needs to match the format this Karafka version builds. " \
+    "must match the format this Karafka version builds. " \
       "Generate the report again with this Karafka version"
   end
   let(:report) do
@@ -70,7 +70,7 @@ RSpec.describe_current do
 
     it "explains the error" do
       expect(contract.call(report).errors).to eq(
-        format_version: "needs to be present. Generate the report again with this Karafka version"
+        format_version: "must be present. Generate the report again with this Karafka version"
       )
     end
   end
@@ -92,7 +92,7 @@ RSpec.describe_current do
   context "when settings is not an object" do
     before { report["settings"] = "x" }
 
-    it { expect(contract.call(report).errors).to eq(settings: "needs to be an object") }
+    it { expect(contract.call(report).errors).to eq(settings: "must be an object") }
   end
 
   context "when partitions is not an object" do
@@ -100,7 +100,7 @@ RSpec.describe_current do
 
     it "explains the error" do
       expect(contract.call(report).errors)
-        .to eq(partitions: "needs to be an object with an object per partition")
+        .to eq(partitions: "must be an object with an object per partition")
     end
   end
 
@@ -109,27 +109,27 @@ RSpec.describe_current do
 
     it "explains the error" do
       expect(contract.call(report).errors)
-        .to eq(partitions: "needs to be an object with an object per partition")
+        .to eq(partitions: "must be an object with an object per partition")
     end
   end
 
   context "when summary is not an object" do
     before { report["summary"] = 1 }
 
-    it { expect(contract.call(report).errors).to eq(summary: "needs to be an object") }
+    it { expect(contract.call(report).errors).to eq(summary: "must be an object") }
   end
 
   context "when summary active_vps is not an object" do
     before { report["summary"]["active_vps"] = [1] }
 
-    it { expect(contract.call(report).errors).to eq("summary.active_vps": "needs to be an object") }
+    it { expect(contract.call(report).errors).to eq("summary.active_vps": "must be an object") }
   end
 
   [[1], true, "1", 1.5].each do |batches|
     context "when summary batches is #{batches.inspect}" do
       before { report["summary"]["batches"] = batches }
 
-      it { expect(contract.call(report).errors).to eq("summary.batches": "needs to be an integer") }
+      it { expect(contract.call(report).errors).to eq("summary.batches": "must be an integer") }
     end
   end
 end
