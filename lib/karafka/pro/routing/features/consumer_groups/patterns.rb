@@ -44,6 +44,12 @@ module Karafka
           # We inject a virtual topic to hold settings but also to be able to run validations
           # during boot to ensure consistency of the pattern base setup.
           class Patterns < Base
+            # Monitor to which the boot reporting was subscribed, or nil when no setup has
+            # subscribed it yet. Keyed on the monitor and not on a flag, so a replaced monitor
+            # gets its own subscription. Written only after a successful subscription, so a
+            # setup that fails before it can still subscribe on a later run.
+            @subscribed_monitor = nil
+
             class << self
               # Reports the patterns whose syntax the engine of their subscription group reads
               # differently than Ruby, once the routing and its config are complete.

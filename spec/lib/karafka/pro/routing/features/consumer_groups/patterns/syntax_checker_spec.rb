@@ -99,14 +99,22 @@ RSpec.describe_current do
       [["(?x)", "remove the spaces and comments the flag adds"]]],
     [/(?-mix:a)/, [["(?-mix)", "interpolate Regexp#source instead of the whole regexp"]],
       [["(?-mix)", "interpolate Regexp#source instead of the whole regexp"]]],
-    # Quantifiers only Ruby reads as lazy or possessive
-    [/a*?b/, [["*?", "*"]], []],
+    # Lazy quantifiers after a repetition that requires at least one: libc reads the `?` as a
+    # quantifier of its own and makes the repetition optional, so it matches more topics
     [/a+?b/, [["+?", "+"]], []],
-    [/a??b/, [["??", "?"]], []],
     [/a{1,2}?b/, [["{1,2}?", "{1,2}"]], []],
-    [/a*+b/, [["*+", "*"]], [["*+", "*"]]],
-    [/a++b/, [["++", "+"]], [["++", "+"]]],
-    [/a?+b/, [["?+", "?"]], [["?+", "?"]]],
+    [/a{2}?b/, [["{2}?", "{2}"]], []],
+    # Lazy quantifiers after a repetition that already allowed none: libc reads them as
+    # optional too, which matches the same topics as Ruby, so they are not reported
+    [/a*?b/, [], []],
+    [/a??b/, [], []],
+    [/a{0,3}?b/, [], []],
+    [/a{,3}?b/, [], [["{,3}", "{0,3}"]]],
+    # Possessive quantifiers: RE2/J rejects them, libc reads them as a repetition of a
+    # repetition, which matches the same topics as Ruby
+    [/a*+b/, [], [["*+", "*"]]],
+    [/a++b/, [], [["++", "+"]]],
+    [/a?+b/, [], [["?+", "?"]]],
     [/a{,3}b/, [], [["{,3}", "{0,3}"]]],
     [/a{0,3}b/, [], []],
     [/a{1,}b/, [], []],

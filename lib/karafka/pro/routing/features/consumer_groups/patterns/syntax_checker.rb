@@ -41,14 +41,17 @@ module Karafka
             #
             # Only `Regexp#source` reaches the engine, so the regexp options do not travel with it.
             # Under the classic protocol librdkafka compiles that source with
-            # `regcomp(REG_EXTENDED)` from the libc of the host (`rd_regex_comp`, `rdregex.c`),
-            # unless the gem was built with `RDKAFKA_DISABLE_REGEX_EXT` and uses its own engine.
-            # Under the `consumer` (KIP-848) protocol the broker matches it with RE2/J. Where an
-            # engine and Ruby disagree, a topic can match there and not in Ruby, and the
-            # subscription group then resets on it in a loop.
+            # `regcomp(REG_EXTENDED)` from the libc of the host (`rd_regex_comp`, `rdregex.c`);
+            # the precompiled `karafka-rdkafka` gems link that libc `regcomp`, and librdkafka
+            # falls back to the engine bundled with it only on Windows or on a build with
+            # `RDKAFKA_DISABLE_REGEX_EXT`. Under the `consumer` (KIP-848) protocol the broker
+            # matches it with RE2/J. Where an engine and Ruby disagree, a topic can match there
+            # and not in Ruby, and the subscription group then resets on it in a loop.
             #
-            # We report a construct when at least one engine version supported for the protocol
-            # reads it differently, because the app cannot know which one it will meet.
+            # We report a construct when, for the protocol, an engine can then match other topics
+            # than Ruby or reject a subscription Ruby accepts, because the app cannot know which
+            # engine it will meet. A construct an engine reads differently but that matches the
+            # same topics, like a lazy `*?` on libc, is not reported.
             class SyntaxChecker
               # Escapes glibc reads the same way Ruby does outside of a bracket class
               CLASSIC_SAFE = %w[w W s S b B].freeze
@@ -338,12 +341,32 @@ module Karafka
                 mode = scanner.scan(/[?+]/)
                 return unless mode
 
-                if mode == "?"
-                  # glibc has no lazy quantifiers: it reads the `?` as a quantifier of its own
-                  add(findings, protocol, "#{repeat}?", :classic, suggestion: repeat)
-                else
-                  add(findings, protocol, "#{repeat}+", :classic, :consumer, suggestion: repeat)
+                if mode == "+"
+                  # RE2/J has no possessive quantifiers at all. libc reads them as a repetition
+                  # of a repetition, which matches the same topics as Ruby
+                  add(findings, protocol, "#{repeat}+", :consumer, suggestion: repeat)
+                  return
                 end
+
+                # libc has no lazy quantifiers: it reads the `?` as a quantifier of its own,
+                # which makes the repetition optional. It only matches other topics when the
+                # repetition required at least one, so `+?` and `{n,m}?` starting at 1 or more
+                return unless mandatory?(repeat)
+
+                add(findings, protocol, "#{repeat}?", :classic, suggestion: repeat)
+              end
+
+              # Does a repetition operator require at least one repetition
+              #
+              # @param repeat [String] the operator as written
+              # @return [Boolean] true for `+` and for `{n}`, `{n,}` and `{n,m}` starting at 1 or
+              #   more
+              def mandatory?(repeat)
+                return true if repeat == "+"
+
+                count = repeat[/\A\{(\d+)/, 1]
+
+                !count.nil? && count.to_i >= 1
               end
 
               # Builds one finding

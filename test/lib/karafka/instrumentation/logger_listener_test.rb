@@ -439,7 +439,7 @@ describe_current do
           protocol: :classic,
           findings: [
             { syntax: '\d', suggestion: "[0-9]" },
-            { syntax: "*?", suggestion: "*" }
+            { syntax: "+?", suggestion: "+" }
           ]
         }
       end
@@ -447,7 +447,7 @@ describe_current do
       let(:log_message) do
         "Pattern #{pattern_name} #{regexp.inspect} in consumer group " \
           "#{subscription_group.group.name} may be read differently by the libc of this host: " \
-          '\d (use [0-9]), *? (use *)'
+          '\d (use [0-9]), +? (use +)'
       end
 
       it "expect logger to report them all" do
