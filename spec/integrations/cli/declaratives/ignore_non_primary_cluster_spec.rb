@@ -1,17 +1,28 @@
 # frozen_string_literal: true
 
-# In case of using a custom `#kafka` setup for a topic, we should consider it a secondary and we
-# should not run anything against it
+# A declared topic with bootstrap servers other than the default ones belongs to a secondary
+# cluster and the topics commands should not run anything against it
 
 Consumer = Class.new(Karafka::BaseConsumer)
 
 setup_karafka
 
+draw_topics(create_topics: false) do
+  topic DT.topics[0] do
+    # Any deviation in bootstrap.servers should cause karafka to consider this a different cluster
+    bootstrap_servers "127.0.0.1:9091"
+  end
+
+  topic DT.topics[1]
+end
+
 draw_routes(create_topics: false) do
   topic DT.topics[0] do
-    # We set those settings differently as any deviation in bootstrap.servers should cause
-    # karafka to consider this as a different cluster
     kafka("bootstrap.servers": "127.0.0.1:9091")
+    consumer Consumer
+  end
+
+  topic DT.topics[1] do
     consumer Consumer
   end
 end
@@ -25,3 +36,4 @@ cluster_topics = Karafka::Admin.cluster_info.topics.map { |topic| topic.fetch(:t
 
 # Topic should not exist because it should belong to a non-default cluster
 assert !cluster_topics.include?(DT.topics[0])
+assert cluster_topics.include?(DT.topics[1])

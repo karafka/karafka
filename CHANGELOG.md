@@ -1,6 +1,8 @@
 # Karafka Framework Changelog
 
 ## 2.6.2 (Unreleased)
+- **[Breaking]** Remove the routing `config(...)` topic DSL. Routed topics are no longer declared implicitly: `karafka topics` commands manage only topics from `Karafka::App.declaratives.draw`. With `strict_declarative_topics`, draw these declarations before `routes.draw`.
+- **[Breaking]** [Pro] Routing `recurring_tasks(true)` and `scheduled_messages(name)` no longer declare their topics. Declare them with the same calls in `declaratives.draw`.
 - **[EOL]** Drop Ruby 3.2 support; require Ruby 3.3+.
 - **[EOL]** Drop Rails 7.0 and 7.1 compatibility; require Rails 7.2+.
 - **[Feature]** Add `Instrumentation::Vendors::NewRelic::MetricsListener` for publishing Karafka metrics to New Relic. Context is encoded in the metric name, as New Relic custom metrics do not support tags (svyatmuzyka).
@@ -33,6 +35,7 @@
 - [Enhancement] [Pro] Raise `Karafka::Errors::InvalidArgumentError` for invalid `Karafka::Pro::Admin::DeadLetterQueues.copy` arguments and for a `Karafka::Pro::ScheduledMessages` schedule or cancel with an invalid key, missing schedule headers, a rejected epoch or a wrong envelope topic.
 - [Enhancement] [Pro] Use less CPU per consume job with the default scheduler, once Karafka has collected processing times for the partition.
 - [Enhancement] [Pro] Keep the cost of marking every message as consumed with Virtual Partitions constant per message in the common case (each virtual partition marking its messages in order), instead of growing with the batch size.
+- [Enhancement] Allow `bootstrap_servers "host:port"` in `declaratives.draw` topic blocks, so `karafka topics` commands skip topics of another cluster.
 - [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.2`: lag and offset reads pass the partition list of `Admin#list_consumer_group_offsets` as the `topic_partition_list:` keyword, required since 0.32.1 (0.32.2 is the same code, released with Sigstore attestations).

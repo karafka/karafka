@@ -7,8 +7,11 @@ setup_karafka do |config|
   config.strict_declarative_topics = true
 end
 
-# A share-group topic declared in `declaratives.draw` before the routing passes the check
+# Consumer-group and share-group topics declared in `declaratives.draw` before the routing pass
+# the check
 draw_topics(create_topics: false) do
+  topic "declared"
+
   topic "share-topic" do
     partitions 1
   end
@@ -96,7 +99,6 @@ begin
       topic "not-declared" do
         active(false)
         consumer Class.new(Karafka::BaseConsumer)
-        config(active: false)
       end
     end
 

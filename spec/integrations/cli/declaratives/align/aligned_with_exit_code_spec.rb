@@ -7,10 +7,15 @@ setup_karafka
 
 Karafka::Admin.create_topic(DT.topics[0], 1, 1)
 
+draw_topics(create_topics: false) do
+  topic(DT.topics[0]) do
+    partitions 1
+  end
+end
+
 draw_routes(create_topics: false) do
   topic DT.topics[0] do
     active(false)
-    config(partitions: 1)
   end
 end
 

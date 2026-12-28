@@ -6,15 +6,20 @@
 
 setup_karafka
 
-draw_routes(create_topics: false) do
-  topic DT.topic do
-    active false
+draw_topics(create_topics: false) do
+  topic(DT.topic) do
+    partitions 2
     config(
-      partitions: 2,
       "retention.msx": 86_400_000,
       "retention.ms": 86_400_000,
       "log.retention.bytes": 1_000
     )
+  end
+end
+
+draw_routes(create_topics: false) do
+  topic DT.topic do
+    active false
   end
 end
 

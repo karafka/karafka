@@ -72,7 +72,7 @@ describe_current do
     # Consumer-group-only routing features are prepended onto the consumer topic only and do not
     # leak onto the share topic. Features share groups also need (pausing, deserializers) are
     # duplicated under `Features::ShareGroups::*` and are covered separately below.
-    %i[dead_letter_queue declaratives config].each do |feature|
+    %i[dead_letter_queue manual_offset_management eofed].each do |feature|
       it "expect a consumer topic to respond to :#{feature} and a share topic not to" do
         assert_respond_to consumer_topic, feature
         refute_respond_to share_topic, feature
@@ -129,7 +129,6 @@ describe_current do
 
       builder.draw do
         defaults do
-          config(partitions: 2)
           dead_letter_queue(topic: "dlq", independent: true)
           deserializers(payload: deserializer)
         end
@@ -145,7 +144,6 @@ describe_current do
     end
 
     it "expect consumer topics to get the defaults" do
-      assert_equal 2, consumer_topic.declaratives.partitions
       assert_equal "dlq", consumer_topic.dead_letter_queue.topic
       assert_same true, consumer_topic.dead_letter_queue.independent
       assert_equal payload_deserializer, consumer_topic.deserializers.payload

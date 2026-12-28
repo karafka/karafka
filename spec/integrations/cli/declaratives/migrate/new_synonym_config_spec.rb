@@ -5,13 +5,18 @@
 
 setup_karafka
 
+draw_topics(create_topics: false) do
+  topic(DT.topic) do
+    partitions 1
+    config(
+      "log.retention.bytes": 1_000_000
+    )
+  end
+end
+
 draw_routes(create_topics: false) do
   topic DT.topic do
     active false
-    config(
-      partitions: 1,
-      "log.retention.bytes": 1_000_000
-    )
   end
 end
 

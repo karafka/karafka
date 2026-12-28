@@ -3,7 +3,7 @@
 module Karafka
   class Cli
     class Topics < Cli::Base
-      # Deletes routing based topics and re-creates them
+      # Deletes declared topics and re-creates them
       class Reset < Base
         # @return [true] since it is a reset, always changes so `true` always
         # @raise [Karafka::Errors::CommandValidationError] when any topic has configuration

@@ -7,13 +7,18 @@ setup_karafka
 
 Karafka::Admin.create_topic(DT.topic, 2, 1)
 
+draw_topics(create_topics: false) do
+  topic(DT.topic) do
+    partitions 2
+    config(
+      "log.retention.bytes": 1_000_000
+    )
+  end
+end
+
 draw_routes(create_topics: false) do
   topic DT.topic do
     active false
-    config(
-      partitions: 2,
-      "log.retention.bytes": 1_000_000
-    )
   end
 end
 

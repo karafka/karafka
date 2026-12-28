@@ -16,16 +16,19 @@ setup_karafka do |config|
   config.kafka[:"topic.metadata.refresh.interval.ms"] = 1_000
 end
 
+draw_topics do
+  topic(DT.topics[0]) { partitions 2 }
+  topic(DT.topics[1]) { partitions 1 }
+end
+
 draw_routes do
   subscription_group do
     topic DT.topics[0] do
       consumer Class.new(Karafka::BaseConsumer)
-      config(partitions: 2)
     end
 
     topic DT.topics[1] do
       consumer Class.new(Karafka::BaseConsumer)
-      config(partitions: 1)
     end
   end
 end

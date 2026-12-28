@@ -34,39 +34,28 @@ module Karafka
           # Do not validate declaratives unless required and explicitly enabled
           next unless Karafka::App.config.strict_declarative_topics
 
-          # Collects declarative topics. Please note, that any topic that has a `#topic` reference,
-          # will be declarative by default unless explicitly disabled. This however does not apply
-          # to the DLQ definitions
-          dec_topics = Set.new
+          # Declarative topic definitions live independently of routing (in the declaratives
+          # repository, populated via `Karafka::App.declaratives.draw`). A routed topic is
+          # considered declaratively managed when it has an active declaration there.
+          declaratives = Karafka::App.declaratives
           # All topics including the DLQ topics names that are marked as active
           topics = Set.new
-          repository = Karafka::App.declaratives.repository
 
           data.each do |group|
             group[:topics].each do |topic|
-              dec = topic[:declaratives]
-
-              # Share-group topics (KIP-932) have no routing declaratives (nor DLQ), so they need
-              # an active declaration from `declaratives.draw`
-              unless dec
-                topics << topic[:name]
-                dec_topics << topic[:name] if repository.find(topic[:name])&.active?
-
-                next
-              end
-
               pat = topic[:patterns]
               # Ignore pattern topics because they won't exist and should not be declarative managed
               topics << topic[:name] if !pat || !pat[:active]
 
-              dead_letter_queue = topic[:dead_letter_queue]
-              topics << dead_letter_queue[:topic] if dead_letter_queue[:active]
-
-              dec_topics << topic[:name] if dec[:active]
+              # Share-group topics (KIP-932) have no DLQ
+              dlq = topic[:dead_letter_queue]
+              topics << dlq[:topic] if dlq && dlq[:active]
             end
           end
 
-          missing_dec = topics - dec_topics
+          missing_dec = topics.reject do |topic_name|
+            declaratives.find_topic(topic_name)&.active?
+          end
 
           next if missing_dec.empty?
 
