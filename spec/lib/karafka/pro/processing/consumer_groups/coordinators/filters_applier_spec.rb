@@ -359,4 +359,115 @@ RSpec.describe_current do
       expect(applier.marking_method).to eq(:mark_as_consumed)
     end
   end
+
+  {
+    "throttle is declared before expire_in" => lambda do
+      throttle(limit: 5, interval: 60_000)
+      expire_in(60_000)
+    end,
+    "expire_in is declared before throttle" => lambda do
+      expire_in(60_000)
+      throttle(limit: 5, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and a backlog of expired messages arrives" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+
+      it "expect expired batches to skip and fresh messages to pass the throttle limit" do
+        old = Time.now.utc - 3_600
+
+        3.times do |batch_index|
+          batch = Array.new(10) do |i|
+            build(:messages_message, offset: batch_index * 10 + i, timestamp: old)
+          end
+
+          applier.apply!(batch)
+
+          expect(batch).to be_empty
+          expect(applier.action).to eq(:skip)
+          expect(applier.cursor).to be_nil
+        end
+
+        fresh = Array.new(5) do |i|
+          build(:messages_message, offset: 30 + i, timestamp: Time.now.utc)
+        end
+
+        applier.apply!(fresh)
+
+        expect(fresh.map(&:offset)).to eq((30..34).to_a)
+        expect(applier.action).to eq(:skip)
+      end
+    end
+  end
+
+  {
+    "throttle is declared before delay_by" => lambda do
+      throttle(limit: 5, interval: 60_000)
+      delay_by(1_000)
+    end,
+    "delay_by is declared before throttle" => lambda do
+      delay_by(1_000)
+      throttle(limit: 5, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and all the messages are too young" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+
+      it "expect held messages to use the throttle limit only once, after the delay" do
+        batch = Array.new(10) do |i|
+          build(:messages_message, offset: i, timestamp: Time.now.utc)
+        end
+
+        applier.apply!(batch)
+
+        expect(batch).to be_empty
+        expect(applier.action).to eq(:pause)
+        expect(applier.cursor.offset).to eq(0)
+
+        refetched = Array.new(10) do |i|
+          build(:messages_message, offset: i, timestamp: Time.now.utc - 2)
+        end
+
+        applier.apply!(refetched)
+
+        expect(refetched.map(&:offset)).to eq((0..4).to_a)
+        expect(applier.cursor.offset).to eq(5)
+        expect(applier.action).to eq(:pause)
+      end
+    end
+  end
+
+  {
+    "throttle is declared before expire_in and delay_by" => lambda do
+      throttle(limit: 1, interval: 60_000)
+      expire_in(60_000)
+      delay_by(1_000)
+    end,
+    "expire_in and delay_by are declared before throttle" => lambda do
+      delay_by(1_000)
+      expire_in(60_000)
+      throttle(limit: 1, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and a batch mixes expired, ready and too young messages" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+
+      it "expect only the ready message to pass and the too young one to set the cursor" do
+        batch = [
+          build(:messages_message, offset: 0, timestamp: Time.now.utc - 3_600),
+          build(:messages_message, offset: 1, timestamp: Time.now.utc - 2),
+          build(:messages_message, offset: 2, timestamp: Time.now.utc)
+        ]
+
+        applier.apply!(batch)
+
+        expect(batch.map(&:offset)).to eq([1])
+        expect(applier.cursor.offset).to eq(2)
+        expect(applier.action).to eq(:pause)
+      end
+    end
+  end
 end

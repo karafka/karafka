@@ -106,6 +106,218 @@ RSpec.describe_current do
         expect(filters.last).to eq([topic.name, 2])
       end
     end
+
+    context "when the built-in filters are declared in different routing orders" do
+      let(:builder) { Karafka::App.config.internal.routing.builder.class.new }
+      let(:topic) { builder.first.topics.first }
+      let(:filters_scope) { Karafka::Pro::Processing::ConsumerGroups::Filters }
+
+      # Topic-level DSL calls in declaration order => filter classes Karafka must run, in order.
+      # The built-in Throttler always runs after the built-in filters that drop or hold messages.
+      cases = {
+        "throttle is declared alone" => [
+          -> { throttle(limit: 5, interval: 1_000) },
+          %i[throttler]
+        ],
+        "expire_in is declared before throttle" => [
+          lambda do
+            expire_in(1_000)
+            throttle(limit: 5, interval: 1_000)
+          end,
+          %i[expirer throttler]
+        ],
+        "throttle is declared before a custom filter" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            filter(->(topic, partition) { [topic.name, partition] })
+          end,
+          %i[throttler user1]
+        ],
+        "throttle is declared before expire_in" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            expire_in(1_000)
+          end,
+          %i[expirer throttler]
+        ],
+        "throttle is declared before delay_by" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            delay_by(1_000)
+          end,
+          %i[delayer throttler]
+        ],
+        "throttle is declared before required inline insights" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            inline_insights(required: true)
+          end,
+          %i[insights throttler]
+        ],
+        "throttle is declared before expire_in and delay_by" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            expire_in(1_000)
+            delay_by(1_000)
+          end,
+          %i[expirer delayer throttler]
+        ],
+        "throttle is declared before a custom filter and expire_in" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            filter(->(topic, partition) { [topic.name, partition] })
+            expire_in(1_000)
+          end,
+          %i[user1 expirer throttler]
+        ],
+        "custom filters are declared around throttle and expire_in" => [
+          lambda do
+            filter(->(topic, partition) { [topic.name, partition] })
+            throttle(limit: 5, interval: 1_000)
+            expire_in(1_000)
+            filter(->(topic, partition) { { partition: partition } })
+          end,
+          %i[user1 expirer throttler user2]
+        ],
+        "throttle is declared before expire_in, a custom filter and delay_by" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            expire_in(1_000)
+            filter(->(topic, partition) { [topic.name, partition] })
+            delay_by(1_000)
+          end,
+          %i[expirer user1 delayer throttler]
+        ],
+        "a user-built Throttler is declared before expire_in" => [
+          lambda do
+            filter(->(*) { Karafka::Pro::Processing::ConsumerGroups::Filters::Throttler.new(5, 1_000) })
+            expire_in(1_000)
+          end,
+          %i[throttler expirer]
+        ],
+        "throttle without a limit is declared before expire_in" => [
+          lambda do
+            throttle
+            expire_in(1_000)
+          end,
+          %i[expirer]
+        ],
+        "throttle is declared before a custom filter and not-required inline insights" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            filter(->(topic, partition) { [topic.name, partition] })
+            inline_insights(true)
+          end,
+          %i[throttler user1]
+        ],
+        "expire_in is declared a second time after throttle" => [
+          lambda do
+            throttle(limit: 5, interval: 1_000)
+            expire_in(1_000)
+            filter(->(topic, partition) { [topic.name, partition] })
+            expire_in(2_000)
+          end,
+          %i[expirer throttler user1]
+        ]
+      }
+
+      cases.each do |description, (dsl, expected_names)|
+        context "when #{description}" do
+          subject(:config) { topic.filtering }
+
+          before do
+            builder.draw do
+              consumer_group :test do
+                topic :test do
+                  consumer Class.new(Karafka::BaseConsumer)
+                  instance_exec(&dsl)
+                end
+              end
+            end
+          end
+
+          after { builder.clear }
+
+          it "expect the filters to be built in the expected order" do
+            classes = {
+              throttler: filters_scope::Throttler,
+              expirer: filters_scope::Expirer,
+              delayer: filters_scope::Delayer,
+              insights: filters_scope::InlineInsightsDelayer,
+              user1: Array,
+              user2: Hash
+            }
+
+            expect(config.filters(topic, 2).map(&:class)).to eq(classes.values_at(*expected_names))
+          end
+        end
+      end
+    end
+
+    context "when parallel segments are used and throttle is declared before expire_in" do
+      subject(:config) { topic.filtering }
+
+      let(:builder) { Karafka::App.config.internal.routing.builder.class.new }
+      let(:topic) { builder.first.topics.first }
+
+      before do
+        builder.draw do
+          consumer_group :test do
+            parallel_segments(count: 2, partitioner: ->(message) { message.key })
+
+            topic :test do
+              consumer Class.new(Karafka::BaseConsumer)
+              throttle(limit: 5, interval: 1_000)
+              expire_in(1_000)
+            end
+          end
+        end
+      end
+
+      after { builder.clear }
+
+      it "expect the throttler to run after the segments filter and the expirer" do
+        expect(config.filters(topic, 2).map(&:class)).to eq(
+          [
+            Karafka::Pro::Processing::ConsumerGroups::ParallelSegments::Filters::Default,
+            Karafka::Pro::Processing::ConsumerGroups::Filters::Expirer,
+            Karafka::Pro::Processing::ConsumerGroups::Filters::Throttler
+          ]
+        )
+      end
+    end
+
+    context "when expire_in comes from routing defaults and throttle from the topic block" do
+      subject(:config) { topic.filtering }
+
+      let(:topic) { Karafka::App.routes.first.topics.first }
+
+      before do
+        Karafka::App.routes.draw do
+          defaults do
+            expire_in(1_000)
+          end
+
+          consumer_group :test do
+            topic :test do
+              consumer Class.new(Karafka::BaseConsumer)
+              throttle(limit: 5, interval: 1_000)
+            end
+          end
+        end
+      end
+
+      after { Karafka::App.routes.clear }
+
+      it "expect the expirer to run before the throttler" do
+        expect(config.filters(topic, 2).map(&:class)).to eq(
+          [
+            Karafka::Pro::Processing::ConsumerGroups::Filters::Expirer,
+            Karafka::Pro::Processing::ConsumerGroups::Filters::Throttler
+          ]
+        )
+      end
+    end
   end
 
   describe "#to_h" do

@@ -66,6 +66,7 @@ module Karafka
                     end
 
                     filter(factory)
+                    move_throttling_last
                   end
 
                   config

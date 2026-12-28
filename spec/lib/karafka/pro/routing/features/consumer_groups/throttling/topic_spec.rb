@@ -52,6 +52,25 @@ RSpec.describe_current do
         expect(topic.throttling.active?).to be(true)
       end
     end
+
+    context "when we use throttling with a limit" do
+      before { topic.throttle(limit: 100) }
+
+      it "expect to register exactly one filtering factory" do
+        expect(topic.filtering.factories.size).to eq(1)
+      end
+    end
+
+    context "when we use throttling with a limit twice" do
+      before do
+        topic.throttle(limit: 100)
+        topic.throttle(limit: 50)
+      end
+
+      it "expect to register only one filtering factory" do
+        expect(topic.filtering.factories.size).to eq(1)
+      end
+    end
   end
 
   describe "#throttling?" do
