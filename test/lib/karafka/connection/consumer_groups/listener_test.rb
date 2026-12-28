@@ -83,6 +83,7 @@ describe_current do
       )
     end
     let(:consumed) { [] }
+    let(:revoked) { [] }
     let(:pauses) { [] }
 
     def assign(partitions)
@@ -92,16 +93,18 @@ describe_current do
       callback.on_partitions_assigned(list)
     end
 
-    def batch(offset = nil)
+    def batch(offsets = {})
       buffer = Karafka::Connection::RawMessagesBuffer.new
-      return buffer unless offset
 
-      buffer << build(
-        :kafka_fetched_message,
-        topic: routing_topic.name,
-        partition: 2,
-        offset: offset
-      )
+      offsets.each do |partition, offset|
+        buffer << build(
+          :kafka_fetched_message,
+          topic: routing_topic.name,
+          partition: partition,
+          offset: offset
+        )
+      end
+
       buffer
     end
 
@@ -109,12 +112,15 @@ describe_current do
       Karafka.monitor.subscribe(Karafka::Instrumentation::AssignmentsTracker.instance)
 
       offsets = consumed
+      revocations = revoked
 
       routing_topic.consumer = Class.new(Karafka::BaseConsumer) do
         define_method(:consume) do
           offsets << messages.first.offset
           raise StandardError if messages.first.offset == 20
         end
+
+        define_method(:revoked) { revocations << partition }
       end
 
       client.stubs(commit_offsets: true, mark_as_consumed: true, resume: nil)
@@ -123,7 +129,7 @@ describe_current do
       polls = [
         lambda {
           assign([1, 2])
-          batch(5)
+          batch(1 => 3, 2 => 5)
         },
         lambda {
           assign([1])
@@ -131,7 +137,7 @@ describe_current do
         },
         lambda {
           assign([1, 2])
-          batch(20)
+          batch(2 => 20)
         }
       ]
 
@@ -159,8 +165,12 @@ describe_current do
     after { Karafka::Instrumentation::AssignmentsTracker.instance.clear }
 
     it "expect to retry the failed batch from its offset, not from the previously marked one" do
-      assert_equal [5, 20], consumed
+      assert_equal [3, 5, 20], consumed
       assert_equal [[routing_topic.name, 2, 20]], pauses.uniq.map { |args| args.first(3) }
+    end
+
+    it "expect to run #revoked also for the partition that was kept" do
+      assert_equal [1, 2], revoked
     end
   end
 
