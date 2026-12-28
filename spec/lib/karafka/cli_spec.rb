@@ -88,14 +88,15 @@ RSpec.describe_current do
   end
 
   describe "when the running CLI has its own help command" do
-    # CLI subclasses can define their own help command, like it is the case with karafka-web.
     # We use a help command subclass here because a direct `Karafka::Cli::Base` subclass would
     # leak into the commands of the core CLI via the ObjectSpace lookup.
     let(:help_command) do
       Class.new(Karafka::Cli::Help) do
-        # @return [Array<Symbol>] names of the calls this command got
-        def self.calls
-          @calls ||= []
+        class << self
+          # @return [Array<Symbol>] names of the calls this command got
+          def calls
+            @calls ||= []
+          end
         end
 
         def call
