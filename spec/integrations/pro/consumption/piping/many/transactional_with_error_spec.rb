@@ -37,19 +37,23 @@ setup_karafka do |config|
   config.max_messages = 10
 end
 
+class PipeAbortError < StandardError; end
+
 class Consumer < Karafka::BaseConsumer
   def consume
     return if DT.key?(:errored)
+    # A cold assignment poll can deliver a single message. Skip it so the aborted
+    # dispatch is always a batch
+    return if messages.size < 2
 
     begin
       transaction do
-        pipe_many_async(topic: DT.topics[1], messages: messages)
-        DT[:calls] << messages.size
-        mark_as_consumed(messages.last)
+        DT[:calls] << pipe_many_async(topic: DT.topics[1], messages: messages).size
+        DT[:marked] << mark_as_consumed(messages.last)
 
-        raise(StandardError, "Expected failure to abort the pipe transaction")
+        raise(PipeAbortError, "Expected failure to abort the pipe transaction")
       end
-    rescue
+    rescue PipeAbortError
       DT[:errored] = true
     end
   end
@@ -79,8 +83,10 @@ start_karafka_and_wait_until do
   DT.key?(:errored)
 end
 
-# The pipe call ran and returned before the error
+# Exactly one call piped a multi-message batch and the marking succeeded before the abort
 assert_equal 1, DT[:calls].size
+assert DT[:calls].first > 1
+assert_equal [true], DT[:marked]
 
 committed = Karafka::Admin
   .new(kafka: { "isolation.level": "read_committed" })
