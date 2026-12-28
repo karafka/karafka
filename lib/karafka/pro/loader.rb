@@ -91,14 +91,14 @@ module Karafka
             # A later setup that disables the feature must unsubscribe the refresher an
             # earlier setup subscribed, or it would keep refreshing the long-paused
             # partitions, on every events poll when the interval is 0.
-            Karafka::Pro::Setup::Once.instance.unsubscribe(config.monitor, :lag_compensation)
+            Karafka::Pro::Setup::Guard.one.unsubscribe(config.monitor, :lag_compensation)
 
             return
           end
 
           # A second setup must not subscribe another refresher, or every interval would
           # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
-          Karafka::Pro::Setup::Once.instance.subscribe(config.monitor, :lag_compensation) do
+          Karafka::Pro::Setup::Guard.one.subscribe(config.monitor, :lag_compensation) do
             Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
           end
         end

@@ -29,7 +29,7 @@
 # Contact: contact@karafka.io
 
 RSpec.describe_current do
-  subject(:once) { described_class.instance }
+  subject(:guard) { described_class.one }
 
   let(:monitor) { Karafka::Instrumentation::Monitor.new }
   let(:other_monitor) { Karafka::Instrumentation::Monitor.new }
@@ -52,9 +52,17 @@ RSpec.describe_current do
     monitor.listeners.values.flat_map(&:itself).uniq
   end
 
+  describe ".one" do
+    it "expect to return the same object on every call" do
+      first = described_class.one
+
+      expect(described_class.one).to be(first)
+    end
+  end
+
   describe "#subscribe" do
     it "expect to subscribe the listener built in the block" do
-      once.subscribe(monitor, :step) { listener }
+      guard.subscribe(monitor, :step) { listener }
 
       expect(subscribed_listeners(monitor)).to eq([listener])
     end
@@ -62,12 +70,12 @@ RSpec.describe_current do
     it "expect a second setup to build nothing and to subscribe nothing" do
       builds = 0
 
-      once.subscribe(monitor, :step) do
+      guard.subscribe(monitor, :step) do
         builds += 1
         listener
       end
 
-      once.subscribe(monitor, :step) do
+      guard.subscribe(monitor, :step) do
         builds += 1
         other_listener
       end
@@ -77,8 +85,8 @@ RSpec.describe_current do
     end
 
     it "expect a replaced monitor to get its own listener" do
-      once.subscribe(monitor, :step) { listener }
-      once.subscribe(other_monitor, :step) { other_listener }
+      guard.subscribe(monitor, :step) { listener }
+      guard.subscribe(other_monitor, :step) { other_listener }
 
       expect(subscribed_listeners(monitor)).to eq([listener])
       expect(subscribed_listeners(other_monitor)).to eq([other_listener])
@@ -87,17 +95,17 @@ RSpec.describe_current do
     it "expect a monitor that comes back not to get a second listener" do
       builds = 0
 
-      once.subscribe(monitor, :step) do
+      guard.subscribe(monitor, :step) do
         builds += 1
         listener
       end
 
-      once.subscribe(other_monitor, :step) do
+      guard.subscribe(other_monitor, :step) do
         builds += 1
         other_listener
       end
 
-      once.subscribe(monitor, :step) do
+      guard.subscribe(monitor, :step) do
         builds += 1
         other_listener
       end
@@ -110,10 +118,10 @@ RSpec.describe_current do
     it "expect a step that failed to subscribe to try again on a later setup" do
       allow(monitor).to receive(:subscribe).and_raise(StandardError)
 
-      expect { once.subscribe(monitor, :step) { listener } }.to raise_error(StandardError)
+      expect { guard.subscribe(monitor, :step) { listener } }.to raise_error(StandardError)
 
       allow(monitor).to receive(:subscribe).and_call_original
-      once.subscribe(monitor, :step) { other_listener }
+      guard.subscribe(monitor, :step) { other_listener }
 
       expect(subscribed_listeners(monitor)).to eq([other_listener])
     end
@@ -121,57 +129,57 @@ RSpec.describe_current do
 
   describe "#unsubscribe" do
     it "expect to remove the listener this step subscribed" do
-      once.subscribe(monitor, :step) { listener }
-      once.unsubscribe(monitor, :step)
+      guard.subscribe(monitor, :step) { listener }
+      guard.unsubscribe(monitor, :step)
 
       expect(subscribed_listeners(monitor)).to be_empty
     end
 
     it "expect a later setup to subscribe one listener again" do
-      once.subscribe(monitor, :step) { listener }
-      once.unsubscribe(monitor, :step)
-      once.subscribe(monitor, :step) { other_listener }
+      guard.subscribe(monitor, :step) { listener }
+      guard.unsubscribe(monitor, :step)
+      guard.subscribe(monitor, :step) { other_listener }
 
       expect(subscribed_listeners(monitor)).to eq([other_listener])
     end
 
     it "expect to leave a listener this step subscribed to another monitor alone" do
-      once.subscribe(other_monitor, :step) { listener }
-      once.unsubscribe(monitor, :step)
+      guard.subscribe(other_monitor, :step) { listener }
+      guard.unsubscribe(monitor, :step)
 
       expect(subscribed_listeners(other_monitor)).to eq([listener])
     end
 
     it "expect a step subscribed on another monitor to stay recorded for that monitor" do
-      once.subscribe(other_monitor, :step) { listener }
-      once.unsubscribe(monitor, :step)
-      once.unsubscribe(other_monitor, :step)
+      guard.subscribe(other_monitor, :step) { listener }
+      guard.unsubscribe(monitor, :step)
+      guard.unsubscribe(other_monitor, :step)
 
       expect(subscribed_listeners(other_monitor)).to be_empty
     end
 
     it "expect to unsubscribe the listener of the given monitor and keep the other monitor's" do
-      once.subscribe(monitor, :step) { listener }
-      once.subscribe(other_monitor, :step) { other_listener }
+      guard.subscribe(monitor, :step) { listener }
+      guard.subscribe(other_monitor, :step) { other_listener }
 
-      once.unsubscribe(monitor, :step)
+      guard.unsubscribe(monitor, :step)
 
       expect(subscribed_listeners(monitor)).to be_empty
       expect(subscribed_listeners(other_monitor)).to eq([other_listener])
     end
 
     it "expect to do nothing when this step subscribed nothing" do
-      once.unsubscribe(monitor, :step)
+      guard.unsubscribe(monitor, :step)
 
       expect(subscribed_listeners(monitor)).to be_empty
     end
 
     it "expect to leave a listener the user subscribed to the same event alone" do
-      once.subscribe(monitor, :step) { listener }
+      guard.subscribe(monitor, :step) { listener }
       user_listener = proc {}
       monitor.subscribe("app.running", &user_listener)
 
-      once.unsubscribe(monitor, :step)
+      guard.unsubscribe(monitor, :step)
 
       expect(subscribed_listeners(monitor)).to eq([user_listener])
     end
@@ -181,8 +189,8 @@ RSpec.describe_current do
     it "expect to run the block once per monitor" do
       runs = 0
 
-      once.run(monitor, :step) { runs += 1 }
-      once.run(monitor, :step) { runs += 1 }
+      guard.run(monitor, :step) { runs += 1 }
+      guard.run(monitor, :step) { runs += 1 }
 
       expect(runs).to eq(1)
     end
@@ -190,8 +198,8 @@ RSpec.describe_current do
     it "expect a replaced monitor to run the block again" do
       runs = 0
 
-      once.run(monitor, :step) { runs += 1 }
-      once.run(other_monitor, :step) { runs += 1 }
+      guard.run(monitor, :step) { runs += 1 }
+      guard.run(other_monitor, :step) { runs += 1 }
 
       expect(runs).to eq(2)
     end
@@ -199,18 +207,18 @@ RSpec.describe_current do
     it "expect a monitor that comes back not to run the block again" do
       runs = 0
 
-      once.run(monitor, :step) { runs += 1 }
-      once.run(other_monitor, :step) { runs += 1 }
-      once.run(monitor, :step) { runs += 1 }
+      guard.run(monitor, :step) { runs += 1 }
+      guard.run(other_monitor, :step) { runs += 1 }
+      guard.run(monitor, :step) { runs += 1 }
 
       expect(runs).to eq(2)
     end
 
     it "expect a step whose block raised to run again on a later setup" do
-      expect { once.run(monitor, :step) { raise StandardError } }.to raise_error(StandardError)
+      expect { guard.run(monitor, :step) { raise StandardError } }.to raise_error(StandardError)
 
       runs = 0
-      once.run(monitor, :step) { runs += 1 }
+      guard.run(monitor, :step) { runs += 1 }
 
       expect(runs).to eq(1)
     end
@@ -218,16 +226,16 @@ RSpec.describe_current do
 
   describe "steps of different features on one monitor" do
     it "expect two subscribed steps not to overwrite each other" do
-      once.subscribe(monitor, :step) { listener }
-      once.subscribe(monitor, :other_step) { other_listener }
+      guard.subscribe(monitor, :step) { listener }
+      guard.subscribe(monitor, :other_step) { other_listener }
 
       expect(subscribed_listeners(monitor)).to eq([listener, other_listener])
     end
 
     it "expect unsubscribing one subscribed step to leave the other one" do
-      once.subscribe(monitor, :step) { listener }
-      once.subscribe(monitor, :other_step) { other_listener }
-      once.unsubscribe(monitor, :step)
+      guard.subscribe(monitor, :step) { listener }
+      guard.subscribe(monitor, :other_step) { other_listener }
+      guard.unsubscribe(monitor, :step)
 
       expect(subscribed_listeners(monitor)).to eq([other_listener])
     end
@@ -235,9 +243,9 @@ RSpec.describe_current do
     it "expect a run step and a subscribed step not to overwrite each other" do
       runs = 0
 
-      once.run(monitor, :step) { runs += 1 }
-      once.subscribe(monitor, :other_step) { listener }
-      once.run(monitor, :step) { runs += 1 }
+      guard.run(monitor, :step) { runs += 1 }
+      guard.subscribe(monitor, :other_step) { listener }
+      guard.run(monitor, :step) { runs += 1 }
 
       expect(runs).to eq(1)
       expect(subscribed_listeners(monitor)).to eq([listener])

@@ -37,8 +37,17 @@ module Karafka
       # A step is remembered per monitor, so a replaced monitor gets its own run of every step
       # and a monitor that comes back is not run again. What a step does and when a feature
       # needs it stays with the feature that uses it.
-      class Once
+      class Guard
         include Singleton
+
+        class << self
+          # Returns the process-wide guard that remembers which one-time setup steps already ran.
+          #
+          # @return [Karafka::Pro::Setup::Guard] the single guard instance
+          def one
+            instance
+          end
+        end
 
         # Subscribes the listener built in the block to the monitor, unless this step already
         # subscribed one to it.

@@ -98,21 +98,21 @@ module Karafka
           # Published after task is successfully executed. Register it at most once per
           # monitor: on karafka-core before 2.6.10 a second register_event resets the
           # event's listeners and would drop the ones users subscribed themselves.
-          Karafka::Pro::Setup::Once.instance.run(config.monitor, :recurring_tasks_executed_event) do
+          Karafka::Pro::Setup::Guard.one.run(config.monitor, :recurring_tasks_executed_event) do
             config.monitor.notifications_bus.register_event("recurring_tasks.task.executed")
           end
 
           if config.recurring_tasks.logging
             # A second setup must not subscribe another listener, or each task run is
             # logged twice.
-            Karafka::Pro::Setup::Once.instance.subscribe(config.monitor, :recurring_tasks_logging) do
+            Karafka::Pro::Setup::Guard.one.subscribe(config.monitor, :recurring_tasks_logging) do
               Listener.new
             end
           else
             # A later setup that disables logging must unsubscribe the listener an earlier
             # setup subscribed, or executions would keep being logged despite the setting
             # being off.
-            Karafka::Pro::Setup::Once.instance.unsubscribe(config.monitor, :recurring_tasks_logging)
+            Karafka::Pro::Setup::Guard.one.unsubscribe(config.monitor, :recurring_tasks_logging)
           end
         end
 
