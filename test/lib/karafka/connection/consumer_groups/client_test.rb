@@ -33,6 +33,35 @@ describe_current do
         end
       end
     end
+
+    context "when an assign without a revoke takes an owned partition away" do
+      before do
+        Karafka.monitor.instrument(
+          "rebalance.partitions_assigned",
+          subscription_group_id: subscription_group.id,
+          tpl: {
+            "topic_name" => [
+              Rdkafka::Consumer::Partition.new(1, "topic_name"),
+              Rdkafka::Consumer::Partition.new(4, "topic_name")
+            ]
+          }
+        )
+        buffer << build(:kafka_fetched_message, topic: "topic_name", partition: 4, offset: 7)
+
+        Karafka.monitor.instrument(
+          "rebalance.partitions_assigned",
+          subscription_group_id: subscription_group.id,
+          tpl: tpl
+        )
+      end
+
+      # The cleaner has to see what the manager found taken away, so the client has to subscribe
+      # the manager first. Swapping the two subscribe calls in the client fails this spec.
+      it "expect to report it as revoked and to drop its messages" do
+        assert_equal({ "topic_name" => [4] }, client.rebalance_manager.revoked_partitions)
+        assert_equal 0, buffer.size
+      end
+    end
   end
 
   describe "#name" do
@@ -658,6 +687,38 @@ describe_current do
       it "expect to remove the error callback anyhow" do
         assert_raises(Rdkafka::RdkafkaError) { client.reset }
         refute error_callbacks.key?(sg_id)
+      end
+    end
+
+    context "when the client owned partitions before the reset" do
+      before do
+        kafka.stubs(:close)
+
+        Karafka.monitor.instrument(
+          "rebalance.partitions_assigned",
+          subscription_group_id: sg_id,
+          tpl: {
+            "topic_name" => [
+              Rdkafka::Consumer::Partition.new(1, "topic_name"),
+              Rdkafka::Consumer::Partition.new(4, "topic_name")
+            ]
+          }
+        )
+
+        client.reset
+
+        Karafka.monitor.instrument(
+          "rebalance.partitions_assigned",
+          subscription_group_id: sg_id,
+          tpl: { "topic_name" => [Rdkafka::Consumer::Partition.new(1, "topic_name")] }
+        )
+      end
+
+      # librdkafka drops the assignment on a fatal error without any revoke callback, so the
+      # reset has to drop the owned partitions. Without it the next assign would report the
+      # partitions owned before the reset as revoked.
+      it "expect the next assign to report no revocations" do
+        assert_equal({}, client.rebalance_manager.revoked_partitions)
       end
     end
   end

@@ -149,6 +149,7 @@
 - [Fix] [Pro] Fix unbounded memory growth in `Pro::Processing::JobsQueue` under non-blocking/LRJ and async-locking workloads.
 - [Fix] [Pro] Fix `Pro::Processing::JobsQueue#unlock` corrupting the `waiting` counter after a group reset.
 - [Fix] Stop `Swarm::Node#signal` from signaling the stale pid of an already-dead node, which the OS may have reassigned to another process.
+- [Fix] When an eager group gets an assign that takes partitions away without revoking them first, the buffered messages of those partitions are no longer handed over and the consumer's `#revoked` now runs for them, as after a regular revocation.
 
 ## 2.6.0 (2026-08-05)
 - **[Breaking]** Remove the flat global pause accessors (`config.pause_timeout`, `config.pause_max_timeout`, `config.pause_with_exponential_backoff`) deprecated in 2.5.2; use the nested `config.pause.*` namespace instead.

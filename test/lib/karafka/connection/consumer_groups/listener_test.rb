@@ -50,23 +50,49 @@ describe_current do
 
   context "when we have lost partitions during rebalance and actions need to be taken" do
     let(:revoked_partitions) { { routing_topic.name => [2] } }
+    let(:scheduled) do
+      { consumption: [], revocation: [] }
+    end
+    # The messages buffer remap needs the topics collection, not a plain array
+    let(:subscription_group) do
+      build(:routing_subscription_group, topics: Karafka::Routing::Topics.new([routing_topic]))
+    end
 
     before do
       client.stubs(:commit_offsets)
 
+      # The first poll owns the partition, the second one reports it taken away without a revoke
       client
         .rebalance_manager
         .stubs(:revoked_partitions)
-        .returns(revoked_partitions)
+        .returns({}, revoked_partitions)
+
+      raw_buffer = Karafka::Connection::RawMessagesBuffer.new
+      raw_buffer << build(:kafka_fetched_message, topic: routing_topic.name, partition: 2, offset: 5)
+      client.stubs(:batch_poll).returns(raw_buffer, Karafka::Connection::RawMessagesBuffer.new)
+
+      # This spec has no workers, so the scheduler only records the jobs. Enqueued jobs would
+      # never finish and the listener would wait for them forever.
+      recorded = scheduled
+
+      scheduled.each_key do |kind|
+        scheduler.define_singleton_method(:"on_schedule_#{kind}") do |jobs|
+          recorded[kind].concat(jobs)
+        end
+      end
+
+      status.stubs(:running?).returns(true, true, false)
 
       listener.call
-
-      # Giving enough time to consume the job
-      sleep(0.5)
     end
 
-    it "expect the revoke job to be consumed meanwhile" do
-      assert_equal({ busy: 0, enqueued: 0 }, jobs_queue.statistics)
+    it "expect to schedule a revoked job for the partition taken away" do
+      assert_equal 1, scheduled[:revocation].size
+
+      coordinator = scheduled[:revocation].first.executor.coordinator
+
+      assert_equal routing_topic.name, coordinator.topic.name
+      assert_equal 2, coordinator.partition
     end
   end
 
