@@ -45,8 +45,8 @@ module Karafka
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_revoked(tpl)
-            instrument("partitions_revoked", tpl) do |payload|
-              @handlers.each { |handler| handler.on_rebalance_partitions_revoked(payload) }
+            instrument("partitions_revoked", tpl) do |event|
+              @handlers.each { |handler| handler.on_rebalance_partitions_revoked(event) }
             end
           end
 
@@ -54,8 +54,8 @@ module Karafka
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_assigned(tpl)
-            instrument("partitions_assigned", tpl) do |payload|
-              @handlers.each { |handler| handler.on_rebalance_partitions_assigned(payload) }
+            instrument("partitions_assigned", tpl) do |event|
+              @handlers.each { |handler| handler.on_rebalance_partitions_assigned(event) }
             end
           end
 
@@ -70,8 +70,11 @@ module Karafka
           #
           # @param name [String] name of the event
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
-          # @yieldparam payload [Hash] the rebalance event payload, before it is published
+          # @yieldparam event [Karafka::Core::Monitoring::Event] the rebalance event, before it is
+          #   published
           def instrument(name, tpl)
+            event_name = "rebalance.#{name}"
+
             payload = {
               caller: self,
               # We keep the id references here for backwards compatibility as some of the monitors
@@ -89,9 +92,9 @@ module Karafka
               tpl: tpl
             }
 
-            yield(payload) if block_given?
+            yield(Karafka::Core::Monitoring::Event.new(event_name, payload)) if block_given?
 
-            monitor.instrument("rebalance.#{name}", payload)
+            monitor.instrument(event_name, payload)
           rescue => e
             monitor.instrument(
               "error.occurred",

@@ -45,7 +45,7 @@ module Karafka
           # (patches/rdkafka/bindings.rb) could make us drop messages that are not fetched again.
           #
           # @private
-          # @param event [Hash] rebalance event payload
+          # @param event [Karafka::Core::Monitoring::Event]
           def on_rebalance_partitions_assigned(event)
             return unless @eager
             # Apply changes only for our subscription group
@@ -60,7 +60,7 @@ module Karafka
           # they should have been picked up by a different process.
           #
           # @private
-          # @param event [Hash] rebalance event payload
+          # @param event [Karafka::Core::Monitoring::Event]
           def on_rebalance_partitions_revoked(event)
             # Apply changes only for our subscription group
             return unless event[:subscription_group_id] == @subscription_group_id

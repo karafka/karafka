@@ -173,6 +173,26 @@ describe_current do
       )
     end
 
+    context "when an internal handler is present" do
+      let(:received) { [] }
+      let(:handlers) { [handler] }
+      let(:handler) do
+        stub.responds_like_instance_of(
+          Karafka::Connection::ConsumerGroups::Rebalancing::Manager
+        ).tap do |handler|
+          handler.stubs(:on_rebalance_partitions_revoked).with { |event| received << event }
+        end
+      end
+
+      it "expect to pass it the monitoring event" do
+        assert_equal 1, received.size
+        assert_instance_of Karafka::Core::Monitoring::Event, received.first
+        assert_equal "rebalance.partitions_revoked", received.first.id
+        assert_equal subscription_group_id, received.first[:subscription_group_id]
+        assert_equal tpl, received.first[:tpl]
+      end
+    end
+
     context "when a user subscriber raises" do
       let(:handlers) { [manager, buffer_cleaner] }
       let(:manager) do
@@ -284,6 +304,26 @@ describe_current do
           }
         ]
       )
+    end
+
+    context "when an internal handler is present" do
+      let(:received) { [] }
+      let(:handlers) { [handler] }
+      let(:handler) do
+        stub.responds_like_instance_of(
+          Karafka::Connection::ConsumerGroups::Rebalancing::Manager
+        ).tap do |handler|
+          handler.stubs(:on_rebalance_partitions_assigned).with { |event| received << event }
+        end
+      end
+
+      it "expect to pass it the monitoring event" do
+        assert_equal 1, received.size
+        assert_instance_of Karafka::Core::Monitoring::Event, received.first
+        assert_equal "rebalance.partitions_assigned", received.first.id
+        assert_equal subscription_group_id, received.first[:subscription_group_id]
+        assert_equal tpl, received.first[:tpl]
+      end
     end
 
     context "when a user subscriber raises" do
