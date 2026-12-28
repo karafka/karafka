@@ -10,10 +10,9 @@
 # moves the client's partitions to it. The client is driven by hand next to two raw members, so
 # the order of the group events is under control.
 #
-# What this spec pins is the revoked reporting. Whether the batch served under the second assign
-# still holds messages of the lost partitions depends on fetches in flight when librdkafka
-# purges them for the rejoin, so it cannot be made reliable here: the dropping of those messages
-# is proven in the buffer cleaner and client unit specs.
+# Whether messages of the lost partitions are buffered when the second assign arrives is a race
+# inside librdkafka, so this spec checks only the revoked reporting. The buffer cleaner and
+# client unit specs cover the drop.
 
 setup_karafka do |config|
   config.max_messages = 10_000
@@ -56,20 +55,16 @@ Karafka.monitor.subscribe("rebalance.partitions_revoked") { events << :revoked }
 subscription_group = Karafka::App.subscription_groups.values.flatten.first
 client = Karafka::Connection::ConsumerGroups::Client.new(subscription_group, -> { true })
 
-# One batch, as the listener takes it: messages of the batch are marked as consumed afterwards.
-# Offsets are stored only for the partitions we own: storing under a lost partition raises and
-# would hide the revoked reporting assertion on master
+# One batch, as the listener takes it: messages of the batch are marked as consumed afterwards
 batch = lambda do
   buffer = client.batch_poll
   revoked_reports << client.rebalance_manager.revoked_partitions.dup if recording
-
-  owned = (client.assignment.to_h[TOPIC] || []).map(&:partition)
 
   buffer.each do |topic, partition, messages|
     next unless topic == TOPIC
     next if messages.empty?
 
-    client.store_offset(messages.last) if owned.include?(partition)
+    client.store_offset(messages.last)
   end
 end
 
