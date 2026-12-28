@@ -100,8 +100,6 @@ describe_current do
     end
 
     context "when cooperative-sticky mode when client.id was configured directly" do
-      let(:time_now) { 1_721_306_083.6994138 }
-      let(:hex) { "5708a73b9df92ee41059ab3ce6a06020" }
       let(:client_id) { group.kafka[:"client.id"] }
 
       let(:topic) do
@@ -113,12 +111,6 @@ describe_current do
             "client.id": "test"
           }
         )
-      end
-
-      before do
-        # Minitest names its failure diff Tempfile with Time.now.strftime, so this has to be a Time
-        Time.stubs(:now).returns(Time.at(time_now))
-        SecureRandom.stubs(:hex).returns(hex)
       end
 
       it "expect to not to use the dynamic format" do
