@@ -43,7 +43,27 @@ end
 
 WAIT = 5
 ENQUEUE_TIME = Time.now.to_i
-VARIANT = Karafka.producer.with(max_wait_timeout: 10_000)
+
+# A producer of its own, not a variant, so we can tell from the WaterDrop events which producer
+# each envelope went through
+OWN_PRODUCER = WaterDrop::Producer.new do |config|
+  config.kafka = Karafka::Setup::AttributesMap.producer(Karafka::App.config.kafka.dup)
+end
+
+# Record every schedule envelope the moment it leaves a producer: which producer it used, which
+# dispatch method sent it and which job it carries
+{ default: Karafka.producer, own: OWN_PRODUCER }.each do |name, producer|
+  %w[messages.produced_async messages.produced_sync].each do |event_name|
+    producer.monitor.subscribe(event_name) do |event|
+      event[:messages].each do |message|
+        next unless message[:topic] == DT.topics[2]
+        next unless message[:headers]["schedule_source_type"] == "schedule"
+
+        DT[:dispatches] << [name, event_name, message[:headers]["schedule_target_topic"]]
+      end
+    end
+  end
+end
 
 class DefaultJob < ActiveJob::Base
   queue_as DT.topics[0]
@@ -61,7 +81,7 @@ class CustomJob < ActiveJob::Base
   karafka_options(
     dispatch_many_method: :produce_many_sync,
     scheduled_messages_topic: DT.topics[2],
-    producer: ->(_job) { VARIANT }
+    producer: ->(_job) { OWN_PRODUCER }
   )
 
   def perform(value)
@@ -72,6 +92,15 @@ end
 ActiveJob.perform_all_later(
   DefaultJob.new(1).set(wait: WAIT.seconds),
   CustomJob.new(2).set(wait: WAIT.seconds)
+)
+
+# Each envelope must leave through the producer and the dispatch method of its own job
+assert_equal(
+  [
+    [:default, "messages.produced_async", DT.topics[0]],
+    [:own, "messages.produced_sync", DT.topics[1]]
+  ],
+  DT[:dispatches]
 )
 
 start_karafka_and_wait_until do
@@ -99,3 +128,5 @@ assert(
     (ENQUEUE_TIME + WAIT - 1..ENQUEUE_TIME + WAIT + 1).cover?(epoch)
   end
 )
+
+OWN_PRODUCER.close
