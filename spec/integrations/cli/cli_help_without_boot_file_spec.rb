@@ -10,14 +10,13 @@ require "open3"
 # @return [Array<String, Integer>] combined stdout and stderr and the process exit code
 def run_karafka(*args)
   stdout, stderr, status = Open3.capture3(
-    { "KARAFKA_BOOT_FILE" => "/nonexistent-60892/karafka.rb" },
+    { "KARAFKA_BOOT_FILE" => "/nonexistent/karafka.rb" },
     "bundle", "exec", "ruby", "#{Karafka.gem_root}/bin/karafka", *args
   )
 
   ["#{stdout}#{stderr}", status.exitstatus]
 end
 
-# The four forms print the command list and exit successfully
 [["help"], ["--help"], ["-h"], []].each do |args|
   output, code = run_karafka(*args)
 
@@ -26,11 +25,9 @@ end
   assert(output.include?("install"), "expected install in the command list: #{output}")
 end
 
-# A command that needs the application still fails without a boot file
 output, code = run_karafka("server")
 assert(code != 0, "expected `karafka server` to fail: #{output}")
 assert(output.include?("Boot File Missing"), "expected a boot file error: #{output}")
 
-# An unknown command still fails
 output, code = run_karafka("unknown")
 assert(code != 0, "expected `karafka unknown` to fail: #{output}")

@@ -33,7 +33,7 @@ RSpec.describe_current do
     before do
       # Read before we override it so `after` can restore the original value
       original_boot_file
-      ENV["KARAFKA_BOOT_FILE"] = "/nonexistent-60892/karafka.rb"
+      ENV["KARAFKA_BOOT_FILE"] = "/nonexistent/karafka.rb"
     end
 
     after do
