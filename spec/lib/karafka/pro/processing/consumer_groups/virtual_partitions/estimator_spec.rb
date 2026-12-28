@@ -729,6 +729,10 @@ RSpec.describe_current do
       let(:alive) { [] }
 
       before do
+        probes = Array.new(200) { WeakRef.new(Object.new) }
+        GC.start
+        skip("GC.start does not clear weak references") unless probes.count(&:weakref_alive?) < 20
+
         allow(iterator).to receive(:each) do |&block|
           200.times do |offset|
             # Slices of a frozen string reference that string itself
