@@ -50,6 +50,7 @@ module Karafka
               required(:partitioner) { |val| val.nil? || val.respond_to?(:call) }
               required(:reducer) { |val| val.nil? || val.respond_to?(:call) }
               required(:details) { |val| [true, false].include?(val) }
+              required(:balanced_comparison) { |val| [true, false].include?(val) }
             end
           end
         end

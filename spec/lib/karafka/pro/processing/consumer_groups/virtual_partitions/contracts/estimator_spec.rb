@@ -39,7 +39,8 @@ RSpec.describe_current do
       distribution: :consistent,
       partitioner: nil,
       reducer: nil,
-      details: false
+      details: false,
+      balanced_comparison: true
     }
   end
 
@@ -105,6 +106,12 @@ RSpec.describe_current do
 
   context "when details is not a boolean" do
     before { config[:details] = "yes" }
+
+    it { expect(contract.call(config)).not_to be_success }
+  end
+
+  context "when balanced_comparison is not a boolean" do
+    before { config[:balanced_comparison] = "yes" }
 
     it { expect(contract.call(config)).not_to be_success }
   end

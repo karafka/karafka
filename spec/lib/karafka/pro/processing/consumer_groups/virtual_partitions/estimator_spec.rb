@@ -28,6 +28,8 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
+require "weakref"
+
 RSpec.describe_current do
   subject(:estimator) { described_class.new(concurrency: 5, **settings) }
 
@@ -62,6 +64,19 @@ RSpec.describe_current do
 
       it do
         expect { estimator }.to raise_error(Karafka::Errors::InvalidConfigurationError)
+      end
+    end
+
+    [nil, "false", 0].each do |value|
+      context "when balanced_comparison is #{value.inspect}" do
+        let(:settings) { { balanced_comparison: value } }
+
+        it do
+          expect { estimator }.to raise_error(
+            Karafka::Errors::InvalidConfigurationError,
+            /balanced_comparison.*must be true or false/
+          )
+        end
       end
     end
   end
@@ -192,6 +207,14 @@ RSpec.describe_current do
       it { expect(result[:summary][:active_vps]).to eq(min: 1, median: 1, max: 1) }
       it { expect(result[:summary][:collapsed_batches]).to eq(0) }
       it { expect(result[:summary]).to include(score: nil, verdict: :not_recommended) }
+
+      context "when reducer raises" do
+        let(:settings) { { concurrency: 1, reducer: ->(_) { raise StandardError } } }
+
+        it "does not run it" do
+          expect(result[:summary]).to include(avg_unique_keys: 20.0)
+        end
+      end
     end
 
     context "when partitioner raises" do
@@ -206,6 +229,10 @@ RSpec.describe_current do
     context "when partitioner raises for one batch only" do
       let(:settings) do
         { partitioner: ->(message) { (message.offset == 150) ? raise(StandardError) : message.offset } }
+      end
+
+      it "counts no keys in the collapsed batch" do
+        expect(result[:summary]).to include(avg_unique_keys: 50.0, avg_null_keys: 0.0)
       end
 
       it { expect(result[:summary][:collapsed_batches]).to eq(1) }
@@ -396,6 +423,40 @@ RSpec.describe_current do
         let(:settings) { { partitioner: ->(_) { raise StandardError } } }
 
         it { expect(result[:summary]).to include(avg_balanced_speedup: nil) }
+      end
+
+      context "when balanced_comparison is true" do
+        let(:default_result) { described_class.new(concurrency: 5, details: true).analyze(messages) }
+        let(:settings) { { details: true, balanced_comparison: true } }
+
+        it { expect(result).to eq(default_result) }
+      end
+
+      context "when balanced_comparison is false" do
+        let(:default_result) { described_class.new(concurrency: 5, details: true).analyze(messages) }
+        let(:settings) { { details: true, balanced_comparison: false } }
+
+        it "does not run the balanced distributor" do
+          allow(distributors::Balanced).to receive(:new)
+
+          result
+
+          expect(distributors::Balanced).not_to have_received(:new)
+        end
+
+        it "has nil balanced speedups and all the other stats" do
+          details = default_result[:partitions][0][:batches_details]
+
+          expect(result[:summary]).to eq(default_result[:summary].merge(avg_balanced_speedup: nil))
+          expect(result[:partitions][0][:batches_details])
+            .to eq(details.map { |batch| batch.merge(balanced_speedup: nil) })
+        end
+
+        context "with the balanced distribution" do
+          let(:settings) { { distribution: :balanced, balanced_comparison: false } }
+
+          it { expect(result[:summary]).to include(avg_speedup: 2.0, avg_balanced_speedup: nil) }
+        end
       end
     end
 
@@ -603,7 +664,10 @@ RSpec.describe_current do
 
     context "when iterating" do
       let(:calls) { [] }
-      let(:settings) { { sample_size: 50, batch_size: 10, partitioner: ->(_) { calls << 1 } } }
+      let(:settings) do
+        { batch_size: 10, balanced_comparison: false, reducer: ->(key) { (calls << key).size } }
+      end
+
       let(:calls_seen) { [] }
 
       before do
@@ -619,6 +683,77 @@ RSpec.describe_current do
         estimator.call(topic_name)
 
         expect(calls_seen.values_at(9, 10, 20)).to eq([0, 10, 20])
+      end
+    end
+
+    context "when partitioner raises for one message of interleaved partitions" do
+      let(:partitioned) { [] }
+
+      let(:settings) do
+        {
+          batch_size: 10,
+          partitioner: lambda do |message|
+            partitioned << [message.partition, message.offset]
+            (partitioned.last == [1, 13]) ? raise(StandardError) : message.raw_key
+          end
+        }
+      end
+
+      let(:messages) do
+        build_messages(Array.new(25) { |i| "a-#{i % 7}" }, partition: 0)
+          .zip(build_messages(Array.new(25) { |i| "b-#{i % 3}" }, partition: 1))
+          .flatten
+      end
+
+      it "collapses only the batch of that message" do
+        partitions = estimator.call(topic_name)[:partitions]
+
+        expect(partitions[0]).to include(batches: 3, collapsed_batches: 0)
+        expect(partitions[1]).to include(batches: 3, collapsed_batches: 1)
+      end
+
+      it "does not run the partitioner for the rest of that batch" do
+        estimator.call(topic_name)
+
+        expect(partitioned.select { |partition, _| partition == 1 }.map(&:last))
+          .to eq([*0..13, *20..24])
+      end
+    end
+
+    context "when partitioner returns a slice of the payload" do
+      let(:settings) do
+        { batch_size: 1_000, partitioner: ->(message) { message.raw_payload[-1_000..] } }
+      end
+
+      let(:references) { [] }
+      let(:alive) { [] }
+
+      before do
+        allow(iterator).to receive(:each) do |&block|
+          200.times do |offset|
+            # Slices of a frozen string reference that string itself
+            message = build(
+              :messages_message,
+              raw_payload: offset.to_s.ljust(4_096, "x").freeze,
+              offset: offset,
+              partition: 0
+            )
+            references << [WeakRef.new(message), WeakRef.new(message.raw_payload)]
+            block.call(message)
+          end
+
+          GC.start
+
+          alive.replace(references.transpose.map { |refs| refs.count(&:weakref_alive?) })
+        end
+      end
+
+      it "keeps neither the messages nor their payloads while the batch fills" do
+        result = estimator.call(topic_name)
+
+        expect(result[:summary]).to include(messages: 200, batches: 1)
+        # A few can stay referenced from the stack
+        expect(alive).to all(be < 20)
       end
     end
 

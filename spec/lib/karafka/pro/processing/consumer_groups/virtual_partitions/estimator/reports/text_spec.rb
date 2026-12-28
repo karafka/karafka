@@ -179,6 +179,13 @@ RSpec.describe_current do
 
         it { expect(text).to include("verdict: not_recommended") }
         it { expect(text).to include("Try the :balanced distribution") }
+
+        context "without the balanced comparison" do
+          let(:estimator) { estimator_class.new(concurrency: 5, balanced_comparison: false) }
+
+          it { expect(text).to include("verdict: not_recommended") }
+          it { expect(text).not_to include(":balanced") }
+        end
       end
     end
 
