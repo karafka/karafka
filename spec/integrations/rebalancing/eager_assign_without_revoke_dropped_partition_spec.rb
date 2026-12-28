@@ -9,6 +9,11 @@
 # A third member joins while the client waits for its assign call, so the next range assignment
 # moves the client's partitions to it. The client is driven by hand next to two raw members, so
 # the order of the group events is under control.
+#
+# What this spec pins is the revoked reporting. Whether the batch served under the second assign
+# still holds messages of the lost partitions depends on fetches in flight when librdkafka
+# purges them for the rejoin, so it cannot be made reliable here: the dropping of those messages
+# is proven in the buffer cleaner and client unit specs.
 
 setup_karafka do |config|
   config.max_messages = 10_000
@@ -37,6 +42,9 @@ OTHER = DT.topics[1]
 events = []
 # TOPIC partitions of each assign, so we can see what the second assign took away
 assigns = []
+# What the rebalance manager reported as revoked after each batch of the double-assign window
+recording = false
+revoked_reports = []
 
 Karafka.monitor.subscribe("rebalance.partitions_assigned") do |event|
   events << :assigned
@@ -48,13 +56,9 @@ Karafka.monitor.subscribe("rebalance.partitions_revoked") { events << :revoked }
 subscription_group = Karafka::App.subscription_groups.values.flatten.first
 client = Karafka::Connection::ConsumerGroups::Client.new(subscription_group, -> { true })
 
-# What the rebalance manager reported as revoked after each batch of the double-assign window,
-# and messages of partitions the client did not own at the moment of handing the batch over
-recording = false
-revoked_reports = []
-foreign_messages = 0
-
-# One batch, as the listener takes it: messages of the batch are marked as consumed afterwards
+# One batch, as the listener takes it: messages of the batch are marked as consumed afterwards.
+# Offsets are stored only for the partitions we own: storing under a lost partition raises and
+# would hide the revoked reporting assertion on master
 batch = lambda do
   buffer = client.batch_poll
   revoked_reports << client.rebalance_manager.revoked_partitions.dup if recording
@@ -65,11 +69,7 @@ batch = lambda do
     next unless topic == TOPIC
     next if messages.empty?
 
-    if owned.include?(partition)
-      client.store_offset(messages.last)
-    else
-      foreign_messages += messages.size
-    end
+    client.store_offset(messages.last) if owned.include?(partition)
   end
 end
 
@@ -201,7 +201,6 @@ assert_equal(
   (lost & reported).sort,
   "partitions taken away without a revoke were not reported as revoked"
 )
-assert_equal(0, foreign_messages, "messages of partitions we did not own were handed over")
 
 other.close
 newcomer.close
