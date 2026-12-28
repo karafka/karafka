@@ -31,7 +31,7 @@ describe_current do
 
   # Runs the given CLI the way `bin/karafka` does: load the environment, then run the command.
   # A command that calls `exit` (e.g. OptionParser's own `-h`/`--help` handling) would otherwise
-  # end the whole run instead of failing this example, so we turn it into a regular error.
+  # end the whole run instead of failing this test, so we turn it into a regular error.
   # @param running_cli [Class] CLI class we want to run
   def run_cli(running_cli = described_class)
     Karafka::Cli::Base.load
@@ -41,16 +41,15 @@ describe_current do
   end
 
   describe "printing help without a boot file" do
-    let(:original_boot_file) { ENV["KARAFKA_BOOT_FILE"] }
-
     before do
-      # Read before we override it so `after` can restore the original value
-      original_boot_file
+      @original_boot_file = ENV["KARAFKA_BOOT_FILE"]
+      @original_argv = ARGV.dup
       ENV["KARAFKA_BOOT_FILE"] = "/nonexistent/karafka.rb"
     end
 
     after do
-      ENV["KARAFKA_BOOT_FILE"] = original_boot_file
+      ENV["KARAFKA_BOOT_FILE"] = @original_boot_file
+      ARGV.replace(@original_argv)
     end
 
     [
@@ -64,40 +63,50 @@ describe_current do
       ["for `karafka --help server`", %w[--help server]]
     ].each do |label, argv|
       it "prints the command list #{label}" do
-        stub_const("ARGV", argv)
+        ARGV.replace(argv)
 
-        expect { run_cli }.to output(/Karafka commands:/).to_stdout
+        output, = capture_io { run_cli }
+
+        assert_includes output, "Karafka commands:"
       end
     end
 
     it "still requires a boot file for the server command" do
-      stub_const("ARGV", %w[server])
+      ARGV.replace(%w[server])
 
-      expect { run_cli }.to raise_error(Karafka::Errors::MissingBootFileError)
+      assert_raises(Karafka::Errors::MissingBootFileError) { run_cli }
     end
 
     it "does not require a boot file for the install command" do
-      stub_const("ARGV", %w[install])
+      ARGV.replace(%w[install])
 
-      expect { Karafka::Cli::Base.load }.not_to raise_error
+      Karafka::Cli::Base.load
     end
 
     it "still fails for an unknown command" do
-      stub_const("ARGV", %w[unknown])
+      ARGV.replace(%w[unknown])
 
-      expect { run_cli }.to raise_error(Karafka::Errors::MissingBootFileError)
+      assert_raises(Karafka::Errors::MissingBootFileError) { run_cli }
     end
   end
 
   describe "when the running CLI has its own help command" do
     # We use a help command subclass here because a direct `Karafka::Cli::Base` subclass would
     # leak into the commands of the core CLI via the ObjectSpace lookup.
-    let(:help_command) do
-      Class.new(Karafka::Cli::Help) do
+    before do
+      @original_argv = ARGV.dup
+
+      @help_command = Class.new(Karafka::Cli::Help) do
         class << self
           # @return [Array<Symbol>] names of the calls this command got
           def calls
             @calls ||= []
+          end
+
+          # A command takes its name from its class name. This class has none, so we give it the
+          # name the CLI looks for.
+          def name
+            "help"
           end
         end
 
@@ -105,30 +114,35 @@ describe_current do
           self.class.calls << :call
         end
       end
-    end
 
-    before do
-      stub_const(
-        "CustomCli",
-        Class.new(described_class) do
-          class << self
-            private
+      @custom_cli = Class.new(described_class) do
+        class << self
+          # @return [Class] the help command this CLI exposes
+          attr_accessor :help_command
 
-            def commands
-              [CustomCli::Help]
-            end
+          private
+
+          def commands
+            [help_command]
           end
         end
-      )
+      end
 
-      stub_const("CustomCli::Help", help_command)
+      @custom_cli.help_command = @help_command
+    end
+
+    after do
+      ARGV.replace(@original_argv)
     end
 
     [%w[--help], %w[-h], %w[help], []].each do |argv|
       it "uses it for `karafka #{argv.join(" ")}`" do
-        stub_const("ARGV", argv)
+        ARGV.replace(argv)
+        calls = @help_command.calls.size
 
-        expect { run_cli(CustomCli) }.to change { help_command.calls.size }.by(1)
+        capture_io { run_cli(@custom_cli) }
+
+        assert_equal 1, @help_command.calls.size - calls
       end
     end
   end
