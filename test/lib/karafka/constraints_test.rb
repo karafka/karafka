@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
+describe_current do
   describe "#register and #verify!" do
     after do
       # Remove test constraints not to pollute other specs (registrations are global)
@@ -10,13 +10,11 @@ RSpec.describe_current do
     end
 
     it "rejects unknown phases on registration" do
-      expect { described_class.register(:test_load, phase: :boot) {} }
-        .to raise_error(Karafka::Errors::UnsupportedCaseError)
+      assert_raises(Karafka::Errors::UnsupportedCaseError) { described_class.register(:test_load, phase: :boot) {} }
     end
 
     it "rejects unknown phases on verification" do
-      expect { described_class.verify!(:boot) }
-        .to raise_error(Karafka::Errors::UnsupportedCaseError)
+      assert_raises(Karafka::Errors::UnsupportedCaseError) { described_class.verify!(:boot) }
     end
 
     it "runs only the constraints of the requested phase" do
@@ -26,7 +24,7 @@ RSpec.describe_current do
 
       described_class.verify!(:load)
 
-      expect(ran).to eq(%i[load])
+      assert_equal %i[load], ran
     end
 
     it "passes the config to config-phase constraints" do
@@ -35,7 +33,7 @@ RSpec.describe_current do
 
       described_class.verify!(:config, :fake_config)
 
-      expect(received).to eq(:fake_config)
+      assert_equal :fake_config, received
     end
 
     it "overwrites a re-registered constraint instead of accumulating it" do
@@ -45,40 +43,52 @@ RSpec.describe_current do
 
       described_class.verify!(:config, nil)
 
-      expect(runs).to eq(1)
+      assert_equal 1, runs
     end
   end
 
   describe "karafka-web load constraint" do
     context "when karafka/web is not used" do
-      before { allow(described_class).to receive(:require_version).and_return(false) }
+      before { described_class.stubs(:require_version).returns(false) }
 
       it "does not raise an error" do
-        expect { described_class.verify! }.not_to raise_error
+        described_class.verify!
       end
     end
 
     context "when karafka/web is used" do
-      before { allow(described_class).to receive(:require_version).and_return(true) }
+      # karafka-web is loaded when an earlier test verified the real constraints
+      let(:original_web) { Karafka.const_get(:Web) if Karafka.const_defined?(:Web) }
+
+      before do
+        original_web
+        described_class.stubs(:require_version).returns(true)
+        replace_web(Module.new)
+        Karafka::Web.const_set(:VERSION, web_version)
+      end
+
+      after { replace_web(original_web) }
+
+      def replace_web(web)
+        Karafka.class_eval { remove_const(:Web) } if Karafka.const_defined?(:Web)
+        Karafka.const_set(:Web, web) if web
+      end
 
       context "with version lower than 0.8.0" do
         let(:expected_error) { Karafka::Errors::DependencyConstraintsError }
-
-        before { stub_const("Karafka::Web::VERSION", "0.7.99") }
+        let(:web_version) { "0.7.99" }
 
         it "raises a DependencyConstraintsError" do
-          expect { described_class.verify! }.to raise_error(expected_error)
+          assert_raises(expected_error) { described_class.verify! }
         end
       end
 
       context "with version 1.0.0.rc2 or higher" do
-        versions = %w[1.0.0.rc2 1.0.0 1.1.0]
+        %w[1.0.0.rc2 1.0.0 1.1.0].each do |version|
+          context "when version is #{version}" do
+            let(:web_version) { version }
 
-        versions.each do |version|
-          before { stub_const("Karafka::Web::VERSION", version) }
-
-          it "does not raise an error for version #{version}" do
-            expect { described_class.verify! }.not_to raise_error
+            it { described_class.verify! }
           end
         end
       end

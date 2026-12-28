@@ -65,8 +65,11 @@ module Karafka
               @real_offset = -1
               @offset_metadata_strategy = offset_metadata_strategy
               @current_offset_metadata = nil
-              # offset => first group that has it and its position there
-              @locations = {}
+              # offset => first group that has it. Kept apart from the positions, so registering does
+              # not allocate an array per offset
+              @offsets_groups = {}
+              # offset => its position in that first group
+              @positions = {}
               # sorted offsets the real offset did not move past yet, `nil` when we need to rebuild
               @pending = nil
               # group => how many of its leading offsets are already marked
@@ -82,7 +85,8 @@ module Karafka
               @current_offset_metadata = nil
               @marked.clear
               @real_offset = -1
-              @locations.clear
+              @offsets_groups.clear
+              @positions.clear
               @pending = nil
               @marked_counts.clear
               @filled_counts.clear
@@ -104,7 +108,11 @@ module Karafka
                 end
 
                 @marked[offset] = false
-                @locations[offset] ||= [offsets_group, position]
+
+                next if @offsets_groups.key?(offset)
+
+                @offsets_groups[offset] = offsets_group
+                @positions[offset] = position
               end
 
               @pending = nil
@@ -121,7 +129,7 @@ module Karafka
 
               # This case can happen when someone uses MoM and wants to mark message from a previous
               # batch as consumed. We can add it, since the real offset refresh will point to it
-              register([offset]) unless @locations.key?(offset)
+              register([offset]) unless @offsets_groups.key?(offset)
 
               # Removing metadata leaves a gap that a later mark with metadata has to fill
               @filled_counts.clear if !offset_metadata && @offsets_metadata[offset]
@@ -130,7 +138,8 @@ module Karafka
               @offsets_metadata[offset] = offset_metadata
               @current_offset_metadata = offset_metadata
 
-              group, position = @locations[offset]
+              group = @offsets_groups[offset]
+              position = @positions[offset]
               counts = offset_metadata ? @filled_counts : @marked_counts
 
               # Mark all previous messages from the same group also as virtually consumed, skipping
