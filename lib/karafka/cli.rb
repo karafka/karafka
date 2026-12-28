@@ -19,6 +19,14 @@ module Karafka
         # Action for action-based commands like topics migrate
         action = ARGV[1].to_s.start_with?("-") ? false : ARGV[1]
 
+        # We use the help command of the running CLI because it can be redefined by a CLI
+        # subclass, like it is the case with karafka-web
+        if HELP_COMMANDS.include?(command_name)
+          commands.find { |cmd| cmd.name == "help" }.new.call
+
+          return
+        end
+
         command = commands.find { |cmd| cmd.names.include?(command_name) }
 
         if command
@@ -26,8 +34,6 @@ module Karafka
           args = action ? [action] : []
 
           command.new.call(*args)
-        elsif HELP_COMMANDS.include?(command_name)
-          Help.new.call
         else
           raise(
             Karafka::Errors::UnrecognizedCommandError,

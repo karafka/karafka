@@ -100,6 +100,11 @@ module Karafka
         # Parses the CLI options
         # @return [Hash] hash with parsed values
         def parse_options
+          # Help prints the command list and takes no options. We skip option parsing for it so
+          # that `karafka -h` and `karafka --help` print the list instead of OptionParser printing
+          # its own usage and exiting. This also applies to help commands of CLI subclasses.
+          return {} if HELP_COMMANDS.include?(ARGV[0])
+
           options = {}
 
           OptionParser.new do |opts|

@@ -17,7 +17,10 @@ def run_karafka(*args)
   ["#{stdout}#{stderr}", status.exitstatus]
 end
 
-[["help"], ["--help"], ["-h"], []].each do |args|
+[
+  [], %w[help], %w[--help], %w[-h], %w[help --help], %w[help --bogus], %w[help server],
+  %w[--help server]
+].each do |args|
   output, code = run_karafka(*args)
 
   assert_equal(0, code, "expected `karafka #{args.join(" ")}` to exit 0: #{output}")

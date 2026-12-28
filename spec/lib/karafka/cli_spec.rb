@@ -27,6 +27,17 @@ RSpec.describe_current do
     end
   end
 
+  # Runs the given CLI the way `bin/karafka` does: load the environment, then run the command.
+  # A command that calls `exit` (e.g. OptionParser's own `-h`/`--help` handling) would otherwise
+  # end the whole run instead of failing this example, so we turn it into a regular error.
+  # @param running_cli [Class] CLI class we want to run
+  def run_cli(running_cli = described_class)
+    Karafka::Cli::Base.load
+    running_cli.start
+  rescue SystemExit => e
+    raise "the CLI called exit(#{e.status}) instead of printing the command list"
+  end
+
   describe "printing help without a boot file" do
     let(:original_boot_file) { ENV["KARAFKA_BOOT_FILE"] }
 
@@ -40,21 +51,15 @@ RSpec.describe_current do
       ENV["KARAFKA_BOOT_FILE"] = original_boot_file
     end
 
-    # Mirrors bin/karafka: load the environment, then run the command. A command that calls
-    # `exit` (e.g. OptionParser's own `-h`/`--help` handling) would otherwise end the whole run
-    # instead of failing this example, so we turn it into a regular error.
-    def run_cli
-      Karafka::Cli::Base.load
-      cli.start
-    rescue SystemExit => e
-      raise "the CLI called exit(#{e.status}) instead of printing the command list"
-    end
-
     [
       ["for `karafka help`", %w[help]],
       ["for `karafka --help`", %w[--help]],
       ["for `karafka -h`", %w[-h]],
-      ["for bare `karafka`", []]
+      ["for bare `karafka`", []],
+      ["for `karafka help --help`", %w[help --help]],
+      ["for `karafka help --bogus`", %w[help --bogus]],
+      ["for `karafka help server`", %w[help server]],
+      ["for `karafka --help server`", %w[--help server]]
     ].each do |label, argv|
       it "prints the command list #{label}" do
         stub_const("ARGV", argv)
@@ -79,6 +84,49 @@ RSpec.describe_current do
       stub_const("ARGV", %w[unknown])
 
       expect { run_cli }.to raise_error(Karafka::Errors::MissingBootFileError)
+    end
+  end
+
+  describe "when the running CLI has its own help command" do
+    # CLI subclasses can define their own help command, like it is the case with karafka-web.
+    # We use a help command subclass here because a direct `Karafka::Cli::Base` subclass would
+    # leak into the commands of the core CLI via the ObjectSpace lookup.
+    let(:help_command) do
+      Class.new(Karafka::Cli::Help) do
+        # @return [Array<Symbol>] names of the calls this command got
+        def self.calls
+          @calls ||= []
+        end
+
+        def call
+          self.class.calls << :call
+        end
+      end
+    end
+
+    before do
+      stub_const(
+        "CustomCli",
+        Class.new(described_class) do
+          class << self
+            private
+
+            def commands
+              [CustomCli::Help]
+            end
+          end
+        end
+      )
+
+      stub_const("CustomCli::Help", help_command)
+    end
+
+    [%w[--help], %w[-h], %w[help], []].each do |argv|
+      it "uses it for `karafka #{argv.join(" ")}`" do
+        stub_const("ARGV", argv)
+
+        expect { run_cli(CustomCli) }.to change { help_command.calls.size }.by(1)
+      end
     end
   end
 end
