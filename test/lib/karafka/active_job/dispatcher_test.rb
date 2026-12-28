@@ -110,6 +110,44 @@ describe_current do
         dispatcher.dispatch_many(jobs)
       end
     end
+
+    context "when a job in the batch is scheduled for the future" do
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before { scheduled_job.scheduled_at = time_now + 10 }
+
+      it "expect to refuse the batch before dispatching any of its jobs" do
+        Karafka.producer.expects(:produce_many_async).never
+
+        error = assert_raises(NotImplementedError) { dispatcher.dispatch_many(jobs) }
+
+        assert_match(/requires Karafka Pro/, error.message)
+      end
+    end
+
+    context "when a job in the batch is scheduled in the past" do
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before { scheduled_job.scheduled_at = time_now - 10 }
+
+      it "expect to dispatch it as an ordinary job" do
+        Karafka.producer.expects(:produce_many_async).with(jobs_messages)
+
+        dispatcher.dispatch_many(jobs)
+      end
+    end
+
+    context "when the batch is empty" do
+      let(:jobs) { [] }
+
+      it "expect not to dispatch anything" do
+        Karafka.producer.expects(:produce_many_async).never
+
+        dispatcher.dispatch_many(jobs)
+      end
+    end
   end
 
   describe "#dispatch_at" do

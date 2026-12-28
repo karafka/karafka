@@ -26,13 +26,21 @@ module Karafka
       end
 
       # Bulk dispatches multiple jobs using the Rails 7.1+ API
+      #
       # @param jobs [Array<ActiveJob::Base>] jobs we want to dispatch
+      #
+      # @note A job scheduled for the future is refused the same way `#dispatch_at` refuses it,
+      #   before any message of the batch is sent
       def dispatch_many(jobs)
         # Group jobs by their desired dispatch method
         # It can be configured per job class, so we need to make sure we divide them
         dispatches = Hash.new { |hash, key| hash[key] = [] }
 
         jobs.each do |job|
+          scheduled_at = job.scheduled_at
+
+          raise_unsupported_scheduling if scheduled_at && future?(scheduled_at)
+
           d_method = fetch_option(job, :dispatch_many_method, DEFAULTS)
 
           dispatches[d_method] << {
@@ -69,23 +77,33 @@ module Karafka
       def dispatch_at(job, timestamp)
         # Dispatch at is used by some of the ActiveJob features that actually do not back-off
         # but things go via this API nonetheless.
-        if timestamp.to_f <= Time.now.to_f
-          dispatch(job)
-        else
-          raise NotImplementedError, <<~ERROR_MESSAGE
-            Scheduling jobs in the future requires Karafka Pro with Scheduled Messages.
+        return dispatch(job) unless future?(timestamp)
 
-            If you're using ActiveJob Continuation, configure your jobs with:
-              self.resume_options = { wait: 0 }
-
-            If you're using retry_on, configure with:
-              retry_on SomeError, wait: 0, jitter: 0
-            #{handled_error_details}
-          ERROR_MESSAGE
-        end
+        raise_unsupported_scheduling
       end
 
       private
+
+      # @param timestamp [Time, Float] time when a job should run
+      # @return [Boolean] true when given time is still in the future
+      def future?(timestamp)
+        timestamp.to_f > Time.now.to_f
+      end
+
+      # Refuses to schedule a job in the future, which OSS cannot do without Scheduled Messages
+      # @raise [NotImplementedError]
+      def raise_unsupported_scheduling
+        raise NotImplementedError, <<~ERROR_MESSAGE
+          Scheduling jobs in the future requires Karafka Pro with Scheduled Messages.
+
+          If you're using ActiveJob Continuation, configure your jobs with:
+            self.resume_options = { wait: 0 }
+
+          If you're using retry_on, configure with:
+            retry_on SomeError, wait: 0, jitter: 0
+          #{handled_error_details}
+        ERROR_MESSAGE
+      end
 
       # When a future job is scheduled while an error is being handled (e.g. Rails `#retry_on`
       # with a wait), names that error, so it is visible without digging into `#cause`

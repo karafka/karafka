@@ -236,6 +236,128 @@ RSpec.describe_current do
         expect(Karafka.producer).to have_received(:produce_many_sync).with([jobs_messages[1]])
       end
     end
+
+    context "when a job in the batch is scheduled for the future" do
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:scheduled_job) { job_class.new }
+      let(:scheduled_at) { current_time + 3_600 }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before do
+        job_class.karafka_options(scheduled_messages_topic: proxy_topic)
+        scheduled_job.scheduled_at = scheduled_at
+        allow(Karafka::Pro::ScheduledMessages).to receive(:schedule).and_return(proxy_message)
+        allow(Karafka.producer).to receive(:produce_many_async)
+      end
+
+      it "expect to wrap the future job with the scheduled messages envelope" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka::Pro::ScheduledMessages).to have_received(:schedule).with(
+          message: {
+            topic: scheduled_job.queue_name,
+            payload: ActiveSupport::JSON.encode(scheduled_job.serialize)
+          },
+          epoch: scheduled_at.to_i,
+          envelope: {
+            topic: proxy_topic
+          }
+        )
+      end
+
+      it "expect to dispatch the envelope in the same batch as the job running now" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka.producer).to have_received(:produce_many_async).with(
+          [jobs_messages[0], proxy_message]
+        )
+      end
+
+      it "expect to keep the partitioner details of the future job" do
+        job_class.karafka_options(partitioner: ->(job) { job.job_id })
+
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka::Pro::ScheduledMessages).to have_received(:schedule).with(
+          hash_including(
+            message: {
+              key: scheduled_job.job_id,
+              topic: scheduled_job.queue_name,
+              payload: ActiveSupport::JSON.encode(scheduled_job.serialize)
+            }
+          )
+        )
+      end
+    end
+
+    context "when every job in the batch is scheduled for the future" do
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:jobs) { [job_class.new, job_class.new] }
+
+      before do
+        job_class.karafka_options(scheduled_messages_topic: proxy_topic)
+        jobs.each { |job| job.scheduled_at = current_time + 3_600 }
+        allow(Karafka::Pro::ScheduledMessages).to receive(:schedule).and_return(proxy_message)
+        allow(Karafka.producer).to receive(:produce_many_async)
+      end
+
+      it "expect to dispatch all the envelopes in one batch" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka.producer).to have_received(:produce_many_async).with(
+          [proxy_message, proxy_message]
+        )
+      end
+    end
+
+    context "when a job in the batch is scheduled in the past" do
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before do
+        scheduled_job.scheduled_at = current_time - 3_600
+        allow(Karafka::Pro::ScheduledMessages).to receive(:schedule)
+        allow(Karafka.producer).to receive(:produce_many_async)
+      end
+
+      it "expect to dispatch it as an ordinary job, without an envelope" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka::Pro::ScheduledMessages).not_to have_received(:schedule)
+        expect(Karafka.producer).to have_received(:produce_many_async).with(jobs_messages)
+      end
+    end
+
+    context "when a future job has no scheduled messages topic" do
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before do
+        scheduled_job.scheduled_at = current_time + 3_600
+        allow(Karafka.producer).to receive(:produce_many_async)
+      end
+
+      it "expect to refuse the batch before dispatching any of its jobs" do
+        expect { dispatcher.dispatch_many(jobs) }
+          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+
+        expect(Karafka.producer).not_to have_received(:produce_many_async)
+      end
+    end
+
+    context "when the batch is empty" do
+      let(:jobs) { [] }
+
+      before { allow(Karafka.producer).to receive(:produce_many_async) }
+
+      it "expect not to dispatch anything" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka.producer).not_to have_received(:produce_many_async)
+      end
+    end
   end
 
   describe "#dispatch_at" do
