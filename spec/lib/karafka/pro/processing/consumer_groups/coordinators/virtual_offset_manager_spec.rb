@@ -727,4 +727,26 @@ RSpec.describe_current do
     it { expect(manager.markable.first.offset).to eq(12) }
     it { expect(manager.markable.last).to eq("a") }
   end
+
+  context "when registering a big group" do
+    let(:group) { (0...1_000).to_a }
+
+    let(:allocated) do
+      # Warm up, so one-time allocations are not counted
+      manager.register(group)
+      manager.clear
+
+      before = GC.stat(:total_allocated_objects)
+      manager.register(group)
+      GC.stat(:total_allocated_objects) - before
+    end
+
+    before do
+      skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+    end
+
+    it "expect not to allocate per offset" do
+      expect(allocated).to be < 100
+    end
+  end
 end

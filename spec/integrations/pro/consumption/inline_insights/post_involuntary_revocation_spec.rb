@@ -42,7 +42,6 @@ class Consumer < Karafka::BaseConsumer
     # Make sure we have insights at all
     return pause(messages.first.offset, 1_000) unless insights?
 
-    DT[:running] << true
     DT[0] << insights?
     sleep(15)
     DT[0] << insights?

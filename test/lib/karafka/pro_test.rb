@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
+describe_current do
   let(:header_title) { "Karafka Pro - Source Available Commercial Software" }
   let(:header_license) { "License: https://karafka.io/docs/Pro-License-Comm/" }
   let(:header_ip_retention) { "The author retains all right, title, and interest" }
@@ -8,42 +8,20 @@ RSpec.describe_current do
   let(:header_reverse_eng) { "Reverse engineering, decompilation, or disassembly" }
   let(:header_viewing) { "Receipt, viewing, or possession of this software" }
 
-  Dir[Karafka.gem_root.join("lib", "karafka", "pro", "**/*.rb")].each do |pro_file|
+  [
+    %w[lib karafka pro],
+    %w[spec lib karafka pro],
+    %w[spec integrations pro]
+  ].flat_map { |path| Dir[Karafka.gem_root.join(*path, "**/*.rb")] }.each do |pro_file|
     context "when checking #{pro_file}" do
       let(:content) { File.read(pro_file) }
 
-      it { expect(content).to include(header_title) }
-      it { expect(content).to include(header_license) }
-      it { expect(content).to include(header_ip_retention) }
-      it { expect(content).to include(header_no_patent) }
-      it { expect(content).to include(header_reverse_eng) }
-      it { expect(content).to include(header_viewing) }
-    end
-  end
-
-  Dir[Karafka.gem_root.join("spec", "lib", "karafka", "pro", "**/*.rb")].each do |pro_file|
-    context "when checking #{pro_file}" do
-      let(:content) { File.read(pro_file) }
-
-      it { expect(content).to include(header_title) }
-      it { expect(content).to include(header_license) }
-      it { expect(content).to include(header_ip_retention) }
-      it { expect(content).to include(header_no_patent) }
-      it { expect(content).to include(header_reverse_eng) }
-      it { expect(content).to include(header_viewing) }
-    end
-  end
-
-  Dir[Karafka.gem_root.join("spec", "integrations", "pro", "**/*.rb")].each do |pro_file|
-    context "when checking #{pro_file}" do
-      let(:content) { File.read(pro_file) }
-
-      it { expect(content).to include(header_title) }
-      it { expect(content).to include(header_license) }
-      it { expect(content).to include(header_ip_retention) }
-      it { expect(content).to include(header_no_patent) }
-      it { expect(content).to include(header_reverse_eng) }
-      it { expect(content).to include(header_viewing) }
+      it { assert_includes content, header_title }
+      it { assert_includes content, header_license }
+      it { assert_includes content, header_ip_retention }
+      it { assert_includes content, header_no_patent }
+      it { assert_includes content, header_reverse_eng }
+      it { assert_includes content, header_viewing }
     end
   end
 
@@ -108,7 +86,7 @@ RSpec.describe_current do
         let(:is_pro) { spec_file.include?("/pro/") }
 
         it "has a description comment explaining what the spec tests" do
-          expect(has_description?(content, is_pro: is_pro)).to be(true)
+          assert_same true, has_description?(content, is_pro: is_pro)
         end
       end
     end
