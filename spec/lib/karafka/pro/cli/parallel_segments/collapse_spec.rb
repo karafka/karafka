@@ -194,6 +194,120 @@ RSpec.describe_current do
         end
       end
     end
+
+    context "when some segments have no committed offset" do
+      before do
+        allow(Karafka::Admin).to receive(:read_lags_with_offsets).and_return(
+          {
+            "test-origin-group" => {
+              "topic1" => {
+                "0" => { offset: 3, lag: 0 },
+                "1" => { offset: 3, lag: 0 }
+              },
+              "topic2" => {
+                "0" => { offset: 3, lag: 0 },
+                "1" => { offset: 3, lag: 0 }
+              }
+            },
+            "test-origin-group-parallel-0" => {
+              "topic1" => {
+                "0" => { offset: 15, lag: 0 },
+                "1" => { offset: 0, lag: 0 }
+              },
+              "topic2" => {
+                "0" => { offset: 100, lag: 0 },
+                "1" => { offset: -1, lag: 0 }
+              }
+            },
+            "test-origin-group-parallel-1" => {
+              "topic1" => {
+                "0" => { offset: -1, lag: 0 },
+                "1" => { offset: 50, lag: 0 }
+              },
+              "topic2" => {
+                "0" => { offset: -1, lag: 0 },
+                "1" => { offset: 200, lag: 0 }
+              }
+            }
+          }
+        )
+      end
+
+      context "without force option" do
+        it "raises CommandValidationError because offsets are inconclusive" do
+          expect { command.call }.to raise_error(Karafka::Errors::CommandValidationError)
+        end
+      end
+
+      context "with force option" do
+        let(:options) { { force: true } }
+
+        it "collapses to the lowest existing offset, ignoring segments without one" do
+          command.call
+
+          expect(Karafka::Admin)
+            .to have_received(:seek_consumer_group)
+            .with(
+              segment_origin,
+              hash_including(
+                "topic1" => { "0" => 15, "1" => 0 },
+                "topic2" => { "0" => 100, "1" => 200 }
+              )
+            )
+        end
+      end
+    end
+
+    context "when all segments have no committed offset" do
+      before do
+        allow(Karafka::Admin).to receive(:read_lags_with_offsets).and_return(
+          {
+            "test-origin-group" => {
+              "topic1" => {
+                "0" => { offset: 5, lag: 0 },
+                "1" => { offset: 5, lag: 0 }
+              },
+              "topic2" => {
+                "0" => { offset: 5, lag: 0 },
+                "1" => { offset: 5, lag: 0 }
+              }
+            },
+            "test-origin-group-parallel-0" => {
+              "topic1" => {
+                "0" => { offset: -1, lag: 0 },
+                "1" => { offset: -1, lag: 0 }
+              },
+              "topic2" => {
+                "0" => { offset: -1, lag: 0 },
+                "1" => { offset: -1, lag: 0 }
+              }
+            },
+            "test-origin-group-parallel-1" => {
+              "topic1" => {
+                "0" => { offset: -1, lag: 0 },
+                "1" => { offset: -1, lag: 0 }
+              },
+              "topic2" => {
+                "0" => { offset: -1, lag: 0 },
+                "1" => { offset: -1, lag: 0 }
+              }
+            }
+          }
+        )
+      end
+
+      context "with force option" do
+        let(:options) { { force: true } }
+
+        it "writes no offsets because no segment has a committed offset" do
+          command.call
+
+          expect(Karafka::Admin)
+            .to have_received(:seek_consumer_group)
+            .with(segment_origin, {})
+        end
+      end
+    end
   end
 
   describe "integration with Admin API" do
