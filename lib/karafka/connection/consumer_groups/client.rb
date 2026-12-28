@@ -62,16 +62,10 @@ module Karafka
           @closed = false
           @subscription_group = subscription_group
           @buffer = RawMessagesBuffer.new
-          @rebalance_manager = Rebalancing::Manager.new(@subscription_group)
-          @rebalance_buffer_cleaner = Rebalancing::BufferCleaner.new(
-            @subscription_group,
-            @buffer,
-            @rebalance_manager
-          )
+          @rebalance_manager = Rebalancing::Manager.new(@subscription_group.id)
+          @rebalance_buffer_cleaner = Rebalancing::BufferCleaner.new(@subscription_group, @buffer)
 
-          # Connect them to the instrumentation pipeline, so they are notified about rebalances.
-          # The manager has to be subscribed before the cleaner: on an assign the cleaner removes
-          # the messages of the partitions the manager found taken away without a revoke
+          # Connect them to the instrumentation pipeline, so they are notified about rebalances
           Karafka.monitor.subscribe(@rebalance_manager)
           Karafka.monitor.subscribe(@rebalance_buffer_cleaner)
 
@@ -410,9 +404,6 @@ module Karafka
             @closed = false
             @unsubscribing = false
             @paused_tpls.clear
-            # librdkafka drops the assignment on a fatal error without any revoke callback, so
-            # the owned partitions would be stale and report false revocations after the assign
-            @rebalance_manager.clear_owned_partitions
             @end_on_first_message = false
           end
         end

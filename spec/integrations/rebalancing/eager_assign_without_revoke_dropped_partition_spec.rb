@@ -3,16 +3,15 @@
 # The sibling of the eager-assign-without-revoke scenario where the second assign does not only
 # re-list owned partitions but also takes some of them away: librdkafka clears the old assignment
 # with no rebalance callback, so Karafka gets no revoke for the partitions it loses. It must then
-# drop their buffered messages and report them in the revoked partitions, so the revoked jobs run
-# for them as after a regular revocation.
+# report the whole previous assignment as revoked, so the revoked jobs run as after a regular
+# revocation, and `Karafka::App.assignments` must hold only the new assignment.
 #
 # A third member joins while the client waits for its assign call, so the next range assignment
 # moves the client's partitions to it. The client is driven by hand next to two raw members, so
 # the order of the group events is under control.
 #
 # Whether messages of the lost partitions are buffered when the second assign arrives is a race
-# inside librdkafka, so this spec checks only the revoked reporting. The buffer cleaner and
-# client unit specs cover the drop.
+# inside librdkafka, so this spec does not check that they are dropped. The client unit specs do.
 
 setup_karafka do |config|
   config.max_messages = 10_000
@@ -50,7 +49,9 @@ Karafka.monitor.subscribe("rebalance.partitions_assigned") do |event|
   assigns << (event[:tpl].to_h[TOPIC] || []).map(&:partition)
 end
 
-Karafka.monitor.subscribe("rebalance.partitions_revoked") { events << :revoked }
+# Only a revoke from librdkafka publishes this one. Karafka publishes `partitions_revoked` on its
+# own when librdkafka sends no revoke
+Karafka.monitor.subscribe("rebalance.partitions_revoke") { events << :revoke }
 
 subscription_group = Karafka::App.subscription_groups.values.flatten.first
 client = Karafka::Connection::ConsumerGroups::Client.new(subscription_group, -> { true })
@@ -144,8 +145,8 @@ end
 #    generation completes and stop polling the client right after its revoke, so its assign is
 #    queued and it waits for the assign call
 Karafka::Admin.create_partitions(OTHER, 2)
-revoked = events.count(:revoked)
-poll_client_until.call { events.count(:revoked) > revoked }
+revokes = events.count(:revoke)
+poll_client_until.call { events.count(:revoke) > revokes }
 other_assigned = other_events.count(:assigned)
 poll_other_until.call { other_events.count(:assigned) > other_assigned }
 sleep(1)
@@ -184,18 +185,21 @@ trickle.join
 DT[:stop_newcomer] = true
 newcomer_thread.join
 
-# The scenario happened: two assigns in a row with no revoke between them, and the second one
-# took at least one TOPIC partition away
+# The scenario happened: two assigns in a row with no revoke from librdkafka between them, and the
+# second one took at least one TOPIC partition away
 assert_equal(%i[assigned assigned], events[first_stale..].first(2))
 lost = assigns[-2] - assigns[-1]
 assert(lost.any?, "the second assign did not take any TOPIC partition away")
 
 reported = revoked_reports.each_with_object([]) { |report, all| all.concat(report[TOPIC] || []) }
 assert_equal(
-  lost.sort,
-  (lost & reported).sort,
-  "partitions taken away without a revoke were not reported as revoked"
+  assigns[-2].sort,
+  reported.uniq.sort,
+  "the assignment replaced without a revoke was not reported as revoked"
 )
+
+tracked = Karafka::App.assignments.transform_keys(&:name)
+assert_equal(assigns[-1].sort, tracked.fetch(TOPIC, []), "the tracked assignments are stale")
 
 other.close
 newcomer.close

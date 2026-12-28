@@ -34,9 +34,6 @@ module Karafka
         # @note We have to have the `subscription_group` reference because we have a global pipeline
         #   for notifications and we need to make sure we track changes only for things that are of
         #   relevance to our subscription group
-        #
-        # @note For eager groups we also keep the partitions owned under the last assignment, so an
-        #   assign that takes partitions away without a revoke first can report them as revoked
         class Manager
           # Empty array for internal usage not to create new objects
           EMPTY_ARRAY = [].freeze
@@ -45,39 +42,23 @@ module Karafka
 
           private_constant :EMPTY_ARRAY
 
-          # @param subscription_group [Karafka::Routing::SubscriptionGroup] subscription group
+          # @param subscription_group_id [String] subscription group id
           # @return [Manager]
-          def initialize(subscription_group)
+          def initialize(subscription_group_id)
             @assigned_partitions = {}
             @revoked_partitions = {}
-            @owned_partitions = {}
             @changed = false
             @active = false
-            @subscription_group_id = subscription_group.id
-            @eager = subscription_group.eager_rebalance?
+            @subscription_group_id = subscription_group_id
           end
 
           # Resets the rebalance manager state
           # This needs to be done before each polling loop as during the polling, the state may be
           # changed
-          #
-          # @note The owned partitions are not cleared here. The assignment that took them away
-          #   without a revoke may arrive in a later polling loop than the one that owned them.
           def clear
             @assigned_partitions.clear
             @revoked_partitions.clear
             @changed = false
-          end
-
-          # Removes the information on the partitions owned under the last eager assignment
-          #
-          # @private
-          #
-          # @note The client calls this on reset, when librdkafka drops the assignment without a
-          #   revoke callback. Without it, a stale owned set would report false revocations after
-          #   the reconnection.
-          def clear_owned_partitions
-            @owned_partitions.clear
           end
 
           # @return [Boolean] indicates a state change in the partitions assignment
@@ -104,18 +85,6 @@ module Karafka
             @active = true
             @assigned_partitions = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
             @changed = true
-
-            return unless @eager
-
-            # An eager assign replaces the whole assignment. librdkafka can serve one with no
-            # revoke before it (`rd_kafka_cgrp_revoke_all_rejoin`, rdkafka_cgrp.c), clearing the
-            # old assignment with no rebalance callback (`rd_kafka_cgrp_assign`, rdkafka_cgrp.c).
-            # We report the owned partitions it took away as revoked, so their revoked jobs run
-            # as after a regular revocation.
-            lost = subtract(@owned_partitions, @assigned_partitions)
-            @revoked_partitions = @revoked_partitions.merge(lost) { |_, before, now| before | now }
-            # A dup, because #clear empties @assigned_partitions in place
-            @owned_partitions = @assigned_partitions.transform_values(&:dup)
           end
 
           # Callback that kicks in inside of rdkafka, when partitions were revoked.
@@ -128,34 +97,9 @@ module Karafka
 
             @active = true
             revoked = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
-
-            # One poll can serve several rebalance events before the next #clear. On eager groups
-            # we merge them, so a revoke does not drop a revocation an earlier assign in the same
-            # poll reported for partitions it took away.
-            if @eager
-              @revoked_partitions = @revoked_partitions.merge(revoked) { |_, before, now| before | now }
-              @owned_partitions = subtract(@owned_partitions, revoked)
-            else
-              @revoked_partitions = revoked
-            end
-
+            # One poll can serve several rebalance events, so a revoke must not drop an earlier one
+            @revoked_partitions = @revoked_partitions.merge(revoked) { |_, before, now| before | now }
             @changed = true
-          end
-
-          private
-
-          # @param from [Hash{String => Array<Integer>}] partitions to subtract from
-          # @param other [Hash{String => Array<Integer>}] partitions to subtract
-          # @return [Hash{String => Array<Integer>}] what is left, without topics left empty
-          def subtract(from, other)
-            result = {}
-
-            from.each do |topic, partitions|
-              left = partitions - other.fetch(topic, EMPTY_ARRAY)
-              result[topic] = left unless left.empty?
-            end
-
-            result
           end
         end
       end

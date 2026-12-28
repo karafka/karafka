@@ -32,6 +32,8 @@ module Karafka
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_assign(tpl)
+            publish_missing_revoked
+
             instrument("partitions_assign", tpl)
           end
 
@@ -51,6 +53,31 @@ module Karafka
           end
 
           private
+
+          # Publishes the revocation of everything this subscription group still holds.
+          #
+          # librdkafka can assign an eager member's partitions again without revoking the previous
+          # ones: a metadata change while the member waits for its assign call makes it rejoin
+          # without a revoke (`rd_kafka_cgrp_revoke_all_rejoin`, rdkafka_cgrp.c). An eager assign
+          # replaces the whole assignment, so without this event nothing would know that the
+          # previous one is gone. After a regular revoke there is nothing left to publish.
+          #
+          # @note The tracker forgets the assignment when it detects that it was lost. After a loss
+          #   between two such assigns we have nothing to compare with and we publish nothing.
+          def publish_missing_revoked
+            return unless @subscription_group.eager_rebalance?
+
+            held = AssignmentsTracker.current.select do |topic, _partitions|
+              topic.subscription_group.id == @subscription_group.id
+            end
+
+            return if held.empty?
+
+            tpl = ::Rdkafka::Consumer::TopicPartitionList.new
+            held.each { |topic, partitions| tpl.add_topic(topic.name, partitions) }
+
+            instrument("partitions_revoked", tpl.freeze)
+          end
 
           # Publishes info that a rebalance event of a given type has happened
           #
