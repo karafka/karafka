@@ -162,8 +162,13 @@ module Karafka
 
             if time > @today.ends_at || time < @max_epoch.to_i
               # A schedule moved to a later day replaces the one loaded for today. One rejected
-              # because of the max epoch will never be dispatched, so it must not replace anything
-              @daily_buffer.delete(message.key) if time > @today.ends_at
+              # because of the max epoch will never be dispatched, so it must not replace anything.
+              # We bypass `message.key`, because its caching allocates and this message is cleaned
+              # right after
+              if time > @today.ends_at
+                metadata = message.metadata
+                @daily_buffer.delete(metadata.deserializers.key.call(metadata))
+              end
 
               # Clean the message immediately when not needed (won't be scheduled) to preserve
               # memory
