@@ -201,16 +201,10 @@ describe_current do
     end
   end
 
-  describe "#mark_as_consumed!" do
+  describe "commits rejected with an old generation" do
     let(:kafka) { client.wrapped_kafka.wrapped }
     let(:checks) { [] }
     let(:illegal_generation) { Rdkafka::RdkafkaError.new(22) }
-    let(:marked_message) do
-      build(
-        :messages_message,
-        metadata: build(:messages_metadata, topic: "topic_name", partition: 3)
-      )
-    end
 
     before do
       client.events_poll
@@ -223,9 +217,35 @@ describe_current do
 
     after { client.stop }
 
-    it "expect to check the ownership of the message partition when the generation is old" do
-      assert_same false, client.mark_as_consumed!(marked_message)
-      assert_equal [["topic_name", 3]], checks
+    describe "#commit_offsets" do
+      it "expect to check the ownership of the given topic partition" do
+        assert_same false, client.commit_offsets(async: false, topic: "topic_name", partition: 3)
+        assert_equal [["topic_name", 3]], checks
+      end
+
+      it "expect not to check the ownership without a topic and partition" do
+        assert_same false, client.commit_offsets(async: false)
+        assert_empty checks
+      end
+
+      it "expect not to check the ownership for an async commit" do
+        assert_same false, client.commit_offsets(topic: "topic_name", partition: 3)
+        assert_empty checks
+      end
+    end
+
+    describe "#mark_as_consumed!" do
+      let(:marked_message) do
+        build(
+          :messages_message,
+          metadata: build(:messages_metadata, topic: "topic_name", partition: 3)
+        )
+      end
+
+      it "expect to check the ownership of the message partition" do
+        assert_same false, client.mark_as_consumed!(marked_message)
+        assert_equal [["topic_name", 3]], checks
+      end
     end
   end
 

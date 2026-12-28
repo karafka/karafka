@@ -159,17 +159,21 @@ describe_current do
       end
 
       context "when the client checks the partition ownership" do
-        before do
-          allow(client).to receive(:commit_offsets).with(async: false).and_yield
-          allow(client).to receive(:cooperatively_assigned?).and_return(true)
+        let(:coordinator) { build(:processing_coordinator, seek_offset: -1, partition: 3) }
 
+        before { track(client, :commit_offsets, true) }
+
+        it "expect to give it the topic and partition of this consumer" do
           consumer.commit_offsets!
-        end
+          consumer.commit_offsets
 
-        it "expect to check the partition of this consumer" do
-          expect(client)
-            .to have_received(:cooperatively_assigned?)
-            .with(coordinator.topic.name, coordinator.partition)
+          assert_equal(
+            [
+              [{ async: false, topic: topic.name, partition: 3 }],
+              [{ async: true, topic: topic.name, partition: 3 }]
+            ],
+            calls[[client, :commit_offsets]]
+          )
         end
       end
 

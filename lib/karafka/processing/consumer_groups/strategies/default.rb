@@ -119,9 +119,11 @@ module Karafka
           def commit_offsets(async: true)
             # Do not commit if we already lost the assignment
             return false if revoked?
-            return true if client.commit_offsets(async: async) do
-              client.cooperatively_assigned?(topic.name, partition)
-            end
+            return true if client.commit_offsets(
+              async: async,
+              topic: topic.name,
+              partition: partition
+            )
 
             # Evaluate ownership once more for its coordinator-revoking side effect: all
             # commit failure causes the client reports as false are ownership related. The
