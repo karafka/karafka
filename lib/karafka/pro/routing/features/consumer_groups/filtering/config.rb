@@ -34,8 +34,8 @@ module Karafka
       module Features
         module ConsumerGroups
           class Filtering < Base
-            # Ordered stages in which the filters of the built-in features run. Each feature declares
-            # only its own stage, so none of them needs to know about the others.
+            # Ordered stages in which the filters of the built-in features run. Each feature
+            # declares only its own stage, so none of them needs to know about the others.
             STAGES = [
               :segment,     # parallel segments
               :eligibility, # expire_in, delay_by, required inline insights
@@ -44,10 +44,10 @@ module Karafka
 
             # Filtering feature configuration
             Config = Struct.new(:factories, keyword_init: true) do
-              # @param args [Hash] struct members
-              def initialize(**args)
+              # @param factories [Array<#call>] filters factories in the order they run
+              def initialize(factories:)
                 super
-                # Kept out of the struct members, so they are not part of `#to_h`
+                # Not a struct member, so it does not end up in `#to_h`
                 @stages = {}.compare_by_identity
               end
 
