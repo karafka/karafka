@@ -29,8 +29,8 @@
 # Contact: contact@karafka.io
 
 # When throttle is declared before delay_by, messages held by the Delayer must not use the
-# throttle limit, so after the delay passes the consumer gets them all instead of one per
-# interval.
+# throttle limit. When they do, some or all of them wait for the next interval after the
+# delay instead of reaching the consumer at once.
 
 setup_karafka
 

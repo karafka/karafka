@@ -440,6 +440,49 @@ RSpec.describe_current do
   end
 
   {
+    "throttle is declared before required inline insights" => lambda do
+      throttle(limit: 5, interval: 60_000)
+      inline_insights(required: true)
+    end,
+    "required inline insights are declared before throttle" => lambda do
+      inline_insights(required: true)
+      throttle(limit: 5, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and the insights arrive only after the first batch" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+      let(:tracker) { Karafka::Processing::ConsumerGroups::InlineInsights::Tracker }
+
+      it "expect held messages to use the throttle limit only once, after the insights arrive" do
+        allow(tracker).to receive(:find).and_return({})
+
+        batch = Array.new(10) do |i|
+          build(:messages_message, offset: i)
+        end
+
+        applier.apply!(batch)
+
+        expect(batch).to be_empty
+        expect(applier.action).to eq(:pause)
+        expect(applier.cursor.offset).to eq(0)
+
+        allow(tracker).to receive(:find).and_return(rand => rand)
+
+        refetched = Array.new(10) do |i|
+          build(:messages_message, offset: i)
+        end
+
+        applier.apply!(refetched)
+
+        expect(refetched.map(&:offset)).to eq((0..4).to_a)
+        expect(applier.cursor.offset).to eq(5)
+        expect(applier.action).to eq(:pause)
+      end
+    end
+  end
+
+  {
     "throttle is declared before expire_in and delay_by" => lambda do
       throttle(limit: 1, interval: 60_000)
       expire_in(60_000)

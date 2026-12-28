@@ -97,10 +97,9 @@ module Karafka
 
               private
 
-              # Moves the throttling factory to the end of the filtering factories, so the Throttler
-              # runs after the built-in filters that drop or hold messages whatever the routing
-              # order. Those messages never reach the consumer and must not use the throttle limit.
-              # No-op when throttling is not active.
+              # Messages the built-in drop/hold filters filter out never reach the consumer and
+              # must not use the throttle limit. Called from the sibling feature modules after
+              # they add their factory.
               def move_throttling_last
                 return unless @throttling_factory
 
