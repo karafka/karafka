@@ -56,10 +56,10 @@ end
 
 produce_many(DT.topic, DT.uuids(30))
 
-# segment1 has offsets on both partitions. segment2 has none on partition 0 but one on partition 1.
+# segment1 has no offset on partition 0 but one on partition 1. segment2 has offsets on both.
 Karafka::Admin.seek_consumer_group(DT.group, { DT.topic => { 0 => 3, 1 => 3 } })
-Karafka::Admin.seek_consumer_group(segment1, { DT.topic => { 0 => 15, 1 => 20 } })
-Karafka::Admin.seek_consumer_group(segment2, { DT.topic => { 1 => 10 } })
+Karafka::Admin.seek_consumer_group(segment1, { DT.topic => { 1 => 20 } })
+Karafka::Admin.seek_consumer_group(segment2, { DT.topic => { 0 => 15, 1 => 10 } })
 
 ARGV[0] = "parallel_segments"
 ARGV[1] = "collapse"
@@ -72,7 +72,7 @@ end
 assert results.include?("Collapse completed")
 
 offsets = Karafka::Admin.read_lags_with_offsets({ DT.group => [DT.topic] })
-# Partition 0: only segment1 has an offset, so its 15 is the lowest that exists
+# Partition 0: only segment2 has an offset, so its 15 is the lowest that exists
 assert_equal 15, offsets[DT.group][DT.topic][0][:offset]
 # Partition 1: both segments have an offset, so the lowest (10) wins
 assert_equal 10, offsets[DT.group][DT.topic][1][:offset]

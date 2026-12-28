@@ -216,7 +216,7 @@ RSpec.describe_current do
               },
               "topic2" => {
                 "0" => { offset: 100, lag: 0 },
-                "1" => { offset: 200, lag: 0 }
+                "1" => { offset: -1, lag: 0 }
               }
             },
             "test-origin-group-parallel-1" => {
@@ -226,7 +226,7 @@ RSpec.describe_current do
               },
               "topic2" => {
                 "0" => { offset: -1, lag: 0 },
-                "1" => { offset: -1, lag: 0 }
+                "1" => { offset: 200, lag: 0 }
               }
             }
           }
