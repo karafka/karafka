@@ -291,6 +291,59 @@ RSpec.describe_current do
       end
     end
 
+    context "when a future job uses its own dispatch many method" do
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:scheduled_job) { job_class2.new }
+      let(:jobs) { [scheduled_job] }
+
+      before do
+        job_class2.karafka_options(scheduled_messages_topic: proxy_topic)
+        scheduled_job.scheduled_at = current_time + 3_600
+        allow(Karafka::Pro::ScheduledMessages).to receive(:schedule).and_return(proxy_message)
+        allow(Karafka.producer).to receive(:produce_many_sync)
+        allow(Karafka.producer).to receive(:produce_many_async)
+      end
+
+      it "expect to dispatch the envelope with it and not with the default one" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka.producer).to have_received(:produce_many_sync).with([proxy_message])
+        expect(Karafka.producer).not_to have_received(:produce_many_async)
+      end
+    end
+
+    context "when a future job uses its own producer" do
+      let(:variant) { Karafka.producer.with(max_wait_timeout: 100) }
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [scheduled_job] }
+
+      before do
+        job_class.karafka_options(
+          scheduled_messages_topic: proxy_topic,
+          producer: ->(_) { variant }
+        )
+        scheduled_job.scheduled_at = current_time + 3_600
+        allow(Karafka::Pro::ScheduledMessages).to receive(:schedule).and_return(proxy_message)
+        allow(Karafka.producer).to receive(:produce_many_async)
+        allow(variant).to receive(:produce_many_async)
+      end
+
+      it "expect to dispatch the envelope with it" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(variant).to have_received(:produce_many_async).with([proxy_message])
+      end
+
+      it "expect not to use the default producer for the envelope" do
+        dispatcher.dispatch_many(jobs)
+
+        expect(Karafka.producer).not_to have_received(:produce_many_async)
+      end
+    end
+
     context "when every job in the batch is scheduled for the future" do
       let(:proxy_topic) { "scheduled_jobs" }
       let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
@@ -341,7 +394,7 @@ RSpec.describe_current do
 
       it "expect to refuse the batch before dispatching any of its jobs" do
         expect { dispatcher.dispatch_many(jobs) }
-          .to raise_error(Karafka::Errors::InvalidConfigurationError)
+          .to raise_error(Karafka::Errors::InvalidArgumentError)
 
         expect(Karafka.producer).not_to have_received(:produce_many_async)
       end
