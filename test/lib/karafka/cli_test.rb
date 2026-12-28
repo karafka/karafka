@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:cli) { described_class }
+describe_current do
+  let(:cli) { described_class }
 
   describe ".commands" do
     let(:available_commands) do
@@ -17,13 +17,15 @@ RSpec.describe_current do
     end
 
     it "expect to return all cli commands classes" do
-      expect(cli.send(:commands).map(&:to_s).sort).to eq available_commands
+      assert_equal available_commands, cli.send(:commands).map(&:to_s).sort
     end
   end
 
   describe ".start" do
     it "expect to use help when no command provided" do
-      expect { cli.start }.not_to raise_error
+      output, = capture_io { cli.start }
+
+      assert_includes output, "Karafka commands:"
     end
   end
 end

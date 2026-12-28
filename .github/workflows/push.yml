@@ -15,7 +15,7 @@ jobs:
     environment: deployment
 
     permissions:
-      contents: write
+      contents: read
       id-token: write
 
     steps:

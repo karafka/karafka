@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:consumer) do
+describe_current do
+  let(:consumer) do
     instance = working_class.new
     instance.coordinator = coordinator
     instance.singleton_class.include Karafka::Processing::ConsumerGroups::Strategies::Default
@@ -9,32 +9,38 @@ RSpec.describe_current do
   end
 
   it "expect Karafka::BaseConsumer to alias Karafka::Consumers::ConsumerGroup" do
-    expect(described_class).to equal(Karafka::Consumers::ConsumerGroup)
+    assert_same Karafka::Consumers::ConsumerGroup, described_class
   end
 
   %i[pause resume seek revoked? retrying? attempt retry_after_pause].each do |method_name|
     it "expect ##{method_name} to be private" do
-      expect(described_class.private_method_defined?(method_name)).to be(true)
-      expect(consumer.respond_to?(method_name)).to be(false)
+      assert_same true, described_class.private_method_defined?(method_name)
+      assert_same false, consumer.respond_to?(method_name)
     end
   end
 
   it "expect to be a consumer-group consumer" do
-    expect(consumer.group_type).to eq(:consumer)
-    expect(consumer).to be_consumer_group
-    expect(consumer).not_to be_share_group
+    assert_equal :consumer, consumer.group_type
+    assert_same true, consumer.consumer_group?
+    assert_same false, consumer.share_group?
   end
 
   let(:coordinator) { build(:processing_coordinator, seek_offset: -1) }
   let(:topic) { coordinator.topic }
-  let(:client) { instance_double(Karafka::Connection::ConsumerGroups::Client, pause: true) }
-  let(:first_message) { instance_double(Karafka::Messages::Message, offset: offset, partition: 0) }
-  let(:last_message) { instance_double(Karafka::Messages::Message, offset: offset, partition: 0) }
+  let(:client) do
+    stub(assignment_lost?: false)
+      .responds_like_instance_of(Karafka::Connection::ConsumerGroups::Client)
+  end
+  let(:first_message) do
+    stub(offset: offset, partition: 0).responds_like_instance_of(Karafka::Messages::Message)
+  end
+  let(:last_message) do
+    stub(offset: offset, partition: 0).responds_like_instance_of(Karafka::Messages::Message)
+  end
   let(:offset) { 123 }
 
   let(:messages) do
-    instance_double(
-      Karafka::Messages::Messages,
+    stub(
       first: first_message,
       last: last_message,
       metadata: Karafka::Messages::BatchMetadata.new(
@@ -42,7 +48,7 @@ RSpec.describe_current do
         partition: 0,
         processed_at: Time.now
       )
-    )
+    ).responds_like_instance_of(Karafka::Messages::Messages)
   end
 
   let(:working_class) do
@@ -55,18 +61,36 @@ RSpec.describe_current do
     end
   end
 
-  before { allow(client).to receive(:assignment_lost?).and_return(false) }
+  let(:calls) { Hash.new { |hash, key| hash[key] = [] } }
 
-  it { expect(consumer.send(:used?)).to be(false) }
+  before { track(client, :pause, true) }
+
+  # Collects the arguments of each call
+  def track(object, method_name, result = nil)
+    object
+      .stubs(method_name)
+      .with { |*args| calls[[object, method_name]] << args }
+      .returns(result)
+  end
+
+  def collect_events(event_name)
+    events = []
+    Karafka.monitor.subscribe(event_name) { |event| events << event }
+    events
+  end
+
+  it { assert_same false, consumer.send(:used?) }
 
   describe "#consume" do
     let(:working_class) { ClassBuilder.inherit(described_class) }
 
-    it { expect { consumer.send(:consume) }.to raise_error NotImplementedError }
+    it { assert_raises(NotImplementedError) { consumer.send(:consume) } }
   end
 
   describe "ownership result contracts" do
-    let(:marking_message) { instance_double(Karafka::Messages::Message, offset: 200) }
+    let(:marking_message) do
+      stub(offset: 200).responds_like_instance_of(Karafka::Messages::Message)
+    end
 
     before do
       coordinator.seek_offset = 100
@@ -79,28 +103,28 @@ RSpec.describe_current do
       describe "##{method}" do
         context "when the client marking fails due to ownership loss" do
           before do
-            allow(client).to receive(method).and_return(false)
-            allow(client).to receive(:assignment_lost?).and_return(true)
+            client.stubs(method).returns(false)
+            client.stubs(:assignment_lost?).returns(true)
           end
 
           it "expect false (never the revocation status) and a revoked coordinator" do
-            expect(consumer.public_send(method, marking_message)).to be(false)
-            expect(coordinator.revoked?).to be(true)
+            assert_same false, consumer.public_send(method, marking_message)
+            assert_same true, coordinator.revoked?
           end
 
           it "expect not to advance the seek offset" do
             consumer.public_send(method, marking_message)
 
-            expect(consumer.seek_offset).to eq(100)
+            assert_equal 100, consumer.seek_offset
           end
         end
 
         context "when the client marking succeeds" do
-          before { allow(client).to receive(method).and_return(true) }
+          before { client.stubs(method).returns(true) }
 
           it "expect true and an advanced seek offset" do
-            expect(consumer.public_send(method, marking_message)).to be(true)
-            expect(consumer.seek_offset).to eq(201)
+            assert_same true, consumer.public_send(method, marking_message)
+            assert_equal 201, consumer.seek_offset
           end
         end
       end
@@ -109,29 +133,29 @@ RSpec.describe_current do
     describe "#commit_offsets!" do
       context "when the client commit fails due to ownership loss" do
         before do
-          allow(client).to receive_messages(commit_offsets: false, assignment_lost?: true)
+          client.stubs(commit_offsets: false, assignment_lost?: true)
         end
 
         it "expect false (never the revocation status) and a revoked coordinator" do
-          expect(consumer.commit_offsets!).to be(false)
-          expect(coordinator.revoked?).to be(true)
+          assert_same false, consumer.commit_offsets!
+          assert_same true, coordinator.revoked?
         end
       end
 
       context "when the client commit fails but the partition was retained" do
         before do
-          allow(client).to receive_messages(commit_offsets: false, assignment_lost?: false)
+          client.stubs(commit_offsets: false, assignment_lost?: false)
         end
 
         it "expect false - a failed commit must never report fencing success" do
-          expect(consumer.commit_offsets!).to be(false)
+          assert_same false, consumer.commit_offsets!
         end
       end
 
       context "when the client commit succeeds" do
-        before { allow(client).to receive(:commit_offsets).and_return(true) }
+        before { client.stubs(:commit_offsets).returns(true) }
 
-        it { expect(consumer.commit_offsets!).to be(true) }
+        it { assert_same true, consumer.commit_offsets! }
       end
 
       context "when the client checks the partition ownership" do
@@ -152,44 +176,44 @@ RSpec.describe_current do
       context "when the partition was already revoked" do
         before do
           coordinator.revoke
-          allow(client).to receive(:commit_offsets)
+          track(client, :commit_offsets)
         end
 
         it "expect false without a commit attempt" do
-          expect(consumer.commit_offsets!).to be(false)
-          expect(client).not_to have_received(:commit_offsets)
+          assert_same false, consumer.commit_offsets!
+          assert_empty calls[[client, :commit_offsets]]
         end
       end
     end
   end
 
   describe "#critical_error?" do
-    it { expect(consumer.send(:critical_error?, nil)).to be(false) }
-    it { expect(consumer.send(:critical_error?, StandardError.new)).to be(false) }
-    it { expect(consumer.send(:critical_error?, SystemExit.new)).to be(true) }
-    it { expect(consumer.send(:critical_error?, NoMemoryError.new)).to be(true) }
+    it { assert_same false, consumer.send(:critical_error?, nil) }
+    it { assert_same false, consumer.send(:critical_error?, StandardError.new) }
+    it { assert_same true, consumer.send(:critical_error?, SystemExit.new) }
+    it { assert_same true, consumer.send(:critical_error?, NoMemoryError.new) }
 
     context "when a user-defined class is configured as critical" do
       let(:custom_error) { Class.new(StandardError) }
 
-      before { allow(consumer).to receive(:critical_errors).and_return([custom_error]) }
+      before { consumer.stubs(:critical_errors).returns([custom_error]) }
 
-      it { expect(consumer.send(:critical_error?, custom_error.new)).to be(true) }
-      it { expect(consumer.send(:critical_error?, SystemExit.new)).to be(false) }
+      it { assert_same true, consumer.send(:critical_error?, custom_error.new) }
+      it { assert_same false, consumer.send(:critical_error?, SystemExit.new) }
     end
   end
 
   describe "#messages" do
     before { consumer.messages = messages }
 
-    it { expect(consumer.messages).to eq messages }
+    it { assert_equal messages, consumer.messages }
   end
 
   describe "#client" do
     before { consumer.client = client }
 
     it "expect to return current persisted client" do
-      expect(consumer.client).to eq client
+      assert_equal client, consumer.client
     end
   end
 
@@ -207,7 +231,7 @@ RSpec.describe_current do
       consumer.coordinator = coordinator
       consumer.client = client
       consumer.messages = messages
-      allow(coordinator.pause_tracker).to receive(:pause)
+      track(coordinator.pause_tracker, :pause)
     end
 
     context "when everything went ok on consume with manual offset management" do
@@ -216,20 +240,21 @@ RSpec.describe_current do
         topic.manual_offset_management true
       end
 
-      it { expect { consume_with_after.call }.not_to raise_error }
+      it { consume_with_after.call }
 
       it "expect to run proper instrumentation" do
-        Karafka.monitor.subscribe("consumer.consumed") do |event|
-          expect(event.payload[:caller]).to eq(consumer)
-        end
+        events = collect_events("consumer.consumed")
 
         consume_with_after.call
+
+        assert_equal [consumer], events.map { |event| event.payload[:caller] }
       end
 
       it "expect to never run consumption marking" do
-        allow(consumer).to receive(:mark_as_consumed)
+        track(consumer, :mark_as_consumed)
         consume_with_after.call
-        expect(consumer).not_to have_received(:mark_as_consumed)
+
+        assert_empty calls[[consumer, :mark_as_consumed]]
       end
     end
 
@@ -246,27 +271,32 @@ RSpec.describe_current do
         end
       end
 
-      it { expect { consume_with_after.call }.not_to raise_error }
+      it { consume_with_after.call }
 
       it "expect to pause based on the first message ever received" do
         consume_with_after.call
 
-        expect(client)
-          .to have_received(:pause)
-          .with(topic.name, first_message.partition, offset, 500)
+        assert_equal(
+          [[topic.name, first_message.partition, offset, 500]],
+          calls[[client, :pause]]
+        )
       end
 
       it "expect to pause with time tracker" do
         consume_with_after.call
-        expect(coordinator.pause_tracker).to have_received(:pause)
+
+        assert_equal 1, calls[[coordinator.pause_tracker, :pause]].size
       end
 
       it "expect to track this with an instrumentation" do
-        Karafka.monitor.subscribe("error.occurred") do |event|
-          expect(event.payload[:caller]).to eq(consumer)
-          expect(event.payload[:error]).to eq(StandardError)
-          expect(event.payload[:type]).to eq("consumer.consume.error")
-        end
+        errors = collect_events("error.occurred")
+
+        consume_with_after.call
+
+        assert_equal 1, errors.size
+        assert_equal consumer, errors.first.payload[:caller]
+        assert_kind_of StandardError, errors.first.payload[:error]
+        assert_equal "consumer.consume.error", errors.first.payload[:type]
       end
     end
 
@@ -282,24 +312,24 @@ RSpec.describe_current do
         end
       end
 
-      it { expect { consume_with_after.call }.not_to raise_error }
+      it { consume_with_after.call }
 
       it "expect to record the failure and engage the retry pause" do
         consume_with_after.call
 
-        expect(client)
-          .to have_received(:pause)
-          .with(topic.name, first_message.partition, offset, 500)
+        assert_equal(
+          [[topic.name, first_message.partition, offset, 500]],
+          calls[[client, :pause]]
+        )
       end
 
       it "expect to track this with an instrumentation" do
-        errors = []
-        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+        errors = collect_events("error.occurred")
 
         consume_with_after.call
 
-        expect(errors.last.payload[:error]).to be_a(NotImplementedError)
-        expect(errors.last.payload[:type]).to eq("consumer.consume.error")
+        assert_kind_of NotImplementedError, errors.last.payload[:error]
+        assert_equal "consumer.consume.error", errors.last.payload[:type]
       end
     end
 
@@ -314,74 +344,74 @@ RSpec.describe_current do
         end
       end
 
-      it { expect { consume_with_after.call }.not_to raise_error }
+      it { consume_with_after.call }
 
       it "expect to record the failure and engage the retry pause" do
         consume_with_after.call
 
-        expect(client)
-          .to have_received(:pause)
-          .with(topic.name, first_message.partition, offset, 500)
+        assert_equal(
+          [[topic.name, first_message.partition, offset, 500]],
+          calls[[client, :pause]]
+        )
       end
 
       # The shutdown escalation itself is handled by the auto-subscribed
       # CriticalErrorsListener (tested in its own spec) reacting to this very event
       it "expect to emit the error on the bus for the critical errors listener" do
-        errors = []
-        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+        errors = collect_events("error.occurred")
 
         consume_with_after.call
 
-        expect(errors.last.payload[:error]).to be_a(SystemExit)
-        expect(errors.last.payload[:type]).to eq("consumer.consume.error")
+        assert_kind_of SystemExit, errors.last.payload[:error]
+        assert_equal "consumer.consume.error", errors.last.payload[:type]
       end
     end
 
     context "when there was a non-StandardError in the after-consume flow" do
       before do
         consumer.singleton_class.include(Karafka::Processing::ConsumerGroups::Strategies::Mom)
-        allow(consumer).to receive(:handle_after_consume).and_raise(NotImplementedError)
+        consumer.stubs(:handle_after_consume).raises(NotImplementedError)
       end
 
-      it { expect { consume_with_after.call }.not_to raise_error }
+      it { consume_with_after.call }
 
       it "expect to engage the retry pause" do
         consume_with_after.call
 
-        expect(client).to have_received(:pause)
+        assert_equal 1, calls[[client, :pause]].size
       end
 
       it "expect to track this with an instrumentation" do
-        errors = []
-        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+        errors = collect_events("error.occurred")
 
         consume_with_after.call
 
-        expect(errors.last.payload[:error]).to be_a(NotImplementedError)
-        expect(errors.last.payload[:type]).to eq("consumer.after_consume.error")
+        assert_kind_of NotImplementedError, errors.last.payload[:error]
+        assert_equal "consumer.after_consume.error", errors.last.payload[:type]
       end
     end
 
     context "when everything went ok on consume with automatic offset management" do
       before do
         topic.manual_offset_management false
-        allow(client).to receive(:mark_as_consumed)
+        track(client, :mark_as_consumed)
         consumer.singleton_class.include(Karafka::Processing::ConsumerGroups::Strategies::Default)
       end
 
-      it { expect { consumer.on_consume }.not_to raise_error }
+      it { consumer.on_consume }
 
       it "expect to run proper instrumentation" do
-        Karafka.monitor.subscribe("consumer.consumed") do |event|
-          expect(event.payload[:caller]).to eq(consumer)
-        end
+        events = collect_events("consumer.consumed")
 
         consumer.on_consume
+
+        assert_equal [consumer], events.map { |event| event.payload[:caller] }
       end
 
-      it "expect to never run consumption marking" do
+      it "expect to run consumption marking" do
         consume_with_after.call
-        expect(client).to have_received(:mark_as_consumed).with(last_message)
+
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed]]
       end
     end
   end
@@ -392,24 +422,22 @@ RSpec.describe_current do
     context "when everything went ok on revoked" do
       before { consumer.singleton_class.include(Karafka::Processing::ConsumerGroups::Strategies::Default) }
 
-      it { expect { consumer.on_revoked }.not_to raise_error }
+      it { consumer.on_revoked }
 
       it "expect to run proper instrumentation" do
-        Karafka.monitor.subscribe("consumer.revoked") do |event|
-          expect(event.payload[:caller]).to eq(consumer)
-        end
+        events = collect_events("consumer.revoked")
 
         consumer.on_revoked
+
+        assert_equal [consumer], events.map { |event| event.payload[:caller] }
       end
 
       it "expect not to run error instrumentation" do
-        Karafka.monitor.subscribe("error.occurred") do |event|
-          expect(event.payload[:caller]).not_to eq(consumer)
-          expect(event.payload[:error]).not_to be_a(StandardError)
-          expect(event.payload[:type]).to eq("consumer.revoked.error")
-        end
+        errors = collect_events("error.occurred")
 
         consumer.on_revoked
+
+        assert_empty errors
       end
     end
 
@@ -422,16 +450,17 @@ RSpec.describe_current do
         end
       end
 
-      it { expect { consumer.on_revoked }.not_to raise_error }
+      it { consumer.on_revoked }
 
       it "expect to raise" do
-        Karafka.monitor.subscribe("error.occurred") do |event|
-          expect(event.payload[:caller]).to eq(consumer)
-          expect(event.payload[:error]).to be_a(StandardError)
-          expect(event.payload[:type]).to eq("consumer.revoked.error")
-        end
+        errors = collect_events("error.occurred")
 
         consumer.on_revoked
+
+        assert_equal 1, errors.size
+        assert_equal consumer, errors.first.payload[:caller]
+        assert_kind_of StandardError, errors.first.payload[:error]
+        assert_equal "consumer.revoked.error", errors.first.payload[:type]
       end
     end
   end
@@ -440,43 +469,40 @@ RSpec.describe_current do
     before { consumer.coordinator.increment(:idle) }
 
     context "when everything went ok on idle" do
-      it { expect { consumer.on_idle }.not_to raise_error }
+      it { consumer.on_idle }
 
       it "expect to run proper instrumentation" do
-        events = []
-        Karafka.monitor.subscribe("consumer.idle") { |event| events << event }
+        events = collect_events("consumer.idle")
 
         consumer.on_idle
 
-        expect(events.size).to eq(1)
-        expect(events.first.payload[:caller]).to eq(consumer)
+        assert_equal 1, events.size
+        assert_equal consumer, events.first.payload[:caller]
       end
 
       it "expect not to run error instrumentation" do
-        errors = []
-        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+        errors = collect_events("error.occurred")
 
         consumer.on_idle
 
-        expect(errors).to be_empty
+        assert_empty errors
       end
     end
 
     context "when something goes wrong on idle" do
-      before { allow(consumer).to receive(:handle_idle).and_raise(StandardError) }
+      before { consumer.stubs(:handle_idle).raises(StandardError) }
 
-      it { expect { consumer.on_idle }.not_to raise_error }
+      it { consumer.on_idle }
 
       it "expect to run the error instrumentation" do
-        errors = []
-        Karafka.monitor.subscribe("error.occurred") { |event| errors << event }
+        errors = collect_events("error.occurred")
 
         consumer.on_idle
 
-        expect(errors.size).to eq(1)
-        expect(errors.first.payload[:caller]).to eq(consumer)
-        expect(errors.first.payload[:error]).to be_a(StandardError)
-        expect(errors.first.payload[:type]).to eq("consumer.idle.error")
+        assert_equal 1, errors.size
+        assert_equal consumer, errors.first.payload[:caller]
+        assert_kind_of StandardError, errors.first.payload[:error]
+        assert_equal "consumer.idle.error", errors.first.payload[:type]
       end
     end
   end
@@ -488,24 +514,22 @@ RSpec.describe_current do
     end
 
     context "when everything went ok on shutdown" do
-      it { expect { consumer.on_shutdown }.not_to raise_error }
+      it { consumer.on_shutdown }
 
       it "expect to run proper instrumentation" do
-        Karafka.monitor.subscribe("consumer.shutdown") do |event|
-          expect(event.payload[:caller]).to eq(consumer)
-        end
+        events = collect_events("consumer.shutdown")
 
         consumer.on_shutdown
+
+        assert_equal [consumer], events.map { |event| event.payload[:caller] }
       end
 
       it "expect not to run error instrumentation" do
-        Karafka.monitor.subscribe("error.occurred") do |event|
-          expect(event.payload[:caller].object_id).not_to eq(consumer.object_id)
-          expect(event.payload[:error]).not_to be_a(StandardError)
-          expect(event.payload[:type]).to eq("consumer.shutdown.error")
-        end
+        errors = collect_events("error.occurred")
 
         consumer.on_shutdown
+
+        assert_empty errors
       end
     end
 
@@ -518,16 +542,17 @@ RSpec.describe_current do
         end
       end
 
-      it { expect { consumer.on_shutdown }.not_to raise_error }
+      it { consumer.on_shutdown }
 
       it "expect to run the error instrumentation" do
-        Karafka.monitor.subscribe("error.occurred") do |event|
-          expect(event.payload[:caller]).to eq(consumer)
-          expect(event.payload[:error]).to be_a(StandardError)
-          expect(event.payload[:type]).to eq("consumer.shutdown.error")
-        end
+        errors = collect_events("error.occurred")
 
         consumer.on_shutdown
+
+        assert_equal 1, errors.size
+        assert_equal consumer, errors.first.payload[:caller]
+        assert_kind_of StandardError, errors.first.payload[:error]
+        assert_equal "consumer.shutdown.error", errors.first.payload[:type]
       end
     end
   end
@@ -537,39 +562,39 @@ RSpec.describe_current do
 
     context "when marking as consumed was successful" do
       before do
-        allow(client).to receive(:mark_as_consumed).and_return(true)
+        track(client, :mark_as_consumed, true)
 
         consumer.send(:mark_as_consumed, last_message)
       end
 
       it "expect to proxy pass to client" do
-        expect(client).to have_received(:mark_as_consumed).with(last_message)
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed]]
       end
 
       it "expect to increase seek_offset" do
-        expect(consumer.coordinator.seek_offset).to eq(offset + 1)
+        assert_equal offset + 1, consumer.coordinator.seek_offset
       end
     end
 
     context "when marking as consumed failed" do
       before do
-        allow(client).to receive(:mark_as_consumed).and_return(false)
+        track(client, :mark_as_consumed, false)
 
         consumer.send(:mark_as_consumed, last_message)
       end
 
       it "expect to proxy pass to client" do
-        expect(client).to have_received(:mark_as_consumed).with(last_message)
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed]]
       end
 
       it "expect to not increase seek_offset" do
-        expect(consumer.coordinator.seek_offset).to eq(-1)
+        assert_equal(-1, consumer.coordinator.seek_offset)
       end
     end
 
     context "when we try to mark previous message" do
       before do
-        allow(client).to receive(:mark_as_consumed).and_return(true)
+        track(client, :mark_as_consumed, true)
 
         consumer.send(:mark_as_consumed, last_message)
       end
@@ -577,13 +602,13 @@ RSpec.describe_current do
       it "expect not to mark as consumed" do
         consumer.send(:mark_as_consumed, first_message)
 
-        expect(client).to have_received(:mark_as_consumed).with(last_message).once
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed]]
       end
     end
 
     context "when we try to mark same message twice" do
       before do
-        allow(client).to receive(:mark_as_consumed).and_return(true)
+        track(client, :mark_as_consumed, true)
 
         consumer.send(:mark_as_consumed, last_message)
       end
@@ -591,7 +616,7 @@ RSpec.describe_current do
       it "expect not to mark as consumed again" do
         consumer.send(:mark_as_consumed, last_message)
 
-        expect(client).to have_received(:mark_as_consumed).with(last_message).once
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed]]
       end
     end
   end
@@ -601,39 +626,39 @@ RSpec.describe_current do
 
     context "when marking as consumed was successful" do
       before do
-        allow(client).to receive(:mark_as_consumed!).and_return(true)
+        track(client, :mark_as_consumed!, true)
 
         consumer.send(:mark_as_consumed!, last_message)
       end
 
       it "expect to proxy pass to client" do
-        expect(client).to have_received(:mark_as_consumed!).with(last_message)
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed!]]
       end
 
       it "expect to increase seek_offset" do
-        expect(consumer.coordinator.seek_offset).to eq(offset + 1)
+        assert_equal offset + 1, consumer.coordinator.seek_offset
       end
     end
 
     context "when marking as consumed failed" do
       before do
-        allow(client).to receive(:mark_as_consumed!).and_return(false)
+        track(client, :mark_as_consumed!, false)
 
         consumer.send(:mark_as_consumed!, last_message)
       end
 
       it "expect to proxy pass to client" do
-        expect(client).to have_received(:mark_as_consumed!).with(last_message)
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed!]]
       end
 
       it "expect to not increase seek_offset" do
-        expect(consumer.coordinator.seek_offset).to eq(-1)
+        assert_equal(-1, consumer.coordinator.seek_offset)
       end
     end
 
     context "when we try to mark previous message" do
       before do
-        allow(client).to receive(:mark_as_consumed!).and_return(true)
+        track(client, :mark_as_consumed!, true)
 
         consumer.send(:mark_as_consumed!, last_message)
       end
@@ -641,13 +666,13 @@ RSpec.describe_current do
       it "expect not to mark as consumed" do
         consumer.send(:mark_as_consumed!, first_message)
 
-        expect(client).to have_received(:mark_as_consumed!).with(last_message).once
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed!]]
       end
     end
 
     context "when we try to mark same message twice" do
       before do
-        allow(client).to receive(:mark_as_consumed!).and_return(true)
+        track(client, :mark_as_consumed!, true)
 
         consumer.send(:mark_as_consumed!, last_message)
       end
@@ -655,26 +680,26 @@ RSpec.describe_current do
       it "expect not to mark as consumed again" do
         consumer.send(:mark_as_consumed!, last_message)
 
-        expect(client).to have_received(:mark_as_consumed!).with(last_message).once
+        assert_equal [[last_message]], calls[[client, :mark_as_consumed!]]
       end
     end
   end
 
   describe "#seek" do
-    let(:new_offset) { rand(0.100) }
+    let(:new_offset) { rand(1..100) }
     let(:seek) { Karafka::Messages::Seek.new(topic.name, 0, new_offset) }
 
     before do
       consumer.client = client
       consumer.messages = messages
 
-      allow(client).to receive(:seek)
+      track(client, :seek)
 
       consumer.send(:seek, new_offset)
     end
 
     it "expect to forward to client using current execution context data" do
-      expect(client).to have_received(:seek).with(seek)
+      assert_equal [[seek]], calls[[client, :seek]]
     end
   end
 
@@ -683,8 +708,7 @@ RSpec.describe_current do
       consumer.client = client
       consumer.messages = messages
 
-      allow(coordinator.pause_tracker).to receive(:pause)
-      allow(client).to receive(:pause)
+      track(coordinator.pause_tracker, :pause)
     end
 
     context "when we pause without providing the timeout" do
@@ -700,8 +724,8 @@ RSpec.describe_current do
       before { consumer.send(:pause, 100) }
 
       it "expect to pause via client and use pause tracker without any arguments" do
-        expect(client).to have_received(:pause).with(*expected_args)
-        expect(coordinator.pause_tracker).to have_received(:pause).with(no_args)
+        assert_equal [expected_args], calls[[client, :pause]]
+        assert_equal [[]], calls[[coordinator.pause_tracker, :pause]]
       end
     end
 
@@ -718,36 +742,36 @@ RSpec.describe_current do
       before { consumer.send(:pause, 100, 2_000) }
 
       it "expect to pause via client and use pause tracker with provided timeout" do
-        expect(client).to have_received(:pause).with(*expected_args)
-        expect(coordinator.pause_tracker).to have_received(:pause).with(2_000)
+        assert_equal [expected_args], calls[[client, :pause]]
+        assert_equal [[2_000]], calls[[coordinator.pause_tracker, :pause]]
       end
     end
   end
 
   describe "#resume" do
     before do
-      allow(coordinator.pause_tracker).to receive(:expire)
+      track(coordinator.pause_tracker, :expire)
       coordinator.pause_tracker.pause(1_000)
 
       consumer.send(:resume)
     end
 
     it "expect to expire the pause tracker if it was paused" do
-      expect(coordinator.pause_tracker).to have_received(:expire)
+      assert_equal 1, calls[[coordinator.pause_tracker, :expire]].size
     end
   end
 
   describe "#attempt" do
-    before { allow(consumer.coordinator.pause_tracker).to receive(:attempt).and_return(1) }
+    before { consumer.coordinator.pause_tracker.stubs(:attempt).returns(1) }
 
     it "expect to return attempt from the pause tracker" do
-      expect(consumer.send(:attempt)).to eq(1)
+      assert_equal 1, consumer.send(:attempt)
     end
   end
 
   # Complex notification tracking is in the integrations
   describe "#on_initialized" do
-    it { expect { consumer.on_initialized }.not_to raise_error }
+    it { consumer.on_initialized }
 
     context "when handle_initialized raises error" do
       let(:working_class) do
@@ -764,7 +788,7 @@ RSpec.describe_current do
         end
       end
 
-      it { expect { consumer.on_initialized }.not_to raise_error }
+      it { consumer.on_initialized }
     end
   end
 
@@ -775,43 +799,42 @@ RSpec.describe_current do
     let(:messages_count) { 10 }
 
     before do
-      allow(consumer).to receive_messages(
+      consumer.stubs(
         id: consumer_id,
-        topic: instance_double(Karafka::Routing::Topic, name: topic_name),
+        topic: stub(name: topic_name).responds_like_instance_of(Karafka::Routing::Topic),
         partition: partition_number
       )
 
       consumer.messages = messages
 
-      allow(coordinator).to receive(:revoked?).and_return(false)
-      allow(messages).to receive(:count).and_return(messages_count)
+      coordinator.stubs(:revoked?).returns(false)
+      messages.stubs(:count).returns(messages_count)
     end
 
     it "expect to return formatted string with consumer details" do
       result = consumer.inspect
 
-      expect(result).to include('topic="test-topic"')
-      expect(result).to include("partition=5")
-      expect(result).to include("used=false")
-      expect(result).to include("messages_count=10")
-      expect(result).to include("revoked=false")
+      assert_includes result, 'topic="test-topic"'
+      assert_includes result, "partition=5"
+      assert_includes result, "used=false"
+      assert_includes result, "messages_count=10"
+      assert_includes result, "revoked=false"
     end
 
     it "expect to include object id in hex format" do
       result = consumer.inspect
       expected_object_id = format("%#x", consumer.object_id)
 
-      expect(result).to include(expected_object_id)
+      assert_includes result, expected_object_id
     end
 
     context "when topic is nil" do
-      before { allow(consumer).to receive(:topic).and_return(nil) }
+      before { consumer.stubs(:topic).returns(nil) }
 
       it "expect to handle nil topic gracefully" do
         result = consumer.inspect
 
-        expect(result).to include("topic=nil")
-        expect { consumer.inspect }.not_to raise_error
+        assert_includes result, "topic=nil"
       end
     end
 
@@ -821,8 +844,7 @@ RSpec.describe_current do
       it "expect to handle nil messages gracefully" do
         result = consumer.inspect
 
-        expect(result).to include("messages_count=")
-        expect { consumer.inspect }.not_to raise_error
+        assert_includes result, "messages_count="
       end
     end
 
@@ -832,52 +854,48 @@ RSpec.describe_current do
       it "expect to handle nil coordinator gracefully" do
         result = consumer.inspect
 
-        expect(result).to include("revoked=")
-        expect { consumer.inspect }.not_to raise_error
+        assert_includes result, "revoked="
       end
     end
 
     context "when consumer is not used" do
-      before { allow(consumer).to receive(:used?).and_return(false) }
+      before { consumer.stubs(:used?).returns(false) }
 
       it "expect to show used=false" do
         result = consumer.inspect
 
-        expect(result).to include("used=false")
+        assert_includes result, "used=false"
       end
     end
 
     context "when partition is revoked" do
-      before { allow(coordinator).to receive(:revoked?).and_return(true) }
+      before { coordinator.stubs(:revoked?).returns(true) }
 
       it "expect to show revoked=true" do
         result = consumer.inspect
 
-        expect(result).to include("revoked=true")
+        assert_includes result, "revoked=true"
       end
     end
 
     context "when messages collection is empty" do
-      before { allow(messages).to receive(:count).and_return(0) }
+      before { messages.stubs(:count).returns(0) }
 
       it "expect to show messages_count=0" do
         result = consumer.inspect
 
-        expect(result).to include("messages_count=0")
+        assert_includes result, "messages_count=0"
       end
     end
 
     it "expect to not call inspect on nested objects" do
-      allow(messages).to receive(:inspect)
-      allow(client).to receive(:inspect) if defined?(client)
-      allow(coordinator).to receive(:inspect)
-
       # Ensure we don't accidentally call inspect on potentially large objects
-      consumer.inspect
+      messages.expects(:inspect).never
+      client.expects(:inspect).never
+      coordinator.expects(:inspect).never
 
-      expect(messages).not_to have_received(:inspect)
-      expect(client).not_to have_received(:inspect) if defined?(client)
-      expect(coordinator).not_to have_received(:inspect)
+      consumer.client = client
+      consumer.inspect
     end
 
     it "expect to be safe for logging without performance issues" do
@@ -887,7 +905,7 @@ RSpec.describe_current do
       end_time = Time.now
 
       # Loose bound so GC or JIT pauses (seen on JRuby) do not fail it
-      expect(end_time - start_time).to be < 0.1
+      assert_operator end_time - start_time, :<, 0.1
     end
   end
 end
