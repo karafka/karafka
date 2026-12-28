@@ -168,6 +168,47 @@ describe_current do
       end
     end
 
+    context "when assigns without a revoke take partitions of one topic away one after another" do
+      before do
+        manager.on_rebalance_partitions_assigned(
+          {
+            subscription_group_id: subscription_group_id,
+            tpl: { "topic_name" => [partition1, partition2] }
+          }
+        )
+        manager.clear
+        manager.on_rebalance_partitions_assigned(event)
+        manager.on_rebalance_partitions_assigned(
+          { subscription_group_id: subscription_group_id, tpl: {} }
+        )
+      end
+
+      it "expect to report both taken away partitions as revoked" do
+        expected_partitions = [partition2.partition, partition1.partition]
+
+        assert_equal({ "topic_name" => expected_partitions }, manager.revoked_partitions)
+      end
+    end
+
+    context "when an assign without a revoke repeats the assignment that took partitions away" do
+      before do
+        manager.on_rebalance_partitions_assigned(
+          {
+            subscription_group_id: subscription_group_id,
+            tpl: { "topic_name" => [partition1], "other_topic_name" => [partition3] }
+          }
+        )
+        manager.clear
+        manager.on_rebalance_partitions_assigned(event)
+        manager.clear
+        manager.on_rebalance_partitions_assigned(event)
+      end
+
+      it "expect to report no revocations, because the taken away ones were already reported" do
+        assert_empty manager.revoked_partitions
+      end
+    end
+
     context "when a regular revoke precedes the assign" do
       before do
         manager.on_rebalance_partitions_assigned(
