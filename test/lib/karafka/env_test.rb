@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:karafka_env) { described_class.new }
+describe_current do
+  let(:karafka_env) { described_class.new }
 
   describe "#initialize" do
     context "when we dont have any ENVs that we can use" do
-      before { allow(ENV).to receive(:fetch).and_return(nil) }
+      before { ENV.stubs(:fetch).returns(nil) }
 
       it "expect to use default" do
-        expect(karafka_env).to eq "development"
+        assert_equal "development", karafka_env
       end
     end
   end
@@ -20,7 +20,7 @@ RSpec.describe_current do
         upcase!
       ].each do |method_name|
         it "expect not to respond to those" do
-          expect(karafka_env.respond_to?(method_name)).to be(true)
+          assert_same true, karafka_env.respond_to?(method_name)
         end
       end
     end
@@ -31,7 +31,7 @@ RSpec.describe_current do
         extra_other
       ].each do |method_name|
         it "expect not to respond to those" do
-          expect(karafka_env.respond_to?(method_name)).to be(false)
+          assert_same false, karafka_env.respond_to?(method_name)
         end
       end
     end
@@ -44,7 +44,7 @@ RSpec.describe_current do
         unknown?
       ].each do |method_name|
         it "expect not to respond to those" do
-          expect(karafka_env.respond_to?(method_name)).to be(true)
+          assert_same true, karafka_env.respond_to?(method_name)
         end
       end
     end
@@ -56,7 +56,7 @@ RSpec.describe_current do
     context "when environment: #{env}" do
       before { karafka_env.replace(env) }
 
-      it { expect(karafka_env.public_send(:"#{env}?")).to be(true) }
+      it { assert_same true, karafka_env.public_send(:"#{env}?") }
     end
   end
 
@@ -66,7 +66,7 @@ RSpec.describe_current do
     invalid
   ].each do |env|
     context "when environment: #{env}" do
-      it { expect(karafka_env.public_send(:"#{env}?")).to be(false) }
+      it { assert_same false, karafka_env.public_send(:"#{env}?") }
     end
   end
 end

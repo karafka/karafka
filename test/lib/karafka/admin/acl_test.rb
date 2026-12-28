@@ -407,6 +407,49 @@ describe_current do
       it { assert_equal 2, deletion.size }
     end
 
+    context "when deleting with a host filter" do
+      let(:permission_type) { :allow }
+
+      let(:star_rule) do
+        described_class.new(**defaults)
+      end
+
+      let(:host_rule) do
+        config = defaults.dup
+        config[:host] = "10.1.2.3"
+        described_class.new(**config)
+      end
+
+      let(:any_host_filter) do
+        config = defaults.dup
+        config[:host] = nil
+        described_class.new(**config)
+      end
+
+      before do
+        described_class.create(star_rule)
+        described_class.create(host_rule)
+
+        # ACL changes propagate asynchronously in the broker - wait until both rules are visible
+        # so the delete below cannot match a stale state
+        await_acl_count(2) { described_class.describe(any_host_filter) }
+      end
+
+      after { described_class.delete(any_host_filter) }
+
+      it "expect the '*' filter to delete only the rule bound to '*'" do
+        deleted = described_class.delete(star_rule)
+
+        assert_equal ["*"], deleted.map(&:host)
+      end
+
+      it "expect a nil filter to delete the rule bound to a specific host" do
+        deleted = described_class.delete(any_host_filter)
+
+        assert_equal ["*", "10.1.2.3"], deleted.map(&:host).sort
+      end
+    end
+
     context "when librdkafka returns codes it cannot decode" do
       let(:instance) { described_class.new }
       let(:admin) { stub.responds_like_instance_of(Rdkafka::Admin) }
@@ -640,6 +683,22 @@ describe_current do
       it { refute_empty all }
       it { assert_includes all.map(&:resource_name), acl.resource_name }
       it { assert_includes all.map(&:resource_type), :transactional_id }
+    end
+
+    context "when a rule was created for a specific host" do
+      let(:host) { "10.1.2.3" }
+
+      before { described_class.create(acl) }
+
+      after { described_class.delete(acl) }
+
+      it "expect to return the rule with its host" do
+        entries = await_acl_count(1) do
+          described_class.all.select { |entry| entry.resource_name == resource_name }
+        end
+
+        assert_equal [host], entries.map(&:host)
+      end
     end
 
     context "when librdkafka returns codes it cannot decode" do
