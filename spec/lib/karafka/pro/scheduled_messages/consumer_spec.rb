@@ -39,6 +39,15 @@ RSpec.describe_current do
   let(:today) { now.to_i + 60 }
   let(:day_end) { Time.utc(2026, 1, 15, 23, 59, 59).to_i }
   let(:later_day) { day_end + 1 }
+  let(:key_deserializer) { Karafka::Deserializers::Key.new }
+  let(:deserializers) do
+    Karafka::Routing::Features::ConsumerGroups::Deserializers::Config.new(
+      active: true,
+      payload: Karafka::Deserializers::Payload.new,
+      key: key_deserializer,
+      headers: Karafka::Deserializers::Headers.new
+    )
+  end
 
   before do
     allow(Time).to receive(:now).and_return(now)
@@ -61,17 +70,20 @@ RSpec.describe_current do
   end
 
   def schedule(offset, key, epoch)
-    build(
-      :messages_message,
+    metadata = build(
+      :messages_metadata,
       offset: offset,
       timestamp: now,
       raw_key: key,
+      deserializers: deserializers,
       raw_headers: {
         "schedule_schema_version" => "1.0.0",
         "schedule_source_type" => "schedule",
         "schedule_target_epoch" => epoch
       }
     )
+
+    build(:messages_message, metadata: metadata)
   end
 
   def tombstone(offset, key, epoch)
@@ -108,6 +120,21 @@ RSpec.describe_current do
         consume(schedule(13, "key1", today))
 
         expect(dispatched_offsets).to eq([11, 13])
+      end
+    end
+
+    context "when the deserialized key differs from the raw key" do
+      let(:key_deserializer) { ->(metadata) { metadata.raw_key.dup.force_encoding("UTF-8") } }
+      let(:raw_key) { "key-é".b }
+
+      before do
+        consume(schedule(10, raw_key, today), schedule(11, "key2", today))
+        consumer.eofed
+        consume(schedule(12, raw_key, later_day))
+      end
+
+      it "expect to dispatch only the schedules that were not moved" do
+        expect(dispatched_offsets).to eq([11])
       end
     end
 
