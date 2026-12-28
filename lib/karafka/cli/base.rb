@@ -66,9 +66,10 @@ module Karafka
             return
           end
 
-          # However when it is unavailable, we still want to be able to run help command
-          # and install command as they don't require configured app itself to run
-          return if %w[-h install].any?(ARGV[0])
+          # However when it is unavailable, we still want to be able to run the help command
+          # (and its flags) and the install command as they don't require a configured app
+          # itself to run
+          return if HELP_COMMANDS.include?(ARGV[0]) || ARGV[0] == "install"
 
           # All other commands except help and install do require an existing boot file if it was
           # declared

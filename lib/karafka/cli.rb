@@ -6,6 +6,11 @@ module Karafka
   # If you want to add/modify command that belongs to CLI, please review all commands
   # available in cli/ directory inside Karafka source code.
   class Cli
+    # First ARGV token values that print the list of available commands. `nil` is the bare
+    # `karafka` command. None of them needs a configured application to run.
+    HELP_COMMANDS = [nil, "help", "-h", "--help"].freeze
+    private_constant :HELP_COMMANDS
+
     class << self
       # Starts the CLI
       def start
@@ -21,7 +26,7 @@ module Karafka
           args = action ? [action] : []
 
           command.new.call(*args)
-        elsif command_name.nil?
+        elsif HELP_COMMANDS.include?(command_name)
           Help.new.call
         else
           raise(
