@@ -56,8 +56,7 @@ module Karafka
                       Pro::Processing::ConsumerGroups::Filters::Expirer.new(ttl, topic, partition)
                     end
 
-                    filter(factory)
-                    move_throttling_last
+                    filtering.register(factory, :eligibility)
                   end
 
                   config

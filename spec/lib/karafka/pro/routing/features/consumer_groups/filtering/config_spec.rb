@@ -168,7 +168,7 @@ RSpec.describe_current do
             filter(->(topic, partition) { [topic.name, partition] })
             expire_in(1_000)
           end,
-          %i[user1 expirer throttler]
+          %i[expirer throttler user1]
         ],
         "custom filters are declared around throttle and expire_in" => [
           lambda do
@@ -186,7 +186,7 @@ RSpec.describe_current do
             filter(->(topic, partition) { [topic.name, partition] })
             delay_by(1_000)
           end,
-          %i[expirer user1 delayer throttler]
+          %i[expirer delayer throttler user1]
         ],
         "a user-built Throttler is declared before expire_in" => [
           lambda do
@@ -320,8 +320,98 @@ RSpec.describe_current do
     end
   end
 
+  describe "#register" do
+    let(:factories) { [] }
+
+    context "when factories are registered from the last stage to the first" do
+      before do
+        config.register(:throttler, :limit)
+        config.register(:expirer, :eligibility)
+        config.register(:segments, :segment)
+      end
+
+      it { expect(config.factories).to eq(%i[segments expirer throttler]) }
+    end
+
+    context "when factories are registered from the first stage to the last" do
+      before do
+        config.register(:segments, :segment)
+        config.register(:expirer, :eligibility)
+        config.register(:throttler, :limit)
+      end
+
+      it { expect(config.factories).to eq(%i[segments expirer throttler]) }
+    end
+
+    context "when many factories are registered in the same stages" do
+      before do
+        config.register(:throttler1, :limit)
+        config.register(:expirer, :eligibility)
+        config.register(:throttler2, :limit)
+        config.register(:delayer, :eligibility)
+        config.register(:insights, :eligibility)
+      end
+
+      it "expect to keep the declaration order within each stage" do
+        expect(config.factories).to eq(%i[expirer delayer insights throttler1 throttler2])
+      end
+    end
+
+    context "when there are custom factories without a stage" do
+      before do
+        config.factories << :custom1
+        config.register(:expirer, :eligibility)
+        config.factories << :custom2
+        config.register(:throttler, :limit)
+        config.factories << :custom3
+        config.register(:delayer, :eligibility)
+      end
+
+      it "expect not to move them and to insert right before the later stage" do
+        expect(config.factories).to eq(
+          %i[custom1 expirer custom2 delayer throttler custom3]
+        )
+      end
+    end
+
+    context "when there is no factory from a later stage" do
+      before do
+        config.factories << :custom
+        config.register(:expirer, :eligibility)
+      end
+
+      it { expect(config.factories).to eq(%i[custom expirer]) }
+    end
+
+    context "when a custom factory is equal to a registered one" do
+      let(:registered) { +"factory" }
+      let(:custom) { +"factory" }
+
+      before do
+        config.factories << custom
+        config.register(registered, :limit)
+        config.register(:expirer, :eligibility)
+      end
+
+      it "expect not to treat the custom one as staged" do
+        expect(config.factories).to eq([custom, :expirer, registered])
+      end
+    end
+
+    context "when the stage is unknown" do
+      it "expect to raise and not to add the factory" do
+        expect { config.register(:expirer, :unknown) }
+          .to raise_error(Karafka::Errors::UnsupportedCaseError, "unknown")
+
+        expect(config.factories).to be_empty
+      end
+    end
+  end
+
   describe "#to_h" do
     let(:factories) { [1] }
+
+    it { expect(config.to_h.keys).to eq(%i[factories active]) }
 
     it { expect(config.to_h[:factories]).to eq(factories) }
     it { expect(config.to_h[:active]).to be(true) }

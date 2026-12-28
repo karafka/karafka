@@ -35,18 +35,12 @@ RSpec.describe_current do
     Class.new(build(:routing_topic).class) do
       attr_writer :manual_offset_management
 
-      attr_reader :builder
-
       def manual_offset_management?
         @manual_offset_management
       end
 
-      # Override filter to avoid double calls and track the builder
-      alias_method :original_filter, :filter
-
-      def filter(builder)
-        @builder = builder
-        original_filter(builder)
+      def builder
+        filtering.factories.first
       end
     end
   end
@@ -85,21 +79,25 @@ RSpec.describe_current do
     let(:mom_enabled) { false }
 
     it "does not add any filters" do
-      # We use a spy for the topic so we can check if filter is called
-      topic_spy = instance_spy(base_topic_class)
-      allow(topic_class).to receive(:new).and_return(topic_spy)
-      allow(topic_spy).to receive(:manual_offset_management?).and_return(mom_enabled)
+      topic = topic_class.new("test", consumer_group)
 
-      # Create new topic
-      topic_class.new("test", consumer_group)
-
-      # Verify filter wasn't called
-      expect(topic_spy).not_to have_received(:filter)
+      expect(topic.filtering.factories).to be_empty
     end
   end
 
   context "when parallel segments are enabled" do
     let(:parallel_segments_enabled) { true }
+
+    it "registers the filter in the segment stage" do
+      topic = topic_class.new("test", consumer_group)
+      builder = topic.builder
+
+      topic.filtering.register(:later_segment, :segment)
+      topic.filtering.register(:eligibility, :eligibility)
+
+      expect(topic.filtering.factories.first).to eq(builder)
+      expect(topic.filtering.factories.last(2)).to eq(%i[later_segment eligibility])
+    end
 
     context "when manual offset management is enabled" do
       let(:mom_enabled) { true }

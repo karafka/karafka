@@ -65,8 +65,7 @@ module Karafka
                       Pro::Processing::ConsumerGroups::Filters::InlineInsightsDelayer.new(topic, partition)
                     end
 
-                    filter(factory)
-                    move_throttling_last
+                    filtering.register(factory, :eligibility)
                   end
 
                   config

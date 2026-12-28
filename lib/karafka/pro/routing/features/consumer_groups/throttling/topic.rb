@@ -42,7 +42,6 @@ module Karafka
               # which improves memory layout and access performance.
               def initialize(...)
                 @throttling = nil
-                @throttling_factory = nil
                 super
               end
 
@@ -66,8 +65,8 @@ module Karafka
                   # If someone defined throttling setup, we need to create appropriate filter for it
                   # and inject it via filtering feature
                   if config.active?
-                    @throttling_factory = ->(*) { Pro::Processing::ConsumerGroups::Filters::Throttler.new(limit, interval) }
-                    filter(@throttling_factory)
+                    factory = ->(*) { Pro::Processing::ConsumerGroups::Filters::Throttler.new(limit, interval) }
+                    filtering.register(factory, :limit)
                   end
 
                   config
@@ -93,19 +92,6 @@ module Karafka
                 super.merge(
                   throttling: throttling.to_h
                 ).freeze
-              end
-
-              private
-
-              # Messages the built-in drop/hold filters filter out never reach the consumer and
-              # must not use the throttle limit. Called from the sibling feature modules after
-              # they add their factory.
-              def move_throttling_last
-                return unless @throttling_factory
-
-                factories = filtering.factories
-                factories.delete(@throttling_factory)
-                factories << @throttling_factory
               end
             end
           end

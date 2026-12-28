@@ -34,8 +34,40 @@ module Karafka
       module Features
         module ConsumerGroups
           class Filtering < Base
+            # Ordered stages in which the filters of the built-in features run. Each feature declares
+            # only its own stage, so none of them needs to know about the others.
+            STAGES = [
+              :segment,     # parallel segments
+              :eligibility, # expire_in, delay_by, required inline insights
+              :limit        # throttle
+            ].freeze
+
             # Filtering feature configuration
             Config = Struct.new(:factories, keyword_init: true) do
+              # @param args [Hash] struct members
+              def initialize(**args)
+                super
+                # Kept out of the struct members, so they are not part of `#to_h`
+                @stages = {}.compare_by_identity
+              end
+
+              # Adds a factory of a built-in feature right before the first factory from a later
+              # stage or at the end if there is none. Already registered factories, including the
+              # custom ones that have no stage, keep their order.
+              #
+              # @param factory [#call] callable that can produce new filters instances
+              # @param stage [Symbol] one of the {STAGES}
+              # @raise [Karafka::Errors::UnsupportedCaseError] when the stage is unknown
+              def register(factory, stage)
+                raise Karafka::Errors::UnsupportedCaseError, stage unless STAGES.include?(stage)
+
+                later_stages = STAGES.drop(STAGES.index(stage) + 1)
+                position = factories.index { |other| later_stages.include?(@stages[other]) }
+
+                factories.insert(position || factories.size, factory)
+                @stages[factory] = stage
+              end
+
               # @return [Boolean] is this feature in use. Are any filters defined
               def active?
                 !factories.empty?
