@@ -19,10 +19,10 @@ module Karafka
         # Action for action-based commands like topics migrate
         action = ARGV[1].to_s.start_with?("-") ? false : ARGV[1]
 
-        # We use the help command of the running CLI because it can be redefined by a CLI
-        # subclass, like it is the case with karafka-web
+        # We use the help command of the running CLI because a CLI subclass can define its own,
+        # like karafka-web does. When it defines none, we fall back to this one.
         if HELP_COMMANDS.include?(command_name)
-          commands.find { |cmd| cmd.name == "help" }.new.call
+          (commands.find { |cmd| cmd.name == "help" } || Help).new.call
 
           return
         end

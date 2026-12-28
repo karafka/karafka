@@ -146,4 +146,32 @@ describe_current do
       end
     end
   end
+
+  describe "when the running CLI has no help command of its own" do
+    before do
+      @original_argv = ARGV.dup
+    end
+
+    after do
+      ARGV.replace(@original_argv)
+    end
+
+    it "falls back to the core help command" do
+      ARGV.replace(%w[--help])
+
+      custom_cli = Class.new(described_class) do
+        class << self
+          private
+
+          def commands
+            []
+          end
+        end
+      end
+
+      output, = capture_io { run_cli(custom_cli) }
+
+      assert_includes output, "Karafka commands:"
+    end
+  end
 end
