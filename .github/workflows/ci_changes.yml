@@ -32,4 +32,4 @@ jobs:
 
       - name: Detect code changes
         id: detect
-        uses: karafka/misc/.github/actions/detect-changes@97db5f240b5ee8f977d031c85801d0f2c6db3ca7 # master
+        uses: karafka/misc/.github/actions/detect-changes@83eb860948a0733477944c6a3d63cf99bfc88ea5
