@@ -179,7 +179,11 @@ describe_current do
     end
 
     context "when only another subscription group holds partitions" do
-      let(:other_subscription_group) { build(:routing_subscription_group) }
+      # The same topic name, as when many consumer groups consume one topic
+      let(:other_subscription_group) do
+        topic = build(:routing_topic, name: topics.first.name)
+        build(:routing_subscription_group, topics: Karafka::Routing::Topics.new([topic]))
+      end
 
       before do
         tracker.on_client_reset(subscription_group: subscription_group)
