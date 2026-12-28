@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe Karafka::ExecutionMode do
-  subject(:execution_mode) { described_class.new(mode) }
+describe_current do
+  let(:execution_mode) { described_class.new(mode) }
 
   let(:mode) { :standalone }
 
@@ -12,8 +12,7 @@ RSpec.describe Karafka::ExecutionMode do
           let(:mode) { valid_mode }
 
           it "initializes correctly" do
-            expect { execution_mode }.not_to raise_error
-            expect(execution_mode.send("#{valid_mode}?")).to be(true)
+            assert_same true, execution_mode.public_send("#{valid_mode}?")
           end
         end
       end
@@ -23,18 +22,17 @@ RSpec.describe Karafka::ExecutionMode do
       let(:mode) { :invalid }
 
       it "raises UnsupportedCaseError" do
-        expect { execution_mode }.to raise_error(
-          Karafka::Errors::UnsupportedCaseError,
-          "invalid"
-        )
+        error = assert_raises(Karafka::Errors::UnsupportedCaseError) { execution_mode }
+
+        assert_equal "invalid", error.message
       end
     end
 
     context "when no mode is provided" do
-      subject(:execution_mode) { described_class.new }
+      let(:execution_mode) { described_class.new }
 
       it "defaults to standalone" do
-        expect(execution_mode.standalone?).to be(true)
+        assert_same true, execution_mode.standalone?
       end
     end
   end
@@ -46,13 +44,13 @@ RSpec.describe Karafka::ExecutionMode do
           let(:mode) { mode_name }
 
           it "returns true" do
-            expect(execution_mode.send("#{mode_name}?")).to be(true)
+            assert_same true, execution_mode.public_send("#{mode_name}?")
           end
 
           it "returns false for other modes" do
             other_modes = %i[standalone embedded supervisor swarm] - [mode_name]
             other_modes.each do |other_mode|
-              expect(execution_mode.send("#{other_mode}?")).to be(false)
+              assert_same false, execution_mode.public_send("#{other_mode}?")
             end
           end
         end
@@ -64,12 +62,12 @@ RSpec.describe Karafka::ExecutionMode do
     %i[standalone embedded supervisor swarm].each do |mode_name|
       describe "##{mode_name}!" do
         it "sets mode to #{mode_name}" do
-          execution_mode.send("#{mode_name}!")
-          expect(execution_mode.send("#{mode_name}?")).to be(true)
+          execution_mode.public_send("#{mode_name}!")
+          assert_same true, execution_mode.public_send("#{mode_name}?")
         end
 
         it "returns the mode symbol" do
-          expect(execution_mode.send("#{mode_name}!")).to eq(mode_name)
+          assert_equal mode_name, execution_mode.public_send("#{mode_name}!")
         end
       end
     end
@@ -80,7 +78,7 @@ RSpec.describe Karafka::ExecutionMode do
       let(:mode) { :embedded }
 
       it "returns string representation" do
-        expect(execution_mode.to_s).to eq("embedded")
+        assert_equal "embedded", execution_mode.to_s
       end
     end
 
@@ -88,7 +86,7 @@ RSpec.describe Karafka::ExecutionMode do
       let(:mode) { :swarm }
 
       it "returns string representation" do
-        expect(execution_mode.to_s).to eq("swarm")
+        assert_equal "swarm", execution_mode.to_s
       end
     end
   end
@@ -98,7 +96,7 @@ RSpec.describe Karafka::ExecutionMode do
       let(:mode) { :embedded }
 
       it "returns symbol representation" do
-        expect(execution_mode.to_sym).to eq(:embedded)
+        assert_equal :embedded, execution_mode.to_sym
       end
     end
 
@@ -106,47 +104,47 @@ RSpec.describe Karafka::ExecutionMode do
       let(:mode) { :supervisor }
 
       it "returns symbol representation" do
-        expect(execution_mode.to_sym).to eq(:supervisor)
+        assert_equal :supervisor, execution_mode.to_sym
       end
     end
   end
 
   describe "state transitions" do
     it "allows multiple state changes" do
-      expect(execution_mode.standalone?).to be(true)
+      assert_same true, execution_mode.standalone?
 
       execution_mode.embedded!
-      expect(execution_mode.embedded?).to be(true)
+      assert_same true, execution_mode.embedded?
 
       execution_mode.swarm!
-      expect(execution_mode.swarm?).to be(true)
+      assert_same true, execution_mode.swarm?
 
       execution_mode.supervisor!
-      expect(execution_mode.supervisor?).to be(true)
+      assert_same true, execution_mode.supervisor?
 
       execution_mode.standalone!
-      expect(execution_mode.standalone?).to be(true)
+      assert_same true, execution_mode.standalone?
     end
   end
 
   describe "#==" do
     context "when comparing with symbols" do
       it "returns true when mode matches" do
-        expect(execution_mode == :standalone).to be(true)
+        assert_same(true, execution_mode == :standalone)
       end
 
       it "returns false when mode does not match" do
-        expect(execution_mode == :embedded).to be(false)
+        assert_same(false, execution_mode == :embedded)
       end
     end
 
     context "when comparing with strings" do
       it "returns true when mode matches" do
-        expect(execution_mode == "standalone").to be(true)
+        assert_same(true, execution_mode == "standalone")
       end
 
       it "returns false when mode does not match" do
-        expect(execution_mode == "embedded").to be(false)
+        assert_same(false, execution_mode == "embedded")
       end
     end
 
@@ -154,40 +152,40 @@ RSpec.describe Karafka::ExecutionMode do
       let(:other_mode) { described_class.new(:standalone) }
 
       it "returns true when modes match" do
-        expect(execution_mode == other_mode).to be(true)
+        assert_same(true, execution_mode == other_mode)
       end
 
       it "returns false when modes do not match" do
         other_mode.embedded!
-        expect(execution_mode == other_mode).to be(false)
+        assert_same(false, execution_mode == other_mode)
       end
     end
 
     context "when comparing with other types" do
       it "returns false for nil" do
-        expect(execution_mode.nil?).to be(false)
+        assert_same false, execution_mode.nil?
       end
 
       it "returns false for numbers" do
-        expect(execution_mode == 123).to be(false)
+        assert_same(false, execution_mode == 123)
       end
 
       it "returns false for arrays" do
-        expect(execution_mode == [:standalone]).to be(false)
+        assert_same(false, execution_mode == [:standalone])
       end
     end
 
     context "when mode is changed" do
       it "comparison reflects the new mode" do
-        expect(execution_mode == :standalone).to be(true)
-        expect(execution_mode == "standalone").to be(true)
+        assert_same(true, execution_mode == :standalone)
+        assert_same(true, execution_mode == "standalone")
 
         execution_mode.swarm!
 
-        expect(execution_mode == :swarm).to be(true)
-        expect(execution_mode == "swarm").to be(true)
-        expect(execution_mode == :standalone).to be(false)
-        expect(execution_mode == "standalone").to be(false)
+        assert_same(true, execution_mode == :swarm)
+        assert_same(true, execution_mode == "swarm")
+        assert_same(false, execution_mode == :standalone)
+        assert_same(false, execution_mode == "standalone")
       end
     end
   end

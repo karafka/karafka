@@ -25,6 +25,10 @@ jobs:
   changes:
     if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
+    # actions: read lets it find the last green run of this workflow
+    permissions:
+      contents: read
+      actions: read
 
   swarm-macos:
     needs: changes
