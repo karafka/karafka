@@ -124,7 +124,7 @@ jobs:
       fail-fast: false
       matrix:
         ruby:
-          - '4.1.0'
+          - '4.1'
           - '4.0'
           - '3.4'
           - '3.3'
@@ -261,7 +261,7 @@ jobs:
       fail-fast: false
       matrix:
         # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
-        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0", "4.0", "3.3"]') || fromJSON('["4.1.0", "4.0", "3.4", "3.3"]') }}
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1", "4.0", "3.3"]') || fromJSON('["4.1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
@@ -346,7 +346,7 @@ jobs:
       fail-fast: false
       matrix:
         # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
-        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0", "4.0", "3.3"]') || fromJSON('["4.1.0", "4.0", "3.4", "3.3"]') }}
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1", "4.0", "3.3"]') || fromJSON('["4.1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
