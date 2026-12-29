@@ -28,7 +28,7 @@ describe_current do
       assert_includes output, "Karafka commands:"
     end
 
-    describe "when a command fails with a validation error" do
+    context "when a command fails with a validation error" do
       before do
         @original_argv = ARGV.dup
         ARGV.replace(["topics", "plan"])
