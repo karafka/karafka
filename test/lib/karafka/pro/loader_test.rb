@@ -40,9 +40,16 @@ describe_current do
     let(:aj_defaults) { Karafka::App.config.internal.active_job.deep_dup.tap(&:configure) }
     let(:aj_config) { Karafka::App.config.internal.active_job }
 
-    before { aj_defaults }
+    let(:original_handlers) { Karafka::App.config.internal.connection.rebalance_handlers }
+
+    before do
+      aj_defaults
+      original_handlers
+    end
 
     after do
+      Karafka::App.config.internal.connection.rebalance_handlers = original_handlers
+
       aj_defaults.to_h.each do |key, value|
         Karafka::App.config.internal.active_job.public_send("#{key}=", value)
       end
@@ -60,10 +67,21 @@ describe_current do
         assert_kind_of Karafka::Pro::ActiveJob::Dispatcher, aj_config.dispatcher
         assert_kind_of Karafka::Pro::ActiveJob::Contracts::JobOptions, aj_config.job_options_contract
       end
+
+      it "expect to add the performance tracker to the rebalance handlers once" do
+        loader.pre_setup_all(Karafka::App.config)
+
+        tracker = Karafka::Pro::Instrumentation::PerformanceTracker.instance
+        handlers = Karafka::App.config.internal.connection.rebalance_handlers
+
+        assert_equal 1, handlers.count(tracker)
+        assert_includes handlers, Karafka::Instrumentation::AssignmentsTracker.instance
+      end
     end
   end
 
   describe "#post_setup_all" do
+    let(:original_handlers) { Karafka::App.config.internal.connection.rebalance_handlers }
     let(:original_monitor) { Karafka::App.config.monitor }
     let(:original_interval) do
       Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval
@@ -74,6 +92,7 @@ describe_current do
       # Read the values before this hook changes them, so `after` can restore them.
       original_monitor
       original_interval
+      original_handlers
       # The one-time setup memo is process-wide state and survives the per-example
       # notifications bus clear, so each example gets a monitor the memo has never seen.
       Karafka::App.config.monitor = fresh_monitor
@@ -82,10 +101,18 @@ describe_current do
     end
 
     after do
+      Karafka::App.config.internal.connection.rebalance_handlers = original_handlers
       Karafka::App.config.monitor = original_monitor
       Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = original_interval
       Karafka.refresh!
       Karafka.monitor.notifications_bus.clear
+    end
+
+    # @return [Array] lag-compensation refreshers that get the rebalances directly
+    def handling_refreshers
+      (Karafka::App.config.internal.connection.rebalance_handlers - original_handlers).select do |handler|
+        handler.is_a?(Karafka::Pro::Instrumentation::ConsumerGroups::LagCompensation::Refresher)
+      end
     end
 
     # @return [Array] lag-compensation refreshers subscribed on the monitor
@@ -101,6 +128,13 @@ describe_current do
         loader.post_setup_all(Karafka::App.config)
 
         assert_equal 1, subscribed_refreshers.size
+      end
+
+      it "expect the subscribed refresher to be the only one handling rebalances directly" do
+        loader.post_setup_all(Karafka::App.config)
+        loader.post_setup_all(Karafka::App.config)
+
+        assert_equal subscribed_refreshers, handling_refreshers
       end
 
       it "expect not to subscribe a second refresher on a second setup" do
@@ -120,6 +154,7 @@ describe_current do
         loader.post_setup_all(Karafka::App.config)
 
         assert_empty subscribed_refreshers
+        assert_empty handling_refreshers
       end
     end
 

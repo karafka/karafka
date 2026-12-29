@@ -38,16 +38,18 @@ module Karafka
             class << self
               # If needed installs the needed listener and initializes tracker
               #
-              # @param _config [Karafka::Core::Configurable::Node] app config
-              def post_setup(_config)
+              # @param config [Karafka::Core::Configurable::Node] app config
+              def post_setup(config)
+                listener = Karafka::Pro::Processing::ConsumerGroups::OffsetMetadata::Listener.new
+                config.internal.connection.rebalance_handlers += [listener]
+
                 Karafka::App.monitor.subscribe("app.running") do
                   # Initialize the tracker prior to becoming multi-threaded
                   Karafka::Processing::ConsumerGroups::InlineInsights::Tracker.instance
 
-                  # Subscribe to the statistics reports and collect them
-                  Karafka.monitor.subscribe(
-                    Karafka::Pro::Processing::ConsumerGroups::OffsetMetadata::Listener.new
-                  )
+                  # The app.running event fires once the clients are built, so this subscription
+                  # alone would come after any subscriber from the user setup
+                  Karafka.monitor.subscribe(listener)
                 end
               end
             end

@@ -254,19 +254,43 @@ describe_current do
     end
 
     context "when a handler raises" do
-      let(:handlers) { [raising_handler] }
+      let(:handlers) { [raising_handler, manager] }
       let(:instrument_stubbed) { false }
+      let(:seen) { [] }
+      let(:manager) do
+        Karafka::Connection::ConsumerGroups::Rebalancing::Manager.new(subscription_group_id)
+      end
       let(:raising_handler) do
         Class.new do
           def on_rebalance_partitions_revoked(_event)
             raise
           end
-
-          def on_rebalance_partitions_assigned(_event)
-            raise
-          end
         end.new
       end
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
+      end
+
+      before do
+        local_errors = tracked_errors
+
+        monitor.subscribe("rebalance.partitions_revoked") { seen << true }
+        monitor.subscribe("error.occurred") { |event| local_errors << event }
+      end
+
+      it "expect to report it once, run the next handler and publish the event" do
+        callback.on_partitions_revoked(tpl)
+
+        assert_equal 1, tracked_errors.size
+        assert_equal "callbacks.rebalance.partitions_revoked.error", tracked_errors.first[:type]
+        assert_equal({ "topic_name" => [1] }, manager.revoked_partitions)
+        assert_equal [true], seen
+      end
+    end
+
+    context "when a handler does not respond to the event" do
+      let(:handlers) { [Object.new] }
+      let(:instrument_stubbed) { false }
 
       before do
         local_errors = tracked_errors
@@ -274,11 +298,10 @@ describe_current do
         monitor.subscribe("error.occurred") { |event| local_errors << event }
       end
 
-      it "expect to contain the error and report one of the same type" do
+      it "expect to skip it without an error" do
         callback.on_partitions_revoked(tpl)
 
-        assert_equal 1, tracked_errors.size
-        assert_equal "callbacks.rebalance.partitions_revoked.error", tracked_errors.first[:type]
+        assert_empty tracked_errors
       end
     end
   end
@@ -387,19 +410,43 @@ describe_current do
     end
 
     context "when a handler raises" do
-      let(:handlers) { [raising_handler] }
+      let(:handlers) { [raising_handler, manager] }
       let(:instrument_stubbed) { false }
+      let(:seen) { [] }
+      let(:manager) do
+        Karafka::Connection::ConsumerGroups::Rebalancing::Manager.new(subscription_group_id)
+      end
       let(:raising_handler) do
         Class.new do
-          def on_rebalance_partitions_revoked(_event)
-            raise
-          end
-
           def on_rebalance_partitions_assigned(_event)
             raise
           end
         end.new
       end
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
+      end
+
+      before do
+        local_errors = tracked_errors
+
+        monitor.subscribe("rebalance.partitions_assigned") { seen << true }
+        monitor.subscribe("error.occurred") { |event| local_errors << event }
+      end
+
+      it "expect to report it once, run the next handler and publish the event" do
+        callback.on_partitions_assigned(tpl)
+
+        assert_equal 1, tracked_errors.size
+        assert_equal "callbacks.rebalance.partitions_assigned.error", tracked_errors.first[:type]
+        assert_equal({ "topic_name" => [1] }, manager.assigned_partitions)
+        assert_equal [true], seen
+      end
+    end
+
+    context "when a handler does not respond to the event" do
+      let(:handlers) { [Object.new] }
+      let(:instrument_stubbed) { false }
 
       before do
         local_errors = tracked_errors
@@ -407,11 +454,47 @@ describe_current do
         monitor.subscribe("error.occurred") { |event| local_errors << event }
       end
 
-      it "expect to contain the error and report one of the same type" do
+      it "expect to skip it without an error" do
         callback.on_partitions_assigned(tpl)
 
-        assert_equal 1, tracked_errors.size
-        assert_equal "callbacks.rebalance.partitions_assigned.error", tracked_errors.first[:type]
+        assert_empty tracked_errors
+      end
+    end
+  end
+
+  describe "raising error.occurred subscriber" do
+    let(:instrument_stubbed) { false }
+    let(:logger) { Karafka::App.config.logger }
+    let(:logged) { [] }
+
+    before do
+      %w[revoke assign revoked assigned].each do |name|
+        monitor.subscribe("rebalance.partitions_#{name}") { raise "event error" }
+      end
+
+      monitor.subscribe("error.occurred") { raise "reporting error" }
+    end
+
+    %w[revoke assign revoked assigned].each do |name|
+      context "when it happens on partitions_#{name}" do
+        before { logger.stubs(:error).with { |message| logged << message } }
+
+        it "expect to log both errors and not to raise" do
+          callback.public_send("on_partitions_#{name}", tpl)
+
+          assert_equal 1, logged.size
+          assert_includes logged.first, "callbacks.rebalance.partitions_#{name}.error"
+          assert_includes logged.first, "RuntimeError: event error"
+          assert_includes logged.first, "RuntimeError: reporting error"
+        end
+      end
+    end
+
+    context "when the logger raises as well" do
+      before { logger.stubs(:error).raises(IOError) }
+
+      it "expect not to raise" do
+        callback.on_partitions_revoke(tpl)
       end
     end
   end

@@ -245,6 +245,10 @@ module Karafka
           # time and release GVL on polling but we provide this for API consistency and some
           # special edge cases.
           setting :listener_thread_priority, default: 0
+          # option rebalance_handlers [Array<Object>] process-wide internal handlers that each
+          #   client runs directly on every rebalance, before the rebalance events reach the
+          #   monitor, so a user subscriber that raises cannot skip them
+          setting :rebalance_handlers, default: [Instrumentation::AssignmentsTracker.instance].freeze
 
           # Settings that are altered by our client proxy layer
           setting :proxy do
@@ -454,8 +458,13 @@ module Karafka
           # are also configured
           Pro::Loader.post_setup_all(config) if Karafka.pro?
 
-          # Subscribe the assignments tracker so we can always query all current assignments
-          config.monitor.subscribe(Instrumentation::AssignmentsTracker.instance)
+          # The assignments tracker gets the rebalances directly as one of the rebalance handlers.
+          # It must not get them from the monitor as well, because each assignment it receives
+          # increments the partitions generations
+          tracker = Instrumentation::AssignmentsTracker.instance
+
+          config.monitor.subscribe("client.reset") { |event| tracker.on_client_reset(event) }
+          config.monitor.subscribe("client.events_poll") { |event| tracker.on_client_events_poll(event) }
 
           Karafka::App.initialized!
         end

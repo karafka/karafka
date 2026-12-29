@@ -51,6 +51,28 @@ describe_current do
       end
     end
 
+    describe "process-wide rebalance handlers" do
+      let(:topic) { subscription_group.topics.first }
+      let(:tracker) { Karafka::Instrumentation::AssignmentsTracker.instance }
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic.name, [1]) }
+      end
+
+      before { tracker.clear }
+
+      after { tracker.clear }
+
+      it "expect to run them on assigned and revoked partitions" do
+        listeners.first.on_partitions_assigned(tpl)
+
+        assert_equal({ topic => [1] }, tracker.current)
+
+        listeners.first.on_partitions_revoked(tpl)
+
+        assert_empty tracker.current
+      end
+    end
+
     describe "on a client reset" do
       before do
         client.reset

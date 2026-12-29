@@ -15,7 +15,8 @@ module Karafka
         include Helpers::ConfigImporter.new(
           logger: %i[logger],
           tick_interval: %i[internal tick_interval],
-          shutdown_timeout: %i[shutdown_timeout]
+          shutdown_timeout: %i[shutdown_timeout],
+          rebalance_handlers: %i[internal connection rebalance_handlers]
         )
 
         attr_reader :rebalance_manager
@@ -75,7 +76,7 @@ module Karafka
           @rebalance_callback = Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
             @subscription_group,
             id,
-            [@rebalance_manager, @rebalance_buffer_cleaner]
+            [@rebalance_manager, @rebalance_buffer_cleaner, *rebalance_handlers]
           )
           @offset_commit_callback = Instrumentation::Callbacks::ConsumerGroups::OffsetCommit.new(
             @subscription_group,

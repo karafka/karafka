@@ -9,16 +9,16 @@ module Karafka
         # into our internal events
         class Rebalance
           include Helpers::ConfigImporter.new(
-            monitor: %i[monitor]
+            monitor: %i[monitor],
+            logger: %i[logger]
           )
 
           # @param subscription_group [Karafka::Routes::SubscriptionGroup] subscription group for
           #   which we want to manage rebalances
           # @param client_id [String] id of the client managing this rebalance
-          # @param handlers [Array<Object>] internal handlers responding to both
-          #   `on_rebalance_partitions_assigned` and `on_rebalance_partitions_revoked` (the
-          #   rebalance manager and the buffer cleaner) that must run on every rebalance, whatever
-          #   user subscribers do
+          # @param handlers [Array<Object>] internal handlers that must run on every rebalance,
+          #   whatever user subscribers do. Same as a monitor listener, each one responds to the
+          #   `on_rebalance_*` methods of the events it needs
           def initialize(subscription_group, client_id, handlers)
             @subscription_group = subscription_group
             @client_id = client_id
@@ -45,33 +45,27 @@ module Karafka
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_revoked(tpl)
-            instrument("partitions_revoked", tpl) do |event|
-              @handlers.each { |handler| handler.on_rebalance_partitions_revoked(event) }
-            end
+            instrument("partitions_revoked", tpl)
           end
 
           # Publishes an event that partitions were assigned.
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_assigned(tpl)
-            instrument("partitions_assigned", tpl) do |event|
-              @handlers.each { |handler| handler.on_rebalance_partitions_assigned(event) }
-            end
+            instrument("partitions_assigned", tpl)
           end
 
           private
 
           # Publishes info that a rebalance event of a given type has happened.
           #
-          # When a block is given, it runs first, before the event is published. The internal
-          # rebalance handlers go there: the notifications bus stops at the first subscriber that
-          # raises, so calling them here keeps Karafka's own handling independent of user
-          # subscribers.
+          # The internal handlers run first, before the event is published. The notifications bus
+          # stops at the first subscriber that raises, so calling the handlers here keeps
+          # Karafka's own handling independent of user subscribers. For the same reason, a handler
+          # that raises does not stop the others.
           #
           # @param name [String] name of the event
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
-          # @yieldparam event [Karafka::Core::Monitoring::Event] the rebalance event, before it is
-          #   published
           def instrument(name, tpl)
             event_name = "rebalance.#{name}"
 
@@ -92,20 +86,49 @@ module Karafka
               tpl: tpl
             }
 
-            yield(Karafka::Core::Monitoring::Event.new(event_name, payload)) if block_given?
+            event = Karafka::Core::Monitoring::Event.new(event_name, payload)
+            handler_method = :"on_rebalance_#{name}"
+
+            @handlers.each do |handler|
+              handler.public_send(handler_method, event) if handler.respond_to?(handler_method)
+            rescue => e
+              instrument_error(name, e)
+            end
 
             monitor.instrument(event_name, payload)
           rescue => e
+            instrument_error(name, e)
+          end
+
+          # Publishes an error of a rebalance callback. It never raises: librdkafka runs the
+          # callbacks from its native poll, and an error that leaves a pre-event callback skips
+          # the offsets commit and the (un)assignment that follow it.
+          #
+          # @param name [String] name of the rebalance event
+          # @param error [StandardError] error to publish
+          def instrument_error(name, error)
+            type = "callbacks.rebalance.#{name}.error"
+
             monitor.instrument(
               "error.occurred",
               caller: self,
               subscription_group_id: @subscription_group.id,
               consumer_group_id: @subscription_group.group.id,
               group_id: @subscription_group.group.id,
-              type: "callbacks.rebalance.#{name}.error",
+              type: type,
               client_id: @client_id,
-              error: e
+              error: error
             )
+          rescue => e
+            # A failing logger has nothing left to report to, so its error stays here
+            begin
+              logger.error(
+                "Could not publish the #{type} error (#{e.class}: #{e.message}); " \
+                "the original error was (#{error.class}: #{error.message})"
+              )
+            rescue
+              nil
+            end
           end
         end
       end

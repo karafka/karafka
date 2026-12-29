@@ -32,7 +32,14 @@ describe_current do
   it { assert_operator described_class, :<, Karafka::Pro::Routing::Features::Base }
 
   describe "#post_setup" do
-    after { Karafka.monitor.notifications_bus.clear }
+    let(:original_handlers) { Karafka::App.config.internal.connection.rebalance_handlers }
+
+    before { original_handlers }
+
+    after do
+      Karafka::App.config.internal.connection.rebalance_handlers = original_handlers
+      Karafka.monitor.notifications_bus.clear
+    end
 
     # @return [Array] offset metadata listeners subscribed to the client lifecycle event
     def subscribed_listeners
@@ -41,6 +48,17 @@ describe_current do
 
       listeners.select do |listener|
         listener.is_a?(Karafka::Pro::Processing::ConsumerGroups::OffsetMetadata::Listener)
+      end
+    end
+
+    context "when the app is not running yet" do
+      it "expect to already have the listener among the rebalance handlers" do
+        described_class.post_setup(Karafka::App.config)
+
+        added = Karafka::App.config.internal.connection.rebalance_handlers - original_handlers
+
+        assert_equal 1, added.size
+        assert_kind_of Karafka::Pro::Processing::ConsumerGroups::OffsetMetadata::Listener, added.first
       end
     end
 

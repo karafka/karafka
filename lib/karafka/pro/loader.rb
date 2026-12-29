@@ -90,7 +90,8 @@ module Karafka
           if config.internal.statistics.consumer_groups.lag_compensation.interval.zero?
             # A later setup that disables the feature must unsubscribe the refresher an
             # earlier setup subscribed, or it would keep refreshing the long-paused
-            # partitions, on every events poll when the interval is 0.
+            # partitions, on every events poll when the interval is 0. It stays one of the
+            # rebalance handlers, as what it already refreshed still has to go on a revocation.
             Karafka::Pro::Setup::Guard.one.unsubscribe(config.monitor, :lag_compensation)
 
             return
@@ -99,7 +100,9 @@ module Karafka
           # A second setup must not subscribe another refresher, or every interval would
           # refresh the long-paused partitions twice, doubling the offset queries to Kafka.
           Karafka::Pro::Setup::Guard.one.subscribe(config.monitor, :lag_compensation) do
-            Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
+            refresher = Instrumentation::ConsumerGroups::LagCompensation::Refresher.new
+            config.internal.connection.rebalance_handlers += [refresher]
+            refresher
           end
         end
 
@@ -158,6 +161,7 @@ module Karafka
           icfg.statistics.consumer_groups.decorator_class = Instrumentation::Callbacks::ConsumerGroups::Decorator
 
           config.monitor.subscribe(Instrumentation::PerformanceTracker.instance)
+          icfg.connection.rebalance_handlers |= [Instrumentation::PerformanceTracker.instance]
         end
 
         # Adds extra modules to certain classes
