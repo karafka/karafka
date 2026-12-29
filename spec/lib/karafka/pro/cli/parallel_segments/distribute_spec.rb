@@ -165,5 +165,35 @@ RSpec.describe_current do
         end
       end
     end
+
+    context "when reading the offsets fails with a broker error" do
+      before do
+        allow(Karafka::Admin)
+          .to receive(:read_lags_with_offsets)
+          .and_raise(Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT))
+      end
+
+      it "prints the failure and raises a validation error without applying" do
+        expect { command.call }
+          .to raise_error(Karafka::Errors::CommandValidationError)
+          .and output(/details .*failed/).to_stdout
+
+        expect(Karafka::Admin).not_to have_received(:seek_consumer_group)
+      end
+    end
+
+    context "when applying the distribution fails with a broker error" do
+      before do
+        allow(Karafka::Admin)
+          .to receive(:seek_consumer_group)
+          .and_raise(Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT))
+      end
+
+      it "prints the failure and raises a validation error" do
+        expect { command.call }
+          .to raise_error(Karafka::Errors::CommandValidationError)
+          .and output(/Adjusting offsets .*failed/).to_stdout
+      end
+    end
   end
 end

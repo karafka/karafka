@@ -6,6 +6,11 @@ module Karafka
   # If you want to add/modify command that belongs to CLI, please review all commands
   # available in cli/ directory inside Karafka source code.
   class Cli
+    # Used when a command could not finish because of a setup state or parameters
+    ERROR_EXIT_CODE = 1
+
+    private_constant :ERROR_EXIT_CODE
+
     class << self
       # Starts the CLI
       def start
@@ -29,6 +34,12 @@ module Karafka
             "Unrecognized command \"#{command_name}\""
           )
         end
+      rescue Karafka::Errors::CommandValidationError => e
+        # Raise sites that already printed the failure reason raise without a message and Ruby
+        # then reports the class name as the message
+        puts e.message unless e.message == e.class.name
+
+        exit(ERROR_EXIT_CODE)
       end
 
       private

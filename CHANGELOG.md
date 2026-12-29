@@ -135,6 +135,7 @@
 - [Fix] Retry OAUTHBEARER token refreshes about 10 seconds after the token provider listener raises, instead of stopping for good. A raise after a set token keeps it but repeats refreshes and authentication errors. Reporting errors are published as `callbacks.oauthbearer_set_token_failure.error`.
 - [Fix] [Pro] Make a consumer's `each(clean: true)` work while the adaptive iterator is active. It raised `ArgumentError` on every batch, so such a consumer made no progress.
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
+- [Fix] [Pro] Make `karafka parallel_segments` print the failure reason instead of a Ruby backtrace when a validation stops the command or the broker rejects an operation.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

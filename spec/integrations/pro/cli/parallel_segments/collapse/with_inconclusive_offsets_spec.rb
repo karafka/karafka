@@ -28,7 +28,8 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# Karafka parallel segments collapse should fail when parallel segments have inconclusive offsets
+# Karafka parallel segments collapse should print the reason and exit with 1 when parallel
+# segments have inconclusive offsets
 
 setup_karafka
 
@@ -61,13 +62,14 @@ Karafka::Admin.seek_consumer_group(segment2, { DT.topic => { 0 => 3, 1 => 8 } })
 ARGV[0] = "parallel_segments"
 ARGV[1] = "collapse"
 
-# The command should fail due to inconclusive offsets
+# The command should print the reason and exit with 1 due to inconclusive offsets
 
-failed = false
-begin
+results = capture_stdout do
   Karafka::Cli.start
-rescue Karafka::Errors::CommandValidationError
-  failed = true
+rescue SystemExit => e
+  DT[:status] = e.status
 end
 
-assert failed
+assert_equal 1, DT[:status]
+assert results.include?("Inconclusive offsets for")
+assert results.include?("Parallel segments for")

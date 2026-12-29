@@ -27,5 +27,43 @@ describe_current do
 
       assert_includes output, "Karafka commands:"
     end
+
+    describe "when a command fails with a validation error" do
+      before do
+        @original_argv = ARGV.dup
+        ARGV.replace(["topics", "plan"])
+      end
+
+      after { ARGV.replace(@original_argv) }
+
+      it "expect to print the message and exit with 1" do
+        Karafka::Cli::Topics
+          .stubs(:new)
+          .raises(Karafka::Errors::CommandValidationError, "some reason")
+
+        error = nil
+        assert_output(/some reason/) do
+          error = assert_raises(SystemExit) { cli.start }
+        end
+
+        assert_equal 1, error.status
+      end
+
+      it "expect to print nothing and exit with 1 when raised without a message" do
+        Karafka::Cli::Topics.stubs(:new).raises(Karafka::Errors::CommandValidationError)
+
+        error = nil
+        output, = capture_io { error = assert_raises(SystemExit) { cli.start } }
+
+        assert_equal "", output
+        assert_equal 1, error.status
+      end
+
+      it "expect not to catch other errors" do
+        Karafka::Cli::Topics.stubs(:new).raises(StandardError, "boom")
+
+        assert_raises(StandardError) { cli.start }
+      end
+    end
   end
 end

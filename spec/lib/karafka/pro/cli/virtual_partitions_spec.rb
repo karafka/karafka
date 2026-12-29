@@ -73,10 +73,12 @@ RSpec.describe_current do
           .and_raise(Karafka::Errors::CommandValidationError, "Estimate report is not valid: x")
       end
 
-      it "prints the error and exits with an error" do
+      it "raises the validation error with the report problems" do
         expect { command.call("report") }
-          .to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
-          .and output("Estimate report is not valid: x\n").to_stdout
+          .to raise_error(
+            Karafka::Errors::CommandValidationError,
+            "Estimate report is not valid: x"
+          )
       end
     end
 

@@ -63,8 +63,9 @@ module Karafka
 
             applicable_groups.each do |segment_origin, segments|
               puts
-              puts "Collecting group #{yellow(segment_origin)} details..."
-              offsets = collect_offsets(segment_origin, segments)
+              offsets = supervised("Collecting group #{yellow(segment_origin)} details") do
+                collect_offsets(segment_origin, segments)
+              end
 
               unless options.key?(:force)
                 puts
@@ -174,17 +175,20 @@ module Karafka
             alignments = collapse[:collapse]
 
             puts
-            puts "Adjusting offsets of segment origin consumer group: #{green(segment_origin)}"
 
-            alignments.each do |topic_name, partitions|
-              puts "  Topic #{green(topic_name)}:"
+            supervised(
+              "Adjusting offsets of segment origin consumer group: #{green(segment_origin)}"
+            ) do
+              alignments.each do |topic_name, partitions|
+                puts "  Topic #{green(topic_name)}:"
 
-              partitions.each do |partition_id, offset|
-                puts "    Partition #{green(partition_id)}: starting offset #{green(offset)}"
+                partitions.each do |partition_id, offset|
+                  puts "    Partition #{green(partition_id)}: starting offset #{green(offset)}"
+                end
               end
-            end
 
-            Karafka::Admin.seek_consumer_group(segment_origin, alignments)
+              Karafka::Admin.seek_consumer_group(segment_origin, alignments)
+            end
           end
         end
       end

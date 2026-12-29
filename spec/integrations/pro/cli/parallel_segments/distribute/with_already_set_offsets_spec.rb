@@ -28,7 +28,8 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# Karafka parallel segments distribute should fail when offsets are already set
+# Karafka parallel segments distribute should print the reason and exit with 1 when offsets are
+# already set
 
 setup_karafka
 
@@ -61,11 +62,12 @@ Karafka::Admin.seek_consumer_group(segment1, { DT.topic => { 0 => 5, 1 => 3 } })
 ARGV[0] = "parallel_segments"
 ARGV[1] = "distribute"
 
-failed = false
-begin
+results = capture_stdout do
   Karafka::Cli.start
-rescue Karafka::Errors::CommandValidationError
-  failed = true
+rescue SystemExit => e
+  DT[:status] = e.status
 end
 
-assert failed
+assert_equal 1, DT[:status]
+assert results.include?("already has offset")
+assert results.include?("set for")

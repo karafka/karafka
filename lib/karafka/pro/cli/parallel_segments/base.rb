@@ -35,6 +35,7 @@ module Karafka
         # Base class for all the parallel segments related operations
         class Base
           include Helpers::Colorize
+          include Karafka::Cli::Supervision
 
           # @param options [Hash] cli flags options
           # @option options [Array<String>] :groups consumer group names to work with
