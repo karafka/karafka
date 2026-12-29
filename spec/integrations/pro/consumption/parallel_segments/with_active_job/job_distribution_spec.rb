@@ -48,8 +48,6 @@ class TrackingJob < ActiveJob::Base
   end
 end
 
-DT[:segments] = Set.new
-
 # Separate monitoring consumer that tracks segment information
 # This consumer will run in a different consumer group but consume the same topic
 class SegmentMonitorConsumer < Karafka::BaseConsumer
@@ -57,16 +55,13 @@ class SegmentMonitorConsumer < Karafka::BaseConsumer
     # Get the segment ID
     segment_id = topic.group.segment_id
 
-    # Track segment info for all incoming messages
+    # Record the segment that received each incoming message
     messages.each do |message|
       payload = JSON.parse(message.raw_payload)
 
       arguments = payload["arguments"]
       job_id = arguments.first
 
-      DT[:segments] << segment_id
-
-      # Record the segment that received this message
       DT[:message_segments] << {
         job_id: job_id,
         segment_id: segment_id
@@ -136,7 +131,14 @@ end
 
 # Start Karafka and wait until enough jobs are processed
 start_karafka_and_wait_until do
-  DT[:processed_jobs].size >= 20 && DT[:segments].size >= 3
+  # Assertion 3 needs at least expected_count / 3 messages per segment. A segment can be assigned
+  # and still have consumed too few, so wait for that floor per segment, not just one message per
+  # segment.
+  DT[:processed_jobs].size >= 20 &&
+    [0, 1, 2].all? do |segment|
+      count = DT[:message_segments].count { |m| m[:segment_id] == segment }
+      count >= segment_jobs[segment].size / 3
+    end
 end
 
 # 1. Verify each message was routed to its expected segment
