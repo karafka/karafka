@@ -45,15 +45,17 @@ module Karafka
 
               Options:
                 --groups  # Names of consumer groups to operate on. All if not provided
-                --force   # Runs the operation even when it would overwrite existing or conflicting offsets
+                --force   # distribute: overwrite existing segment offsets; collapse: use the lowest when segments differ
 
               Examples:
                 karafka parallel_segments distribute
                 karafka parallel_segments collapse
-                karafka parallel_segments reset
+                karafka parallel_segments reset --force
+                karafka parallel_segments distribute --groups group1,group2
                 karafka parallel_segments help
 
               Note: Running without an action runs distribute, which writes consumer group offsets.
+                    reset needs --force once the segments already have offsets, or the distribute step fails.
             HELP
           end
         end

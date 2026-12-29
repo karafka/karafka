@@ -62,6 +62,5 @@ assert results.include?("distribute")
 assert results.include?("collapse")
 assert results.include?("reset")
 assert results.include?("help")
-# help only prints: it must not start a distribution or a collapse
 assert !results.include?("Starting parallel segments distribution")
 assert !results.include?("Starting parallel segments collapse")

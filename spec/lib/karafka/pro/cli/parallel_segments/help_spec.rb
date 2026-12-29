@@ -44,10 +44,33 @@ RSpec.describe_current do
         .to output(/^ +--groups +#.*\n +--force +#/).to_stdout
     end
 
+    it "describes --force per action" do
+      expect { help.call }
+        .to output(/--force +#.*distribute.*overwrite.*collapse.*lowest/).to_stdout
+    end
+
+    it "lists example commands, including reset with --force and a --groups value" do
+      expect { help.call }
+        .to output(/^Examples:\n {2}karafka parallel_segments distribute\n/).to_stdout
+
+      expect { help.call }
+        .to output(%r{karafka parallel_segments reset --force\b}).to_stdout
+
+      expect { help.call }
+        .to output(%r{karafka parallel_segments distribute --groups group1,group2}).to_stdout
+    end
+
     it "states that running without an action runs distribute, which writes offsets" do
       expect { help.call }
         .to output(
           /Running without an action runs distribute, which writes consumer group offsets/
+        ).to_stdout
+    end
+
+    it "states that reset needs --force once the segments already have offsets" do
+      expect { help.call }
+        .to output(
+          /reset needs --force once the segments already have offsets/
         ).to_stdout
     end
   end
