@@ -299,14 +299,18 @@ describe_current do
     let(:group_id) { SecureRandom.hex(6) }
     let(:topic) { SecureRandom.hex(6) }
     let(:message_metadata) { build(:messages_metadata, topic: topic, partition: 0) }
-    let(:messages) { stub(metadata: message_metadata, size: 1).responds_like_instance_of(m_class) }
-    let(:sub_group) { stub(id: group_id).responds_like_instance_of(Karafka::Routing::SubscriptionGroup) }
-    let(:c_topic) { stub(subscription_group: sub_group).responds_like_instance_of(Karafka::Routing::Topic) }
-    let(:consumer) { stub(messages: messages, topic: c_topic).responds_like_instance_of(c_class) }
+    # Structs instead of stubs, as Mocha does not support calls from many threads at once
+    let(:messages) { Struct.new(:metadata, :size).new(message_metadata, 1) }
+    let(:sub_group) { Struct.new(:id).new(group_id) }
+    let(:c_topic) { Struct.new(:subscription_group).new(sub_group) }
+    let(:consumer) { Struct.new(:messages, :topic).new(messages, c_topic) }
     let(:errors) { Queue.new }
 
     context "when virtual partitions workers write one partition while it is read" do
       before do
+        # Read before the threads start: `let` is not thread safe in Minitest
+        [tracker, consumer, group_id, topic, errors]
+
         writers = Array.new(8) do
           Thread.new do
             5_000.times do |i|

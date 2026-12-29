@@ -254,10 +254,14 @@ describe_current do
   context "when partitions are paused from many threads while the listener refreshes" do
     let(:workers) { 4 }
     let(:pauses_per_worker) { 5_000 }
-
     let(:controlled_clock) { false }
+    # Structs instead of stubs, as Mocha does not support calls from many threads at once
+    let(:subscription_group) { Struct.new(:id).new(sg_id) }
+    let(:client) { Struct.new(:name).new(client_name) }
 
     it "does not raise and does not lose any pause" do
+      # Read before the threads start: `let` is not thread safe in Minitest
+      [refresher, client, subscription_group, pauses_per_worker]
       errors = Queue.new
 
       threads = Array.new(workers) do |worker|
@@ -290,10 +294,14 @@ describe_current do
   context "when partitions are paused from many threads while the listener resumes others" do
     let(:workers) { 4 }
     let(:pauses_per_worker) { 5_000 }
-
     let(:controlled_clock) { false }
+    # Structs instead of stubs, as Mocha does not support calls from many threads at once
+    let(:subscription_group) { Struct.new(:id).new(sg_id) }
+    let(:client) { Struct.new(:name).new(client_name) }
 
     it "does not raise and does not lose any pause that was not resumed" do
+      # Read before the threads start: `let` is not thread safe in Minitest
+      [refresher, client, subscription_group, pauses_per_worker]
       errors = Queue.new
       to_resume = Queue.new
 

@@ -213,6 +213,8 @@ describe_current do
       let(:errors) { [ArgumentError, KeyError, IOError] }
 
       before do
+        # Read before the threads start: `let` is not thread safe in Minitest
+        [failures_per_thread, errors]
         gate = Queue.new
 
         threads = Array.new(threads_count) do |index|

@@ -35,7 +35,7 @@ describe_current do
 
   let(:client) { stub.responds_like_instance_of(Karafka::Connection::ConsumerGroups::Client) }
   let(:topic) { build(:routing_topic) }
-  # Called from many threads at once, which Mocha does not support
+  # Structs instead of stubs, as Mocha does not support calls from many threads at once
   let(:client_class) { Struct.new(:subscription_group, :assignment) }
 
   before do
