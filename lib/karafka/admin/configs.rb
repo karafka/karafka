@@ -88,7 +88,7 @@ module Karafka
         resources = Array(resources).flatten
 
         validate_resource_names!(resources.map(&:name))
-        validate_resource_uniqueness!(resources)
+        validate_resources!(resources)
 
         result = with_admin_wait do |admin|
           admin.public_send(
@@ -132,11 +132,11 @@ module Karafka
         )
       end
 
-      # @param resources [Array<Resource>] resources to check for duplicates
+      # @param resources [Array<Resource>] resources to validate
       # @raise [Karafka::Errors::InvalidArgumentError] when the same resource (type and name) is
       #   given more than once
-      def validate_resource_uniqueness!(resources)
-        Contracts::ResourceUniqueness.new.validate!(
+      def validate_resources!(resources)
+        Contracts::ResourcesConstraints.new.validate!(
           { resources: resources.map { |resource| [resource.type, resource.name] } },
           Errors::InvalidArgumentError
         )

@@ -3,16 +3,16 @@
 module Karafka
   class Admin
     module Contracts
-      # Contract for the resources passed to the configs admin API
+      # Constraints that a set of admin resources must satisfy
       #
+      # Its present rule is that no resource (same type and name) is given more than once.
       # librdkafka has no duplicate check in DescribeConfigs and rejects a repeated resource in
-      # IncrementalAlterConfigs only with a generic error, so we reject a resource (same type and
-      # name) given more than once before any request is sent.
-      class ResourceUniqueness < Karafka::Contracts::Base
+      # IncrementalAlterConfigs only with a generic error, so we validate it here instead.
+      class ResourcesConstraints < Karafka::Contracts::Base
         configure do |config|
           config.error_messages = YAML.safe_load_file(
             File.join(Karafka.gem_root, "config", "locales", "errors.yml")
-          ).fetch("en").fetch("validations").fetch("admin").fetch("resource_uniqueness")
+          ).fetch("en").fetch("validations").fetch("admin").fetch("resources_constraints")
         end
 
         required(:resources) { |val| val.is_a?(Array) }

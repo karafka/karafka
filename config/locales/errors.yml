@@ -137,7 +137,7 @@ en:
         missing: must be present
         resource_names_format: must be an array of names without null bytes
 
-      resource_uniqueness:
+      resources_constraints:
         missing: must be present
         resources_format: must be an array of resources
 
