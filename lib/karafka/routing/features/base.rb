@@ -157,7 +157,7 @@ module Karafka
               .select { |klass| klass < self }
               # Ensures, that Pro components are only loaded when we operate in Pro mode. Since
               # outside of specs Zeitwerk does not require them at all, they will not be loaded
-              # anyhow, but for specs this needs to be done as RSpec requires all files to be
+              # anyhow, but for specs this needs to be done as Minitest requires all files to be
               # present
               .reject { |klass| Karafka.pro? ? false : klass.superclass != self }
               .sort_by(&:to_s)

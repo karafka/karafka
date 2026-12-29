@@ -138,7 +138,7 @@
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.
-- [Fix] Keep `Karafka::App.assignments` correct when a user subscriber registered in the setup raises on a rebalance notification. It missed assigned partitions and kept revoked ones.
+- [Fix] Keep `Karafka::App.assignments` correct when a user subscriber registered in the setup raises on a rebalance notification. It missed assigned partitions and kept revoked ones. Each partition is also no longer listed twice after a repeated setup.
 - [Fix] An `error.occurred` subscriber that raises on an error from a rebalance notification no longer skips the partitions assignment or the offsets commit, and no longer restarts the listener. Its error is logged.
 - [Fix] [Pro] Stop a user subscriber that raises on a rebalance notification from leaving outdated `#offset_metadata`, processing time measurements and compensated lags of partitions that were revoked or reassigned.
 
