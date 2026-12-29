@@ -8,7 +8,13 @@ describe_current do
   let(:partitions) { { "topic_name" => [partition1] } }
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:subscription_group_id) { subscription_group.id }
-  let(:event) { { subscription_group_id: subscription_group_id, tpl: partitions } }
+  let(:event) do
+    Karafka::Core::Monitoring::Event.new(
+      "rebalance.partitions_revoked",
+      subscription_group_id: subscription_group_id,
+      tpl: partitions
+    )
+  end
 
   describe "#revoked_partitions, #on_rebalance_partitions_revoked and #changed?" do
     it { assert_same false, manager.active? }
@@ -43,16 +49,18 @@ describe_current do
     context "when some of the revoked partitions were assigned back" do
       before do
         manager.on_rebalance_partitions_assigned(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_assigned",
             subscription_group_id: subscription_group_id,
             tpl: { "topic_name" => [partition1] }
-          }
+          )
         )
         manager.on_rebalance_partitions_revoked(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
             subscription_group_id: subscription_group_id,
             tpl: { "topic_name" => [partition1, partition2] }
-          }
+          )
         )
       end
 
@@ -70,16 +78,18 @@ describe_current do
     context "when rebalance is of a different subscription group" do
       before do
         manager.on_rebalance_partitions_assigned(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_assigned",
             subscription_group_id: SecureRandom.uuid,
             tpl: { "topic_name" => [partition1] }
-          }
+          )
         )
         manager.on_rebalance_partitions_revoked(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
             subscription_group_id: SecureRandom.uuid,
             tpl: { "topic_name" => [partition1, partition2] }
-          }
+          )
         )
       end
 

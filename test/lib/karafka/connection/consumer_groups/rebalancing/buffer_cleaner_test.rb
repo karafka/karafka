@@ -9,8 +9,20 @@ describe_current do
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:subscription_group_id) { subscription_group.id }
   let(:buffer) { Karafka::Connection::RawMessagesBuffer.new }
-  let(:assign_event) { { subscription_group_id: subscription_group_id, tpl: partitions } }
-  let(:revoke_event) { { subscription_group_id: subscription_group_id, tpl: partitions } }
+  let(:assign_event) do
+    Karafka::Core::Monitoring::Event.new(
+      "rebalance.partitions_assigned",
+      subscription_group_id: subscription_group_id,
+      tpl: partitions
+    )
+  end
+  let(:revoke_event) do
+    Karafka::Core::Monitoring::Event.new(
+      "rebalance.partitions_revoked",
+      subscription_group_id: subscription_group_id,
+      tpl: partitions
+    )
+  end
   let(:offsets) do
     result = []
     buffer.each { |_topic, _partition, messages| result.concat(messages.map(&:offset)) }
@@ -62,7 +74,11 @@ describe_current do
       before do
         buffer << fetched(18_009)
         cleaner.on_rebalance_partitions_assigned(
-          { subscription_group_id: SecureRandom.uuid, tpl: partitions }
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_assigned",
+            subscription_group_id: SecureRandom.uuid,
+            tpl: partitions
+          )
         )
       end
 
@@ -124,7 +140,11 @@ describe_current do
     context "when the revoke is of a different subscription group" do
       before do
         cleaner.on_rebalance_partitions_revoked(
-          { subscription_group_id: SecureRandom.uuid, tpl: partitions }
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
+            subscription_group_id: SecureRandom.uuid,
+            tpl: partitions
+          )
         )
       end
 
