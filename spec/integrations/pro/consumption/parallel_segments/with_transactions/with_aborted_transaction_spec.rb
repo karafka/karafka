@@ -181,9 +181,12 @@ Karafka::App.producer.produce_many_sync(segment0_abort)
 
 # Start Karafka and wait for a fixed number of batches to be processed
 start_karafka_and_wait_until do
-  # Wait for EITHER enough batches OR we've seen what we need
+  # Wait for EITHER enough batches OR we've seen what we need. "Seen what we need" needs both
+  # segments to have committed their normal messages: a segment can be assigned and still have
+  # consumed nothing, so one segment's commits must not end the wait for the other.
   received_abort = DT[:aborted].size >= 1
-  processed_normal = DT[:normal_processed].size >= 1
+  processed_normal = DT[:normal_processed].any? { |r| r[:segment_id].zero? } &&
+    DT[:normal_processed].any? { |r| r[:segment_id] == 1 }
   enough_batches = DT[:batches_processed].size >= (
     segment0_normal.size + segment1_normal.size + segment0_abort.size
   )
