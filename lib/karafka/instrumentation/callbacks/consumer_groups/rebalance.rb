@@ -32,7 +32,7 @@ module Karafka
           #
           # @param tpl [Rdkafka::Consumer::TopicPartitionList]
           def on_partitions_assign(tpl)
-            revoked = missing_revoked
+            revoked = compute_missing_revoked
             on_partitions_revoked(revoked) unless revoked.empty?
 
             instrument("partitions_assign", tpl)
@@ -68,7 +68,7 @@ module Karafka
           #
           # @note The tracker forgets the assignment when it detects that it was lost. After a loss
           #   between two such assigns we have nothing to compare with and the list is empty.
-          def missing_revoked
+          def compute_missing_revoked
             tpl = ::Rdkafka::Consumer::TopicPartitionList.new
 
             return tpl unless @subscription_group.eager_rebalance?
