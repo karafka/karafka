@@ -139,7 +139,7 @@
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.
 - [Fix] Keep `Karafka::App.assignments` correct when a user subscriber registered in the setup raises on a rebalance notification. It missed assigned partitions and kept revoked ones.
-- [Fix] Log the error when an `error.occurred` subscriber raises while a rebalance callback error is reported, instead of letting it skip the assignment or the offsets commit and restart the listener.
+- [Fix] An `error.occurred` subscriber that raises on an error from a rebalance notification no longer skips the partitions assignment or the offsets commit, and no longer restarts the listener. Its error is logged.
 - [Fix] [Pro] Stop a user subscriber that raises on a rebalance notification from leaving outdated `#offset_metadata`, processing time measurements and compensated lags of partitions that were revoked or reassigned.
 
 ## 2.6.1 (2026-08-24)

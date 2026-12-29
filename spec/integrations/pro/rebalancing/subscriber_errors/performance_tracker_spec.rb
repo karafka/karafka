@@ -30,7 +30,7 @@
 
 # A user subscriber registered before the setup (e.g. in a Rails initializer) that raises on
 # `rebalance.partitions_revoked` must not make the performance tracker keep the measurements of a
-# partition this process no longer has.
+# revoked partition.
 
 Karafka::App.monitor.subscribe("rebalance.partitions_revoked") do
   DT[:raises] << true
