@@ -111,9 +111,6 @@ class Consumer < Karafka::BaseConsumer
         }
       end
     end
-
-    # Increment counter to help terminate the test
-    DT[:batches_processed] << 1
   end
 end
 
