@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-# Karafka console in a non-Rails app with irb in the Gemfile should start with the app booted,
-# reload! should restart the session, and the console should also start when the app path
-# contains a space or special characters.
+# Karafka console in a non-Rails app with irb in the Gemfile should start with the app booted
+# and reload! should restart the session, also when the app path contains a space, a quote or
+# special characters, with nothing in the path interpreted.
 
 require "fileutils"
 require "open3"
@@ -37,18 +37,22 @@ output, code = run("bundle exec karafka console", "reload!\n")
 raise "Expected the console to start (#{code}): #{output}" unless code.zero?
 raise "Expected reload! to restart the console: #{output}" unless output.scan("APP_BOOTED").size == 2
 
-# The console should start also when the app path contains a space or special characters,
-# with nothing in the path interpreted
-["my app", "app $(touch marker)"].each do |dir|
+["my app", "app's", "app $(touch marker)"].each do |dir|
   Dir.mkdir(dir)
   FileUtils.cp("Gemfile", dir)
 
   output, code = run("bundle exec karafka install", "", dir)
   raise "karafka install failed in #{dir} (#{code}): #{output}" unless code.zero?
+  File.write(File.join(dir, "karafka.rb"), "\nputs \"APP_BOOTED\"\n", mode: "a")
 
-  output, code = run("bundle exec karafka console", "puts \"CONSOLE_STARTED\"\nexit\n", dir)
+  output, code = run(
+    "bundle exec karafka console",
+    "puts \"CONSOLE_STARTED \#{Karafka::App.routes.size}\"\nreload!\n",
+    dir
+  )
   raise "Expected the console to start from #{dir} (#{code}): #{output}" unless code.zero?
-  raise "Expected the app to be booted from #{dir}: #{output}" unless output.include?("CONSOLE_STARTED")
+  raise "Expected the app to be booted from #{dir}: #{output}" unless output.include?("CONSOLE_STARTED 1")
+  raise "Expected reload! to restart the console from #{dir}: #{output}" unless output.scan("APP_BOOTED").size == 2
 end
 
 raise "Expected nothing in the path to run" if File.exist?("app $(touch marker)/marker")
