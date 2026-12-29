@@ -405,7 +405,20 @@ describe_current do
 
         assert_equal 1, producer_produce_many_sync_calls.size
         assert_equal [], karafka_producer_produce_many_sync_calls
-        assert_equal %w[0], target_messages.map(&:raw_payload)
+
+        # The copy dispatches with a transactional producer. On a loaded broker the committed
+        # message is not always visible to a read that starts right after the commit, so poll
+        # (bounded) until the copy is readable. The wait fails if the message never arrives, so a
+        # real loss is not hidden behind it.
+        payloads = []
+        50.times do
+          payloads = Karafka::Admin.read_topic(target_topic_name, 0, 100, 0).map(&:raw_payload)
+          break if payloads == %w[0]
+
+          sleep(0.1)
+        end
+
+        assert_equal %w[0], payloads
       end
     end
   end
