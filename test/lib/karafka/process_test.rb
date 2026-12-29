@@ -1,19 +1,38 @@
 # frozen_string_literal: true
 
-RSpec.describe_current do
-  subject(:process) { described_class.new }
+describe_current do
+  let(:process) { described_class.new }
 
-  # Signal.trap is stubbed: a real SIGINT/SIGTERM handler would catch signals meant for the
+  # Signal.trap is replaced: a real SIGINT/SIGTERM handler would catch signals meant for the
   # test runner.
+  let(:real_trap) { Signal.method(:trap) }
   let(:handlers) { {} }
+  let(:trapped) { [] }
   # Handlers Signal.trap gives back as the ones it replaced, per signal
   let(:previous_handlers) { {} }
 
   before do
-    allow(Signal).to receive(:trap) do |signal, &handler|
-      handlers[signal] = handler
-      previous_handlers[signal]
-    end
+    real_trap
+    trapped_signals = trapped
+    new_handlers = handlers
+    old_handlers = previous_handlers
+
+    replace_trap(
+      lambda do |signal, &handler|
+        trapped_signals << signal
+        new_handlers[signal] = handler
+        old_handlers[signal]
+      end
+    )
+  end
+
+  after { replace_trap(real_trap) }
+
+  # Mocha does not pass the block of a call on. Removing the method first avoids the method
+  # redefinition warning
+  def replace_trap(implementation)
+    Signal.singleton_class.remove_method(:trap)
+    Signal.define_singleton_method(:trap, implementation)
   end
 
   described_class::HANDLED_SIGNALS.each do |signal|
@@ -23,7 +42,8 @@ RSpec.describe_current do
         process.public_send(:"on_#{signal.to_s.downcase}") { queue << signal }
         process.supervise
         handlers.fetch(signal).call
-        expect(queue.pop(timeout: 5)).to eq(signal)
+
+        assert_equal signal, queue.pop(timeout: 5)
       end
     end
   end
@@ -38,9 +58,7 @@ RSpec.describe_current do
     it "traps every handled signal that has a callback" do
       process.supervise
 
-      described_class::HANDLED_SIGNALS.each do |signal|
-        expect(Signal).to have_received(:trap).with(signal)
-      end
+      assert_equal described_class::HANDLED_SIGNALS, trapped
     end
 
     context "when a trapped signal arrives" do
@@ -56,15 +74,17 @@ RSpec.describe_current do
         process.on_sigterm { queue << :ran }
         process.supervise
         handlers.fetch(:SIGTERM).call
-        expect(queue.pop(timeout: 5)).to eq(:ran)
+
+        assert_equal :ran, queue.pop(timeout: 5)
       end
 
       it "instruments process.notice_signal with the signal and caller" do
         process.supervise
         handlers.fetch(:SIGTERM).call
         event = events.pop(timeout: 5)
-        expect(event[:signal]).to eq(:SIGTERM)
-        expect(event[:caller]).to be(process)
+
+        assert_equal :SIGTERM, event[:signal]
+        assert_same process, event[:caller]
       end
 
       it "runs the handler that was installed before ours" do
@@ -74,15 +94,16 @@ RSpec.describe_current do
         process.on_sigterm { queue << :ran }
         process.supervise
         handlers.fetch(:SIGTERM).call
-        # waiting for the callback keeps the trap thread inside this example
-        expect(queue.pop(timeout: 5)).to eq(:ran)
-        expect(previous.pop(timeout: 5)).to eq(:called)
+
+        # waiting for the callback keeps the trap thread inside this test
+        assert_equal :ran, queue.pop(timeout: 5)
+        assert_equal :called, previous.pop(timeout: 5)
       end
     end
   end
 
   # The real Signal.trap is what rejects signal names Ruby does not know and signals Ruby
-  # cannot trap, so this example bypasses the stub the rest of the file uses.
+  # cannot trap, so this test puts it back.
   describe "#supervise with a real Signal.trap" do
     # Signal.trap has no getter: installing a placeholder returns the handler that was in
     # place, so `after` can restore it.
@@ -93,7 +114,7 @@ RSpec.describe_current do
     end
 
     before do
-      allow(Signal).to receive(:trap).and_call_original
+      replace_trap(real_trap)
       saved_handlers
       described_class::HANDLED_SIGNALS.each do |signal|
         process.public_send(:"on_#{signal.to_s.downcase}") { nil }
@@ -105,8 +126,9 @@ RSpec.describe_current do
     end
 
     it "supervises every handled signal without raising" do
-      expect { process.supervise }.not_to raise_error
-      expect(process.supervised?).to be(true)
+      process.supervise
+
+      assert_same true, process.supervised?
     end
   end
 
@@ -115,7 +137,8 @@ RSpec.describe_current do
       it "expect not to bind to anything" do
         process.on_any_active { nil }
         process.supervise
-        expect(Signal).not_to have_received(:trap)
+
+        assert_empty trapped
       end
     end
 
@@ -125,20 +148,21 @@ RSpec.describe_current do
       it "expect to bind to the active signal" do
         process.on_any_active { nil }
         process.supervise
-        expect(Signal).to have_received(:trap).once.with(:SIGINT)
+
+        assert_equal [:SIGINT], trapped
       end
     end
   end
 
   describe "#supervised?" do
     context "when we did not install the trap hooks yet" do
-      it { expect(process.supervised?).to be(false) }
+      it { assert_same false, process.supervised? }
     end
 
     context "when we did install trap hooks" do
       before { process.supervise }
 
-      it { expect(process.supervised?).to be(true) }
+      it { assert_same true, process.supervised? }
     end
   end
 end
