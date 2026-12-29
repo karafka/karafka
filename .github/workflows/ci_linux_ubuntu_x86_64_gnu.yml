@@ -128,7 +128,7 @@ jobs:
       fail-fast: false
       matrix:
         ruby:
-          - '4.1.0-preview1'
+          - '4.1'
           - '4.0'
           - '3.4'
           - '3.3'
@@ -156,7 +156,7 @@ jobs:
         run: rm -f Gemfile.lock
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler-cache: true
@@ -265,7 +265,7 @@ jobs:
       fail-fast: false
       matrix:
         # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
-        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0-preview1", "4.0", "3.3"]') || fromJSON('["4.1.0-preview1", "4.0", "3.4", "3.3"]') }}
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1", "4.0", "3.3"]') || fromJSON('["4.1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
@@ -289,7 +289,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           # Do not use cache here as we run bundle install also later in some of the integration
           # tests and we need to be able to run it without cache
@@ -350,7 +350,7 @@ jobs:
       fail-fast: false
       matrix:
         # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
-        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0-preview1", "4.0", "3.3"]') || fromJSON('["4.1.0-preview1", "4.0", "3.4", "3.3"]') }}
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1", "4.0", "3.3"]') || fromJSON('["4.1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
@@ -372,7 +372,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler: 'latest'
