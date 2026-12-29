@@ -86,10 +86,10 @@ module MinitestDescribedClass
 end
 
 # Replaces constants for the time of one test
-module MinitestStubConst
+module MinitestOverrideConst
   # @param path [String] full name of the constant
   # @param value [Object] value to use until the end of the test
-  def stub_const(path, value)
+  def override_const(path, value)
     *namespace, name = path.split("::")
     owner = namespace.empty? ? Object : Object.const_get(namespace.join("::"))
 
@@ -117,7 +117,7 @@ end
 
 class Minitest::Spec
   include MinitestDescribedClass
-  include MinitestStubConst
+  include MinitestOverrideConst
   include FactoryBot::Syntax::Methods
 
   class << self

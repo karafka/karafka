@@ -529,6 +529,8 @@ describe_current do
       end
 
       it "expect the wait loop and the writers to finish without raising" do
+        # Read before the threads start: `let` is not thread safe in Minitest
+        state
         threads << Thread.new { queue.wait(group) }
 
         3.times do |index|

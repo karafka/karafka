@@ -34,7 +34,11 @@ describe_current do
   let(:group_id) { SecureRandom.uuid }
   let(:topic) { generate_topic_name }
 
-  before { Karafka::Admin.create_topic(topic, 2, 1) }
+  before do
+    Karafka::Admin.create_topic(topic, 2, 1)
+    # The broker creates `__consumer_offsets` on the first use of a consumer group
+    Karafka::Admin::ConsumerGroups.seek(SecureRandom.uuid, { topic => { 0 => 0 } })
+  end
 
   describe ".read_committed_offsets" do
     context "when consumer group has no committed offsets" do

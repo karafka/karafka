@@ -66,7 +66,7 @@ describe_current do
     end
 
     context "when the lower message schema version is lexicographically greater" do
-      before { stub_const("Karafka::Pro::ScheduledMessages::SCHEMA_VERSION", "1.10.0") }
+      before { override_const("Karafka::Pro::ScheduledMessages::SCHEMA_VERSION", "1.10.0") }
 
       let(:scheduled_message) do
         stub(headers: { "schedule_schema_version" => "1.2.0" }).responds_like_instance_of(Karafka::Messages::Message)
@@ -78,7 +78,7 @@ describe_current do
     end
 
     context "when the higher message schema version is lexicographically lower" do
-      before { stub_const("Karafka::Pro::ScheduledMessages::SCHEMA_VERSION", "1.2.0") }
+      before { override_const("Karafka::Pro::ScheduledMessages::SCHEMA_VERSION", "1.2.0") }
 
       let(:scheduled_message) do
         stub(headers: { "schedule_schema_version" => "1.10.0" }).responds_like_instance_of(Karafka::Messages::Message)

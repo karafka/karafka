@@ -58,8 +58,8 @@ describe_current do
 
     context "when envelope mode runs on an openssl gem too old for the EVP PKey API" do
       before do
-        stub_const("RUBY_ENGINE", "ruby")
-        stub_const("OpenSSL::VERSION", "2.2.1")
+        override_const("RUBY_ENGINE", "ruby")
+        override_const("OpenSSL::VERSION", "2.2.1")
       end
 
       it "expect to raise the dependency constraints error" do
@@ -71,8 +71,8 @@ describe_current do
 
     context "when envelope mode runs on JRuby" do
       before do
-        stub_const("RUBY_ENGINE", "jruby")
-        stub_const("OpenSSL::VERSION", "2.2.3")
+        override_const("RUBY_ENGINE", "jruby")
+        override_const("OpenSSL::VERSION", "2.2.3")
       end
 
       it "expect to raise the dependency constraints error with the engine" do
@@ -85,7 +85,7 @@ describe_current do
     context "when direct mode runs on an openssl gem too old for the EVP PKey API" do
       let(:mode) { :direct }
 
-      before { stub_const("OpenSSL::VERSION", "2.2.1") }
+      before { override_const("OpenSSL::VERSION", "2.2.1") }
 
       it "expect not to raise as the EVP API is not used" do
         verification
@@ -95,7 +95,7 @@ describe_current do
     context "when encryption is not active on an old openssl gem" do
       before do
         config.encryption.active = false
-        stub_const("OpenSSL::VERSION", "2.2.1")
+        override_const("OpenSSL::VERSION", "2.2.1")
       end
 
       it "expect not to raise" do
@@ -151,7 +151,7 @@ describe_current do
     end
 
     context "when envelope mode runs on an openssl gem too old for the EVP PKey API" do
-      before { stub_const("OpenSSL::VERSION", "2.2.1") }
+      before { override_const("OpenSSL::VERSION", "2.2.1") }
 
       it "expect to wire components regardless (the constraint is verified centrally)" do
         post_setup

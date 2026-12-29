@@ -361,6 +361,8 @@ describe_current do
       revocation = nil
       revocation_status = nil
 
+      # Read before the threads start: `let` is not thread safe in Minitest
+      revocation_event
       revoke = -> { refresher.on_rebalance_partitions_revoked(revocation_event) }
       current_name = client_name
 

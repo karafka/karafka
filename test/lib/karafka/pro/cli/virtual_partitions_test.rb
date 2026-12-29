@@ -54,7 +54,7 @@ describe_current do
 
   describe "#call" do
     context 'when action is "report"' do
-      before { stub_const("ARGV", %w[vps report]) }
+      before { override_const("ARGV", %w[vps report]) }
 
       it "displays the default report" do
         command.call("report")
@@ -71,7 +71,7 @@ describe_current do
     end
 
     context "when a path is given after the action" do
-      before { stub_const("ARGV", %w[vps report path/to/file.json]) }
+      before { override_const("ARGV", %w[vps report path/to/file.json]) }
 
       it "displays the given report" do
         command.call("report")
@@ -82,7 +82,7 @@ describe_current do
 
     context "when the report cannot be displayed" do
       before do
-        stub_const("ARGV", %w[vps report])
+        override_const("ARGV", %w[vps report])
         report_instance
           .stubs(:call)
           .raises(Karafka::Errors::CommandValidationError, "Estimate report is not valid: x")
@@ -100,7 +100,7 @@ describe_current do
     context "when the report file is missing" do
       let(:stubbed_report) { false }
 
-      before { stub_const("ARGV", %w[vps report /nonexistent/report.json]) }
+      before { override_const("ARGV", %w[vps report /nonexistent/report.json]) }
 
       it "raises the system error" do
         assert_raises(Errno::ENOENT) { command.call("report") }

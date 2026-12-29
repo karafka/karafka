@@ -180,6 +180,8 @@ describe_current do
       let(:blocked) { [] }
 
       before do
+        # Read before the threads start: `let` is not thread safe in Minitest
+        other_consumer
         worker = -> { coordinator.success!(other_consumer) }
         started = threads
         results = blocked
