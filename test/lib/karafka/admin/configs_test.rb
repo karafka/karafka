@@ -124,6 +124,74 @@ describe_current do
         assert_empty admin_waits
       end
     end
+
+    context "when the same topic resource is given more than once" do
+      let(:instance) { described_class.new }
+      let(:admin_waits) { [] }
+
+      before do
+        instance
+        described_class.stubs(:new).returns(instance)
+        instance.stubs(:with_admin_wait).with { |*args| admin_waits << args }
+      end
+
+      it "expect to raise without calling Kafka and name the resource" do
+        resource = described_class::Resource.new(type: :topic, name: topic_name)
+
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
+          described_class.describe(resource, resource)
+        end
+
+        assert_includes error.message, topic_name
+        assert_empty admin_waits
+      end
+    end
+
+    context "when the same broker resource is given more than once, not adjacent" do
+      let(:instance) { described_class.new }
+      let(:admin_waits) { [] }
+
+      before do
+        instance
+        described_class.stubs(:new).returns(instance)
+        instance.stubs(:with_admin_wait).with { |*args| admin_waits << args }
+      end
+
+      it "expect to raise without calling Kafka" do
+        broker = described_class::Resource.new(type: :broker, name: "1")
+        other = described_class::Resource.new(type: :topic, name: topic_name)
+
+        assert_raises(Karafka::Errors::InvalidArgumentError) do
+          described_class.describe(broker, other, broker)
+        end
+
+        assert_empty admin_waits
+      end
+    end
+
+    context "when a name has a null byte and a resource is also duplicated" do
+      let(:instance) { described_class.new }
+      let(:admin_waits) { [] }
+
+      before do
+        instance
+        described_class.stubs(:new).returns(instance)
+        instance.stubs(:with_admin_wait).with { |*args| admin_waits << args }
+      end
+
+      it "expect the null-byte name error, not the duplicate error" do
+        dup = described_class::Resource.new(type: :topic, name: topic_name)
+        bad = described_class::Resource.new(type: :topic, name: "#{SecureRandom.uuid}\0x")
+
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
+          described_class.describe(dup, dup, bad)
+        end
+
+        assert_includes error.message, "null bytes"
+        refute_includes error.message, "given more than once"
+        assert_empty admin_waits
+      end
+    end
   end
 
   describe "#alter" do
@@ -352,6 +420,54 @@ describe_current do
 
         assert_raises(Karafka::Errors::InvalidArgumentError) do
           described_class.alter(null_resource)
+        end
+
+        assert_empty admin_waits
+      end
+    end
+
+    context "when the same topic resource is given more than once" do
+      let(:instance) { described_class.new }
+      let(:admin_waits) { [] }
+
+      before do
+        instance
+        described_class.stubs(:new).returns(instance)
+        instance.stubs(:with_admin_wait).with { |*args| admin_waits << args }
+      end
+
+      it "expect to raise without calling Kafka and name the resource" do
+        first = described_class::Resource.new(type: :topic, name: topic_name)
+        second = described_class::Resource.new(type: :topic, name: topic_name)
+        first.set("retention.ms", "1000")
+        second.set("cleanup.policy", "compact")
+
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
+          described_class.alter(first, second)
+        end
+
+        assert_includes error.message, topic_name
+        assert_empty admin_waits
+      end
+    end
+
+    context "when the same broker resource is given more than once, not adjacent" do
+      let(:instance) { described_class.new }
+      let(:admin_waits) { [] }
+
+      before do
+        instance
+        described_class.stubs(:new).returns(instance)
+        instance.stubs(:with_admin_wait).with { |*args| admin_waits << args }
+      end
+
+      it "expect to raise without calling Kafka" do
+        broker = described_class::Resource.new(type: :broker, name: "1")
+        other = described_class::Resource.new(type: :topic, name: topic_name)
+        broker.set("background.threads", "12")
+
+        assert_raises(Karafka::Errors::InvalidArgumentError) do
+          described_class.alter(broker, other, broker)
         end
 
         assert_empty admin_waits
