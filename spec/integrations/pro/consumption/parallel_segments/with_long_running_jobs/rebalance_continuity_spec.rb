@@ -127,8 +127,10 @@ Karafka::App.producer.produce_many_sync(all_messages)
 
 # Thread to trigger rebalance after some processing
 rebalance_thread = Thread.new do
-  # Wait until some processing has started
-  sleep(0.1) until DT[:received].size >= 3
+  # Wait until segment 0 has received a message before starting the extra consumer: it joins only
+  # the segment 0 group, so it must not come and go before segment 0 owns the partition, or no
+  # revocation is triggered on it (asserted below).
+  sleep(0.1) until DT[:received].any? { |r| r[:segment_id].zero? }
 
   # Create a consumer to trigger rebalance
   consumer = setup_rdkafka_consumer
@@ -149,7 +151,9 @@ end
 
 # Start Karafka and wait until processing is done
 start_karafka_and_wait_until do
-  DT[:processed_count].size >= 5 && DT[:rebalance_triggered]
+  # Wait until enough is processed, the rebalance is triggered, and a revocation is detected
+  # (asserted below). The rebalance alone does not prove segment 0 was revoked.
+  DT[:processed_count].size >= 5 && DT[:rebalance_triggered] && !DT[:revoked].empty?
 end
 
 # Ensure thread is done
