@@ -137,6 +137,13 @@ describe_current do
         assert_equal subscribed_refreshers, handling_refreshers
       end
 
+      it "expect to keep all the other rebalance handlers" do
+        loader.post_setup_all(Karafka::App.config)
+
+        refute_empty original_handlers
+        assert_empty original_handlers - Karafka::App.config.internal.connection.rebalance_handlers
+      end
+
       it "expect not to subscribe a second refresher on a second setup" do
         loader.post_setup_all(Karafka::App.config)
         loader.post_setup_all(Karafka::App.config)
@@ -166,6 +173,52 @@ describe_current do
         loader.post_setup_all(Karafka::App.config)
 
         assert_empty subscribed_refreshers
+      end
+
+      context "when there is already refreshed data" do
+        let(:registry) do
+          Karafka::Pro::Instrumentation::ConsumerGroups::LagCompensation::Registry.instance
+        end
+        let(:subscription_group) { build(:routing_subscription_group) }
+        let(:topic_name) { subscription_group.topics.first.name }
+        let(:client_name) { SecureRandom.hex(6) }
+        let(:client) do
+          stub(name: client_name).responds_like_instance_of(Karafka::Connection::ConsumerGroups::Client)
+        end
+        let(:rebalance_callback) do
+          Karafka::Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
+            subscription_group,
+            client_name,
+            Karafka::App.config.internal.connection.rebalance_handlers
+          )
+        end
+        let(:tpl) do
+          Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic_name, [1]) }
+        end
+
+        after { registry.evict(client_name) }
+
+        it "expect a later revocation to drop it" do
+          loader.post_setup_all(Karafka::App.config)
+
+          Karafka.monitor.instrument(
+            "client.pause",
+            caller: client,
+            subscription_group: subscription_group,
+            topic: topic_name,
+            partition: 1
+          )
+          registry.update(client_name, { topic_name => { 1 => 95 } })
+
+          Karafka::App.config.internal.statistics.consumer_groups.lag_compensation.interval = 0
+          loader.post_setup_all(Karafka::App.config)
+
+          assert_equal({ topic_name => { 1 => 95 } }, registry.fetch(client_name))
+
+          rebalance_callback.on_partitions_revoked(tpl)
+
+          assert_nil registry.fetch(client_name)
+        end
       end
     end
 

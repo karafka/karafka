@@ -60,6 +60,13 @@ describe_current do
         assert_equal 1, added.size
         assert_kind_of Karafka::Pro::Processing::ConsumerGroups::OffsetMetadata::Listener, added.first
       end
+
+      it "expect to keep all the other rebalance handlers" do
+        described_class.post_setup(Karafka::App.config)
+
+        refute_empty original_handlers
+        assert_empty original_handlers - Karafka::App.config.internal.connection.rebalance_handlers
+      end
     end
 
     context "when a second setup runs before the app is running" do
