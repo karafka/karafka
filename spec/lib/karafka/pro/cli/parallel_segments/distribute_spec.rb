@@ -202,7 +202,7 @@ RSpec.describe_current do
           .and_raise(Karafka::Errors::ConsumerGroupNotEmptyError.new("test-origin-group-parallel-0"))
       end
 
-      it "prints a readable failure and raises a validation error" do
+      it "raises a validation error with a readable failure message" do
         expect { command.call }
           .to raise_error(
             Karafka::Errors::CommandValidationError,
