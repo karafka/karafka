@@ -134,6 +134,7 @@
 - [Fix] [Pro] Match routing patterns against topic names from their beginning, the same way the subscription does. A topic that matched a pattern only in the middle of its name can now go to another consumer.
 - [Fix] Retry OAUTHBEARER token refreshes about 10 seconds after the token provider listener raises, instead of stopping for good. A raise after a set token keeps it but repeats refreshes and authentication errors. Reporting errors are published as `callbacks.oauthbearer_set_token_failure.error`.
 - [Fix] [Pro] Make a consumer's `each(clean: true)` work while the adaptive iterator is active. It raised `ArgumentError` on every batch, so such a consumer made no progress.
+- [Fix] A user subscriber that raises on a rebalance notification no longer stops Karafka's own rebalance handling. Revocation tracking, buffer cleanup and consumer `#revoked` execution now always run. The error is still reported once.
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.

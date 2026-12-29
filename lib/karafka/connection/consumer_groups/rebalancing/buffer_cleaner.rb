@@ -12,11 +12,13 @@ module Karafka
         #   the new assignment. Cleaning after the poll could remove it and it would not be fetched
         #   again.
         #
-        # @note It does not subscribe itself to the instrumentation pipeline. The client that
-        #   creates it does that
+        # @note It does not subscribe itself to the instrumentation pipeline. The rebalance callback
+        #   of the client that creates it calls it directly, before the rebalance events reach user
+        #   subscribers
         #
-        # @note We have to have the subscription group id because we have a global pipeline for
-        #   notifications and we need to clean only upon rebalances of our subscription group
+        # @note We have to have the subscription group id because each rebalance event payload
+        #   carries the subscription group it belongs to and we clean only upon rebalances of the
+        #   subscription group of the client that created this cleaner
         class BufferCleaner
           # @param subscription_group [Karafka::Routing::SubscriptionGroup] subscription group
           # @param buffer [Karafka::Connection::RawMessagesBuffer]
