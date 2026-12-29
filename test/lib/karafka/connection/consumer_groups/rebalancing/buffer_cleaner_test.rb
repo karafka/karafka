@@ -5,6 +5,7 @@ describe_current do
 
   let(:partition1) { Rdkafka::Consumer::Partition.new(1, "topic_name") }
   let(:partition2) { Rdkafka::Consumer::Partition.new(4, "topic_name") }
+  let(:partition3) { Rdkafka::Consumer::Partition.new(2, "topic_name") }
   let(:partitions) { { "topic_name" => [partition1] } }
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:subscription_group_id) { subscription_group.id }
@@ -17,8 +18,8 @@ describe_current do
     result
   end
 
-  def fetched(offset, partition: partition1.partition)
-    build(:kafka_fetched_message, topic: "topic_name", partition: partition, offset: offset)
+  def fetched(offset, topic: "topic_name", partition: partition1.partition)
+    build(:kafka_fetched_message, topic: topic, partition: partition, offset: offset)
   end
 
   describe "#on_rebalance_partitions_assigned" do
@@ -129,6 +130,35 @@ describe_current do
       end
 
       it { assert_equal([1, 7, 7], offsets) }
+    end
+  end
+
+  %w[assigned revoked].each do |type|
+    describe "#on_rebalance_partitions_#{type} with many topics and partitions" do
+      let(:partitions) do
+        {
+          "topic_name" => [partition1, partition2],
+          "other_topic_name" => [partition1, partition3]
+        }
+      end
+
+      before do
+        buffer << fetched(1)
+        buffer << fetched(2, partition: 4)
+        buffer << fetched(3, partition: 2)
+        buffer << fetched(4, topic: "other_topic_name")
+        buffer << fetched(5, topic: "other_topic_name", partition: 2)
+        buffer << fetched(6, topic: "other_topic_name", partition: 4)
+
+        cleaner.public_send(
+          :"on_rebalance_partitions_#{type}",
+          { subscription_group_id: subscription_group_id, tpl: partitions }
+        )
+      end
+
+      it "expect to remove only the messages of the listed partitions" do
+        assert_equal([3, 6], offsets)
+      end
     end
   end
 

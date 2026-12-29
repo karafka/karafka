@@ -227,6 +227,17 @@ describe_current do
 
       it { assert_same false, group.eager_rebalance? }
     end
+
+    context "when the KIP-848 consumer protocol is configured with uppercase letters" do
+      let(:kafka) do
+        {
+          "bootstrap.servers": "kafka://kafka:9092",
+          "group.protocol": "CONSUMER"
+        }
+      end
+
+      it { assert_same false, group.eager_rebalance? }
+    end
   end
 
   describe "#refresh" do

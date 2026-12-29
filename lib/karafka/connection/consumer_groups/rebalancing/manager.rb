@@ -97,7 +97,9 @@ module Karafka
             return unless event[:subscription_group_id] == @subscription_group_id
 
             @active = true
-            @revoked_partitions = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
+            revoked = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
+            # One poll can serve several rebalance events, so a revoke must not drop an earlier one
+            @revoked_partitions = @revoked_partitions.merge(revoked) { |_, before, now| before | now }
             @changed = true
           end
         end
