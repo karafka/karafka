@@ -13,20 +13,12 @@ AllCops:
   TargetRubyVersion: 3.3
   Exclude:
     - bin/**/*
-    - db/schema.rb
-    - .gemspec/**/*
-    - .bundle/**/*
     - vendor/**/*
-    - db/migrate/**/*
-    - "**/dummy**/*"
-    - !ruby/regexp /old_and_unused\.rb$/
 
 # Naming
 Naming/MemoizedInstanceVariableName:
   Exclude:
-    - lib/karafka/routing/features/declaratives/topic.rb
     - lib/karafka/processing/coordinator.rb
-    - lib/karafka/pro/routing/features/periodics/topic.rb
 
 Naming/PredicateMethod:
   Enabled: false
@@ -78,18 +70,6 @@ Layout/LineLength:
 
 Layout/SpaceInsideHashLiteralBraces:
   EnforcedStyle: space
-
-Layout/IndentationWidth:
-  Exclude:
-    - lib/karafka/pro/routing/features/direct_assignments/topic.rb
-
-Layout/ElseAlignment:
-  Exclude:
-    - lib/karafka/pro/routing/features/direct_assignments/topic.rb
-
-Layout/EndAlignment:
-  Exclude:
-    - lib/karafka/pro/routing/features/direct_assignments/topic.rb
 
 Layout/FirstParameterIndentation:
   EnforcedStyle: consistent
@@ -208,11 +188,6 @@ Style/HashSlice:
   Exclude:
     - spec/integrations/pro/consumption/parallel_segments/with_nil_key_handling_spec.rb
     - spec/integrations/pro/consumption/strategies/dlq/complex_error_classification_spec.rb
-
-# Security
-Security/Open:
-  Exclude:
-    - lib/karafka/swarm/pidfd.rb
 
 # Performance
 Performance/RedundantBlockCall:
