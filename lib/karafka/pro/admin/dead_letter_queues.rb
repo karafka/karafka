@@ -111,11 +111,12 @@ module Karafka
         # @note Messages are streamed with `Karafka::Pro::Iterator` using the admin `kafka`
         #   configuration, also when the admin has an `external_client`.
         #
-        # @note The copy reads with `read_committed` (librdkafka's `isolation.level` default),
-        #   so an open transaction stops it at the last stable offset: messages after the first
-        #   open transaction are not copied and the returned count is then lower. To copy them,
-        #   run the copy again when the transaction has ended, with a `start_offset` past the
-        #   messages already copied.
+        # @note Unless the `kafka` configuration sets `isolation.level` to `read_uncommitted`,
+        #   the copy reads with `read_committed` (librdkafka's default), so an open transaction
+        #   stops it at the last stable offset: messages from the first open transaction on are
+        #   not copied and the returned count is then lower. To copy them, run the copy again
+        #   when the transaction has ended, once per partition: `partitions` set to one
+        #   partition and a `start_offset` past the messages already copied from it.
         #
         # @example Copy all messages of a Pro DLQ topic back to their source topics
         #   Karafka::Pro::Admin::DeadLetterQueues.copy('events_dlq')
