@@ -5,7 +5,15 @@
 set -e
 
 bundle exec ruby -e '
+  require "json"
   require "simplecov"
 
-  SimpleCov.collate(Dir["coverage/.resultset.json"]) { minimum_coverage 91.0 }
+  RESULTS = "coverage/.resultset.json"
+
+  # Files that no run loaded do not count in the total, so a missing run could raise it
+  missing = %w[minitest-regular minitest-pro] - JSON.parse(File.read(RESULTS)).keys
+
+  abort "No coverage results of: #{missing.join(", ")}" unless missing.empty?
+
+  SimpleCov.collate([RESULTS]) { minimum_coverage 91.0 }
 '
