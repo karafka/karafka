@@ -55,7 +55,7 @@ if ENV["KARAFKA_CONSOLE"]
   # Reloads Karafka irb console session
   def reload!
     Karafka.logger.info "Reloading...\n"
-    Kernel.exec Karafka::Cli::Console.command
+    Kernel.exec(*Karafka::Cli::Console.console)
   end
 end
 # simplecov:enable

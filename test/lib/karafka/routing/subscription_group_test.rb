@@ -113,8 +113,26 @@ describe_current do
         )
       end
 
-      it "expect to not to use the dynamic format" do
+      it "expect to use the directly configured client.id" do
         assert_equal "test", client_id
+      end
+    end
+
+    context "when cooperative-sticky mode when client.id is not set" do
+      let(:client_id) { group.kafka[:"client.id"] }
+
+      let(:topic) do
+        build(
+          :routing_topic,
+          kafka: {
+            "bootstrap.servers": "kafka://kafka:9092",
+            "partition.assignment.strategy": "cooperative-sticky"
+          }
+        )
+      end
+
+      it "expect to use the config client.id" do
+        assert_equal Karafka::App.config.client_id, client_id
       end
     end
 
@@ -131,7 +149,7 @@ describe_current do
         )
       end
 
-      it "expect to use the dynamic format that mitigates librdkafka rebalance bug" do
+      it "expect to use the config client.id" do
         assert_equal Karafka::App.config.client_id, client_id
       end
     end

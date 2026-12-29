@@ -11,7 +11,8 @@
 # the order of the group events is under control.
 #
 # Whether messages of the lost partitions are buffered when the second assign arrives is a race
-# inside librdkafka, so this spec does not check that they are dropped. The client unit specs do.
+# inside librdkafka, so this spec does not check that they are dropped. The unit specs of the
+# rebalance callback do.
 
 setup_karafka do |config|
   config.max_messages = 10_000
