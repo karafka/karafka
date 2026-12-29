@@ -152,8 +152,9 @@ end
 # Start Karafka and wait until processing is done
 start_karafka_and_wait_until do
   # Wait until enough is processed, the rebalance is triggered, and a revocation is detected
-  # (asserted below). The rebalance alone does not prove segment 0 was revoked.
-  DT[:processed_count].size >= 5 && DT[:rebalance_triggered] && !DT[:revoked].empty?
+  # (asserted below). The rebalance alone does not prove segment 0 was revoked. An unset DT key is
+  # [], which is truthy, so compare the flag to true instead of testing it bare.
+  DT[:processed_count].size >= 5 && DT[:rebalance_triggered] == true && !DT[:revoked].empty?
 end
 
 # Ensure thread is done
