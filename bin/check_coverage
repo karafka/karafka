@@ -7,5 +7,5 @@ set -e
 bundle exec ruby -e '
   require "simplecov"
 
-  SimpleCov.collate(["coverage/.resultset.json"]) { minimum_coverage 91.0 }
+  SimpleCov.collate(Dir["coverage/.resultset.json"]) { minimum_coverage 91.0 }
 '
