@@ -94,7 +94,12 @@ Karafka::App.producer.produce_many_sync(segment0_messages)
 
 # Start Karafka and wait until we've processed some messages
 start_karafka_and_wait_until do
-  DT[:consumed_messages].size >= segment0_messages.size
+  # Segment 0 consumes its messages; segments 1 and 2 filter everything but must still be
+  # assigned and mark their offsets (asserted below). A segment can be assigned and have
+  # consumed nothing, so wait for their offsets too, not just segment 0's messages.
+  DT[:consumed_messages].size >= segment0_messages.size &&
+    fetch_next_offset(DT.topic, group_id: "#{DT.group}-parallel-1").positive? &&
+    fetch_next_offset(DT.topic, group_id: "#{DT.group}-parallel-2").positive?
 end
 
 # Sleep a bit to ensure offset commits have time to complete

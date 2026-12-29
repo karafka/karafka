@@ -105,7 +105,11 @@ end
 Karafka::App.producer.produce_many_sync(combined)
 
 start_karafka_and_wait_until do
-  DT[0].size >= 10 && DT[1].size >= 10
+  # Segments 0 and 1 consume their messages; segment 2 filters everything but must still be
+  # assigned and mark its offset (asserted below). A segment can be assigned and have consumed
+  # nothing, so wait for segment 2's offset too, not just the two consuming segments.
+  DT[0].size >= 10 && DT[1].size >= 10 &&
+    fetch_next_offset(DT.topic, group_id: "#{DT.group}-parallel-2").positive?
 end
 
 # Verify group 0 and 1 received their messages
