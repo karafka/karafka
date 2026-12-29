@@ -19,6 +19,45 @@ describe_current do
       assert_equal 1, yielded.size
       refute_empty yielded.first
     end
+
+    context "when it comes to the assignments tracker" do
+      let(:tracker) { Karafka::Instrumentation::AssignmentsTracker.instance }
+      let(:subscription_group) { build(:routing_subscription_group) }
+      let(:topic) { subscription_group.topics.first }
+      let(:tpl) do
+        Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic.name, [1]) }
+      end
+      let(:event) { { subscription_group: subscription_group, tpl: tpl } }
+
+      before do
+        tracker.clear
+        config_class.setup
+        tracker.on_rebalance_partitions_assigned(event)
+      end
+
+      after { tracker.clear }
+
+      it "expect not to pass it the rebalances published on the monitor" do
+        Karafka.monitor.instrument("rebalance.partitions_assigned", event)
+
+        assert_equal({ topic => [1] }, tracker.current)
+        assert_equal 1, tracker.generation(topic, 1)
+      end
+
+      it "expect to pass it the client resets" do
+        Karafka.monitor.instrument("client.reset", event)
+
+        assert_empty tracker.current
+      end
+
+      it "expect to pass it the events polls, so it notices a lost assignment" do
+        client = stub(assignment_lost?: true)
+
+        Karafka.monitor.instrument("client.events_poll", event.merge(caller: client))
+
+        assert_empty tracker.current
+      end
+    end
   end
 
   describe "#validate!" do

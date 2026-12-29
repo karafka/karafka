@@ -138,6 +138,9 @@
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.
+- [Fix] Keep `Karafka::App.assignments` correct when a user subscriber registered in the setup raises on a rebalance notification. It missed assigned partitions and kept revoked ones.
+- [Fix] Log the error when an `error.occurred` subscriber raises while a rebalance callback error is reported, instead of letting it skip the assignment or the offsets commit and restart the listener.
+- [Fix] [Pro] Stop a user subscriber that raises on a rebalance notification from leaving outdated `#offset_metadata`, processing time measurements and compensated lags of partitions that were revoked or reassigned.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
