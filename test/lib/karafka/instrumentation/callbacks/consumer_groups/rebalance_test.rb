@@ -322,6 +322,41 @@ describe_current do
     end
   end
 
+  describe "#on_partitions_assign after a revocation subscriber raised" do
+    let(:tracker) { Karafka::Instrumentation::AssignmentsTracker.instance }
+    let(:handlers) { Karafka::App.config.internal.connection.rebalance_handlers }
+    let(:instrument_stubbed) { false }
+    let(:topic) { subscription_group.topics.first }
+    let(:revoked) { [] }
+
+    def list(*partitions)
+      Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic.name, partitions) }
+    end
+
+    before do
+      tracker.clear
+
+      monitor.subscribe("rebalance.partitions_revoked") do |event|
+        revoked << event[:tpl]
+        raise
+      end
+
+      callback.on_partitions_assigned(list(0, 1))
+    end
+
+    after { tracker.clear }
+
+    it "expect not to publish the same revocation again" do
+      assert_equal({ topic => [0, 1] }, tracker.current)
+
+      callback.on_partitions_revoked(list(0, 1))
+      callback.on_partitions_assign(list(0))
+
+      assert_equal [list(0, 1)], revoked
+      assert_empty tracker.current
+    end
+  end
+
   describe "#on_partitions_revoked" do
     before { callback.on_partitions_revoked(tpl) }
 
