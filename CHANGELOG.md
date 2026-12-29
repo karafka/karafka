@@ -136,6 +136,7 @@
 - [Fix] [Pro] Make a consumer's `each(clean: true)` work while the adaptive iterator is active. It raised `ArgumentError` on every batch, so such a consumer made no progress.
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
 - [Fix] [Pro] Make `karafka parallel_segments` print the failure reason instead of a Ruby backtrace when a validation stops the command or the broker rejects an operation.
+- [Fix] [Pro] Make `karafka topics health` print the cluster failure and exit with 1 instead of also crashing with a Ruby backtrace when the cluster is unreachable.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

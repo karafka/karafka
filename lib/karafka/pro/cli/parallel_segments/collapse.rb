@@ -188,6 +188,11 @@ module Karafka
               end
 
               Karafka::Admin.seek_consumer_group(segment_origin, alignments)
+            rescue Karafka::Errors::ConsumerGroupNotEmptyError
+              raise(
+                Karafka::Errors::CommandValidationError,
+                "Consumer group #{red(segment_origin)} has active members. Stop them and try again"
+              )
             end
           end
         end

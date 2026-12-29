@@ -338,6 +338,21 @@ RSpec.describe_current do
           .and output(/Adjusting offsets .*failed/).to_stdout
       end
     end
+
+    context "when the segment origin consumer group has active members" do
+      before do
+        allow(Karafka::Admin).to receive(:seek_consumer_group)
+          .and_raise(Karafka::Errors::ConsumerGroupNotEmptyError.new(segment_origin))
+      end
+
+      it "prints a readable failure and raises a validation error" do
+        expect { command.call }
+          .to raise_error(
+            Karafka::Errors::CommandValidationError,
+            /Consumer group .*#{segment_origin}.* has active members/
+          )
+      end
+    end
   end
 
   describe "integration with Admin API" do

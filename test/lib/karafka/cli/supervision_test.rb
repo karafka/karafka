@@ -36,7 +36,13 @@ describe_current do
     end
 
     it "expect not to catch other errors" do
-      assert_raises(StandardError) { runner.run("Operation") { raise StandardError } }
+      error = Errno::ENOENT.new
+
+      raised = assert_raises(Errno::ENOENT) do
+        runner.run("Operation") { raise error }
+      end
+
+      assert_same error, raised
     end
   end
 end
