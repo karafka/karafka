@@ -29,6 +29,7 @@ end
 
 assert_equal 1, DT[:status]
 assert results.include?("share group #{invalid_group_id} has invalid configuration")
+assert results.include?("group.share.max.record.lock.duration.ms")
 assert !results.include?("consumer group #{valid_group_id} has invalid configuration")
 assert !results.include?("Updated")
 

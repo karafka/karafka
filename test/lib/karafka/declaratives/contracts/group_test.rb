@@ -16,13 +16,34 @@ describe_current do
     it { assert_predicate check, :success? }
   end
 
-  context "when it is a share group with share group configs" do
-    before do
-      config[:type] = :share
-      config[:details] = { "share.record.lock.duration.ms": 60_000 }
-    end
+  {
+    consumer: %i[
+      consumer.assignment.interval.ms
+      consumer.heartbeat.interval.ms
+      consumer.session.timeout.ms
+    ],
+    share: %i[
+      share.assignment.interval.ms
+      share.auto.offset.reset
+      share.delivery.count.limit
+      share.heartbeat.interval.ms
+      share.isolation.level
+      share.partition.max.record.locks
+      share.record.lock.duration.ms
+      share.renew.acknowledge.enable
+      share.session.timeout.ms
+    ]
+  }.each do |type, names|
+    names.each do |name|
+      context "when a #{type} group has the #{name} config" do
+        before do
+          config[:type] = type
+          config[:details] = { name => 1 }
+        end
 
-    it { assert_predicate check, :success? }
+        it { assert_predicate check, :success? }
+      end
+    end
   end
 
   context "when name is not a valid Kafka id" do

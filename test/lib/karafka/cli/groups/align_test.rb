@@ -147,7 +147,7 @@ describe_current do
       it "names it, applies nothing and raises" do
         assert_raises(Karafka::Errors::CommandValidationError) { align.call }
         assert_empty applied
-        assert(printed.any? { |line| line.include?("consumer group jobs has invalid configuration") })
+        assert(printed.any? { |line| line.include?("consumer group jobs has invalid configuration") && line.include?("invalid_config") })
         refute(printed.any? { |line| line.include?("Updated") })
       end
     end

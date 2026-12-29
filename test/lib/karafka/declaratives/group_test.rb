@@ -65,6 +65,17 @@ describe_current do
         assert_equal({ "consumer.session.timeout.ms": 60_000 }, group.details)
       end
     end
+
+    context "when one call has a config as a string and as a symbol with different values" do
+      before do
+        group.config("consumer.session.timeout.ms" => 60_000, :"consumer.session.timeout.ms" => 50_000)
+      end
+
+      it "records the conflict and keeps the first value" do
+        assert_equal [:"consumer.session.timeout.ms"], group.conflicts
+        assert_equal({ "consumer.session.timeout.ms": 60_000 }, group.details)
+      end
+    end
   end
 
   describe "#forget" do

@@ -48,7 +48,7 @@ describe_current do
       it "prints it as added and returns true" do
         assert_same true, plan.call
         assert(printed.any? { |line| line.include?("consumer group orders_app") })
-        assert(printed.any? { |line| line.include?("+") && line.include?("consumer.session.timeout.ms") })
+        assert(printed.any? { |line| line.include?("+") && line.match?(/consumer\.session\.timeout\.ms.*45000.*60000/) })
       end
 
       it "validates the change without applying it" do
@@ -107,7 +107,7 @@ describe_current do
       it "prints it as changed and returns true" do
         assert_same true, plan.call
         assert(printed.any? { |line| line.include?("~") && line.include?("consumer.session.timeout.ms") })
-        assert(printed.any? { |line| line.include?("50000") && line.include?("60000") })
+        assert(printed.any? { |line| line.match?(/50000.*60000/) })
       end
     end
 
@@ -136,7 +136,7 @@ describe_current do
 
         it "prints it as deleted and validates the deletion" do
           assert_same true, plan.call
-          assert(printed.any? { |line| line.include?("-") && line.include?("consumer.heartbeat.interval.ms") })
+          assert(printed.any? { |line| line.include?("-") && line.match?(/consumer\.heartbeat\.interval\.ms.*6000/) })
           assert_equal(
             [{ name: "consumer.heartbeat.interval.ms", value: "", op_type: 1 }],
             validations.first.first.to_native_hash[:configs]
