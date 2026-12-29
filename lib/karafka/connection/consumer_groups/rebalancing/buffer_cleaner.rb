@@ -38,6 +38,10 @@ module Karafka
           # so what was taken under the previous assignment would be handed over again, going back
           # in offsets.
           #
+          # The revocation published before such an assign (`Callbacks::ConsumerGroups::Rebalance`)
+          # removes these messages already, but it is not published when the assignments tracker
+          # forgot the previous assignment as lost.
+          #
           # Incremental assigns (cooperative-sticky, KIP-848) never list partitions the member
           # already owns (`rd_kafka_cgrp_handle_assignment_cooperative`, rdkafka_cgrp.c), so there
           # is nothing to remove there and the ignored `__CONFLICT` return of

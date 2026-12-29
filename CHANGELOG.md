@@ -33,6 +33,7 @@
 - [Enhancement] [Pro] Raise `Karafka::Errors::InvalidArgumentError` for invalid `Karafka::Pro::Admin::DeadLetterQueues.copy` arguments and for a `Karafka::Pro::ScheduledMessages` schedule or cancel with an invalid key, missing schedule headers, a rejected epoch or a wrong envelope topic.
 - [Enhancement] [Pro] Use less CPU per consume job with the default scheduler, once Karafka has collected processing times for the partition.
 - [Enhancement] [Pro] Keep the cost of marking every message as consumed with Virtual Partitions constant per message in the common case (each virtual partition marking its messages in order), instead of growing with the batch size.
+- [Enhancement] `Karafka::Admin::Configs.describe` and `.alter` reject a resource given more than once with `Karafka::Errors::InvalidArgumentError` naming it. A duplicate used to raise a `Rdkafka::RdkafkaError`.
 - [Change] Raise `UnsupportedOptionError` with the Ruby engine name (e.g. `jruby`) when Swarm runs on a Ruby without `Process.fork`, also when `Swarm::Supervisor#run` is called directly, before any work is done.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.3`, needed to publish successful offset commits as `client.offsets.committed`.
 - [Change] Require `karafka-rdkafka` `>=` `0.32.2`: lag and offset reads pass the partition list of `Admin#list_consumer_group_offsets` as the `topic_partition_list:` keyword, required since 0.32.1 (0.32.2 is the same code, released with Sigstore attestations).
@@ -138,6 +139,7 @@
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.
+- [Fix] When librdkafka assigns an eager consumer's partitions again without revoking them first, publish `rebalance.partitions_revoked` and run `#revoked` for all previously owned partitions, not only those taken away. `Karafka::App.assignments` then lists only the new assignment.
 - [Fix] Keep `Karafka::App.assignments` correct when a user subscriber registered in the setup raises on a rebalance notification. It missed assigned partitions and kept revoked ones. Each partition is also no longer listed twice after a repeated setup.
 - [Fix] An `error.occurred` subscriber that raises on an error from a rebalance notification no longer skips the partitions assignment or the offsets commit, and no longer restarts the listener. Its error is logged.
 - [Fix] [Pro] Stop a user subscriber that raises on a rebalance notification from leaving outdated `#offset_metadata`, processing time measurements and compensated lags of partitions that were revoked or reassigned.

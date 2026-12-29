@@ -564,8 +564,11 @@ describe_current do
       let(:assign_and_return) do
         lambda do |result|
           client.rebalance_manager.on_rebalance_partitions_assigned(
-            subscription_group_id: subscription_group.id,
-            tpl: tpl
+            Karafka::Core::Monitoring::Event.new(
+              "rebalance.partitions_assigned",
+              subscription_group_id: subscription_group.id,
+              tpl: tpl
+            )
           )
 
           result
@@ -640,8 +643,11 @@ describe_current do
           stub_polls(
             lambda do
               client.rebalance_manager.on_rebalance_partitions_revoked(
-                subscription_group_id: subscription_group.id,
-                tpl: tpl
+                Karafka::Core::Monitoring::Event.new(
+                  "rebalance.partitions_revoked",
+                  subscription_group_id: subscription_group.id,
+                  tpl: tpl
+                )
               )
 
               nil
