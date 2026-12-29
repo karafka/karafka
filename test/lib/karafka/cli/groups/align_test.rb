@@ -128,10 +128,20 @@ describe_current do
           config "consumer.session.timeout.ms" => 1
         end
 
+        calls = alterations
         Karafka::Admin::Configs
           .stubs(:alter)
-          .with { |*args| args.any? { |arg| arg.respond_to?(:name) && arg.name == "jobs" } }
+          .with { |*args| calls << args }
           .raises(Rdkafka::RdkafkaError.new(40))
+
+        configs = stub.responds_like_instance_of(Karafka::Admin::Configs)
+        configs
+          .stubs(:alter)
+          .with { |*args| calls << args }
+          .returns([])
+          .then
+          .raises(Rdkafka::RdkafkaError.new(40))
+        Karafka::Admin::Configs.stubs(:new).returns(configs)
       end
 
       it "names it, applies nothing and raises" do

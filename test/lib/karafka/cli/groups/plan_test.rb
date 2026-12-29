@@ -188,6 +188,10 @@ describe_current do
         end
 
         Karafka::Admin::Configs.stubs(:alter).raises(Rdkafka::RdkafkaError.new(40))
+
+        configs = stub.responds_like_instance_of(Karafka::Admin::Configs)
+        configs.stubs(:alter).raises(Rdkafka::RdkafkaError.new(40))
+        Karafka::Admin::Configs.stubs(:new).returns(configs)
       end
 
       it "prints the group as invalid and raises" do
@@ -253,11 +257,37 @@ describe_current do
       end
 
       context "when the broker would not accept a change of one of them" do
+        let(:group_validations) { [] }
+        let(:group_error) { Rdkafka::RdkafkaError.new(40) }
+
         before do
+          Karafka::Admin::Configs.stubs(:alter).raises(Rdkafka::RdkafkaError.new(40))
+
+          calls = group_validations
+          configs = stub.responds_like_instance_of(Karafka::Admin::Configs)
+          configs.stubs(:alter).with { |*args| calls << args }.returns([]).then.raises(group_error)
+
           Karafka::Admin::Configs
-            .stubs(:alter)
-            .with { |*args| args.any? { |arg| arg.respond_to?(:name) && arg.name == "jobs" } }
-            .raises(Rdkafka::RdkafkaError.new(40))
+            .expects(:new)
+            .once
+            .with { |options| options[:external_client].wrapped.is_a?(Rdkafka::Admin) }
+            .returns(configs)
+        end
+
+        it "validates each group on its own over one admin client without applying anything" do
+          assert_raises(Karafka::Errors::CommandValidationError) { plan.call }
+          assert_equal %w[orders_app jobs], group_validations.map { |args| args.first.name }
+          assert_equal [{ validate_only: true }] * 2, group_validations.map(&:last)
+        end
+
+        context "when validating one of them fails for another reason" do
+          let(:group_error) { Rdkafka::RdkafkaError.new(30) }
+
+          it "prints the failure with the group and raises" do
+            assert_raises(Karafka::Errors::CommandValidationError) { plan.call }
+            assert(printed.any? { |line| line.include?("Validating consumer group jobs configuration") })
+            refute(printed.any? { |line| line.include?("configuration is invalid") })
+          end
         end
 
         it "names only that group as invalid and raises" do
