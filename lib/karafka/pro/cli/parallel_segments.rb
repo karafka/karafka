@@ -75,6 +75,8 @@ module Karafka
           when "reset"
             Collapse.new(options).call
             Distribute.new(options).call
+          when "help"
+            Help.new.call
           else
             raise(
               Karafka::Errors::UnrecognizedCommandError,

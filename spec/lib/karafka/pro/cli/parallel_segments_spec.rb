@@ -90,6 +90,16 @@ RSpec.describe_current do
       end
     end
 
+    context 'when action is "help"' do
+      it "prints the available actions without running any operation" do
+        expect { command.call("help") }
+          .to output(/^ +distribute +#.*\n +collapse +#.*\n +reset +#.*\n +help +#/).to_stdout
+
+        expect(distribute_cmd).not_to have_received(:new)
+        expect(collapse_cmd).not_to have_received(:new)
+      end
+    end
+
     context "when action is invalid" do
       it "raises UnrecognizedCommandError with the action as the message" do
         expect { command.call("invalid_action") }.to raise_error(
