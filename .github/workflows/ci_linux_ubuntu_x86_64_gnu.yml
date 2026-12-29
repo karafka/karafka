@@ -128,7 +128,7 @@ jobs:
       fail-fast: false
       matrix:
         ruby:
-          - '4.1.0-preview1'
+          - '4.1'
           - '4.0'
           - '3.4'
           - '3.3'
@@ -156,7 +156,7 @@ jobs:
         run: rm -f Gemfile.lock
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler-cache: true
@@ -167,15 +167,29 @@ jobs:
         run: |
           bundle exec bin/wait_for_kafka
 
+      # The default pattern pipes the dumps to a crash reporter that drops them
+      - name: Enable core dumps
+        run: |
+          mkdir -p /tmp/cores
+          sudo sysctl -w kernel.core_pattern='/tmp/cores/core.%p.%E'
+
       - name: Run all tests
         env:
           GITHUB_COVERAGE: ${{matrix.coverage}}
-        run: bin/tests
+        run: |
+          ulimit -c unlimited
+          bin/tests
 
       - name: Run all specs
         env:
           GITHUB_COVERAGE: ${{matrix.coverage}}
-        run: bin/rspecs
+        run: |
+          ulimit -c unlimited
+          bin/rspecs
+
+      - name: Print native backtraces of crashed processes
+        if: failure()
+        run: bin/print_crash_backtraces /tmp/cores
 
       - name: Check Kafka logs for unexpected warnings
         run: bin/verify_kafka_warnings
@@ -265,7 +279,7 @@ jobs:
       fail-fast: false
       matrix:
         # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
-        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0-preview1", "4.0", "3.3"]') || fromJSON('["4.1.0-preview1", "4.0", "3.4", "3.3"]') }}
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1", "4.0", "3.3"]') || fromJSON('["4.1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
@@ -289,7 +303,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           # Do not use cache here as we run bundle install also later in some of the integration
           # tests and we need to be able to run it without cache
@@ -323,13 +337,25 @@ jobs:
         run: |
           bundle exec bin/wait_for_kafka
 
+      # The default pattern pipes the dumps to a crash reporter that drops them
+      - name: Enable core dumps
+        run: |
+          mkdir -p /tmp/cores
+          sudo sysctl -w kernel.core_pattern='/tmp/cores/core.%p.%E'
+
       - name: Run OSS integration tests
         env:
           SPECS_SEED: ${{ github.run_id }}
           SPECS_GROUP: ${{ matrix.parallel_group }}
           SPECS_CONCURRENCY: 7
           SPECS_TIMINGS_FILE: ${{ runner.temp }}/specs_timings.tsv
-        run: bin/integrations --exclude '/pro' --exclude '/multi_broker'
+        run: |
+          ulimit -c unlimited
+          bin/integrations --exclude '/pro' --exclude '/multi_broker'
+
+      - name: Print native backtraces of crashed processes
+        if: failure()
+        run: bin/print_crash_backtraces /tmp/cores
 
       - name: Print integration specs timings
         if: always()
@@ -350,7 +376,7 @@ jobs:
       fail-fast: false
       matrix:
         # Saves runner time: 3.3 and 4.0 bracket 3.4, and the nightly still runs it
-        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1.0-preview1", "4.0", "3.3"]') || fromJSON('["4.1.0-preview1", "4.0", "3.4", "3.3"]') }}
+        ruby: ${{ github.event_name == 'pull_request' && fromJSON('["4.1", "4.0", "3.3"]') || fromJSON('["4.1", "4.0", "3.4", "3.3"]') }}
         parallel_group:
           - '0'
           - '1'
@@ -372,7 +398,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler: 'latest'
@@ -397,6 +423,12 @@ jobs:
         run: |
           bundle exec bin/wait_for_kafka
 
+      # The default pattern pipes the dumps to a crash reporter that drops them
+      - name: Enable core dumps
+        run: |
+          mkdir -p /tmp/cores
+          sudo sysctl -w kernel.core_pattern='/tmp/cores/core.%p.%E'
+
       - name: Run Pro integration tests
         env:
           KARAFKA_PRO_LICENSE_TOKEN: ${{ secrets.KARAFKA_PRO_LICENSE_TOKEN }}
@@ -410,7 +442,12 @@ jobs:
           SPECS_TIMINGS_FILE: ${{ runner.temp }}/specs_timings.tsv
           SPECS_GROUPS: 3
         run: |
+          ulimit -c unlimited
           bin/integrations '/pro'
+
+      - name: Print native backtraces of crashed processes
+        if: failure()
+        run: bin/print_crash_backtraces /tmp/cores
 
       - name: Print integration specs timings
         if: always()

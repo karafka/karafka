@@ -45,21 +45,24 @@ describe_current do
 
   describe ".root" do
     context "when we want to get app root path" do
+      # Real ENV changes, as Ruby 4.1 does not let Mocha stub ENV
+      let(:original_envs) { ENV.to_h.slice("KARAFKA_ROOT_DIR", "BUNDLE_GEMFILE") }
       let(:root_dir_env) { nil }
-      let(:gemfile_reads) { [] }
 
       before do
-        ENV.stubs(:[]).with("KARAFKA_ROOT_DIR").returns(root_dir_env)
-        ENV
-          .stubs(:[])
-          .with { |key| key == "BUNDLE_GEMFILE" && gemfile_reads << key }
-          .returns("/Gemfile")
+        original_envs
+        ENV["KARAFKA_ROOT_DIR"] = root_dir_env
+        # Tools like ruby-lsp alter it, so it must not decide about the root
+        ENV["BUNDLE_GEMFILE"] = "/altered/Gemfile"
       end
 
-      it do
-        assert_equal "/", karafka.root.to_path
-        assert_equal 1, gemfile_reads.size
+      after do
+        ENV.delete("KARAFKA_ROOT_DIR")
+        ENV.delete("BUNDLE_GEMFILE")
+        ENV.update(original_envs)
       end
+
+      it { assert_equal Dir.pwd, karafka.root.to_path }
 
       context "when KARAFKA_ROOT_DIR is specified" do
         let(:root_dir_env) { "./karafka_dir" }

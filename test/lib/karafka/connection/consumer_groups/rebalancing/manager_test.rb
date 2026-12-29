@@ -8,7 +8,13 @@ describe_current do
   let(:partitions) { { "topic_name" => [partition1] } }
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:subscription_group_id) { subscription_group.id }
-  let(:event) { { subscription_group_id: subscription_group_id, tpl: partitions } }
+  let(:event) do
+    Karafka::Core::Monitoring::Event.new(
+      "rebalance.partitions_revoked",
+      subscription_group_id: subscription_group_id,
+      tpl: partitions
+    )
+  end
 
   describe "#revoked_partitions, #on_rebalance_partitions_revoked and #changed?" do
     it { assert_same false, manager.active? }
@@ -40,19 +46,55 @@ describe_current do
       it { assert_same false, manager.changed? }
     end
 
+    context "when several revokes happen before we clear the manager" do
+      before do
+        [
+          { "topic_name" => [partition2] },
+          { "topic_name" => [partition1, partition2], "other_topic" => [partition2] }
+        ].each do |tpl|
+          manager.on_rebalance_partitions_revoked(
+            { subscription_group_id: subscription_group_id, tpl: tpl }
+          )
+        end
+      end
+
+      it "expect to report the partitions of all of them, each once" do
+        assert_equal(
+          { "topic_name" => [4, 1], "other_topic" => [4] },
+          manager.revoked_partitions
+        )
+      end
+    end
+
+    context "when a revoke, an assign and a revoke happen before we clear the manager" do
+      before do
+        manager.on_rebalance_partitions_revoked(
+          { subscription_group_id: subscription_group_id, tpl: { "topic_name" => [partition2] } }
+        )
+        manager.on_rebalance_partitions_assigned(event)
+        manager.on_rebalance_partitions_revoked(event)
+      end
+
+      it "expect to report both revocations" do
+        assert_equal({ "topic_name" => [4, 1] }, manager.revoked_partitions)
+      end
+    end
+
     context "when some of the revoked partitions were assigned back" do
       before do
         manager.on_rebalance_partitions_assigned(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_assigned",
             subscription_group_id: subscription_group_id,
             tpl: { "topic_name" => [partition1] }
-          }
+          )
         )
         manager.on_rebalance_partitions_revoked(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
             subscription_group_id: subscription_group_id,
             tpl: { "topic_name" => [partition1, partition2] }
-          }
+          )
         )
       end
 
@@ -70,16 +112,18 @@ describe_current do
     context "when rebalance is of a different subscription group" do
       before do
         manager.on_rebalance_partitions_assigned(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_assigned",
             subscription_group_id: SecureRandom.uuid,
             tpl: { "topic_name" => [partition1] }
-          }
+          )
         )
         manager.on_rebalance_partitions_revoked(
-          {
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
             subscription_group_id: SecureRandom.uuid,
             tpl: { "topic_name" => [partition1, partition2] }
-          }
+          )
         )
       end
 

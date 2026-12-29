@@ -143,10 +143,6 @@ Lint/RescueException:
     - lib/karafka/processing/consumer_groups/strategies/default.rb
     - lib/karafka/pro/processing/consumer_groups/strategies/default.rb
 
-Lint/SuppressedException:
-  Exclude:
-    - spec/lib/karafka/pro/routing/features/patterns/detector_spec.rb
-
 Lint/UnreachableLoop:
   Exclude:
     - "spec/integrations/**/*"
@@ -254,7 +250,6 @@ RSpec/SpecFilePathFormat:
 
   Exclude:
     - spec/integrations/**/*
-    - spec/lib/karafka/pro/base_consumer_spec.rb
 
 RSpec/MultipleExpectations:
   Enabled: false

@@ -36,7 +36,9 @@ OTHER = DT.topics[1]
 events = []
 
 Karafka.monitor.subscribe("rebalance.partitions_assigned") { events << :assigned }
-Karafka.monitor.subscribe("rebalance.partitions_revoked") { events << :revoked }
+# Only a revoke from librdkafka publishes this one. Karafka publishes `partitions_revoked` on its
+# own when librdkafka sends no revoke
+Karafka.monitor.subscribe("rebalance.partitions_revoke") { events << :revoke }
 
 subscription_group = Karafka::App.subscription_groups.values.flatten.first
 client = Karafka::Connection::ConsumerGroups::Client.new(subscription_group, -> { true })
@@ -120,8 +122,8 @@ end
 #    generation completes and stop polling the client right after its revoke, so its assign is
 #    queued and it waits for the assign call
 Karafka::Admin.create_partitions(OTHER, 2)
-revoked = events.count(:revoked)
-poll_client_until.call { events.count(:revoked) > revoked }
+revokes = events.count(:revoke)
+poll_client_until.call { events.count(:revoke) > revokes }
 other_assigned = other_events.count(:assigned)
 poll_other_until.call { other_events.count(:assigned) > other_assigned }
 sleep(1)
@@ -148,7 +150,7 @@ other_thread.join
 DT[:stop_trickle] = true
 trickle.join
 
-# The scenario happened: two assigns in a row, with no revoke between them
+# The scenario happened: two assigns in a row, with no revoke from librdkafka between them
 assert_equal(%i[assigned assigned], events[first_stale..].first(2))
 
 duplicates = taken.sum { |_, offsets| offsets.size - offsets.uniq.size }
