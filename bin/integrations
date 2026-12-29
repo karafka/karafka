@@ -80,7 +80,10 @@ class Scenario
     'cli/declaratives/repartition/less_present_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/reset/existing_with_exit_code_spec.rb' => [2].freeze,
     'cli/declaratives/align/incorrectly_spec.rb' => [1].freeze,
-    'setup/with_kip_848_protocol_incorrect_config_spec.rb' => [1].freeze
+    'setup/with_kip_848_protocol_incorrect_config_spec.rb' => [1].freeze,
+    'share_groups/shutdown/forceful_shutdown_spec.rb' => [2].freeze,
+    'share_groups/shutdown/forceful_shutdown_on_hanging_shutdown_spec.rb' => [2].freeze,
+    'share_groups/shutdown/sub_second_shutdown_timeout_spec.rb' => [0, 2].freeze
   }.freeze
 
   # Specs that cannot pass on JRuby (fork, signals the JVM owns, C extension gems, open JRuby

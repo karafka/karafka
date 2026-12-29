@@ -15,8 +15,7 @@ module Karafka
       # feature flow, and in not getting the routing `defaults`, which apply to consumer-group
       # topics only.
       #
-      # @note The routing layer only describes share groups. Running them is not yet supported - the
-      #   server raises when it detects a share group at boot until the share-group runtime lands.
+      # @note Share groups run under `karafka server` but are not supported in the swarm yet.
       class Group < Groups::Base
         # @return [Symbol] group type
         def group_type

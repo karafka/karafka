@@ -368,6 +368,33 @@ describe_current do
       end
     end
 
+    context "when running with --extended and a share group" do
+      before do
+        Karafka::App.config.license.token = false
+        info_cli.stubs(:options).returns(extended: true)
+
+        Karafka::App.consumer_groups.draw do
+          share_group :share_test_group do
+            topic :share_test_topic do
+              consumer Class.new(Karafka::ShareConsumer)
+            end
+          end
+        end
+      end
+
+      it "expect to print the share topic details" do
+        info_cli.call
+        refute_empty logged.grep(/Share group: share_test_group/)
+        refute_empty logged.grep(/^ {6}consumer_persistence:/)
+      end
+
+      it "expect not to print the settings share topics do not use" do
+        info_cli.call
+        assert_empty logged.grep(/^ {6}initial_offset:/)
+        assert_empty logged.grep(/^ {6}pause_timeout:/)
+      end
+    end
+
     context "when running with --extended and config settings" do
       before do
         Karafka::App.config.license.token = false

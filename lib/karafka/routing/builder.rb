@@ -158,9 +158,7 @@ module Karafka
       #
       # @param group_id [String, Symbol] name for the share group
       #
-      # @note Share groups can be *described* in the routing today, but running them is not yet
-      #   supported. The server raises when it detects a share group at boot until the share-group
-      #   runtime lands. See the KIP-932 roadmap.
+      # @note Share groups run under `karafka server` but are not supported in the swarm yet.
       def share_group(group_id, &)
         group = share_groups.find { |existing| existing.name == group_id.to_s }
 

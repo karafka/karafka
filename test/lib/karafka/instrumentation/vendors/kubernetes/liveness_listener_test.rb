@@ -289,8 +289,18 @@ describe_current do
     let(:stability_ttl) { listener.send(:stability_ttl) }
 
     def sg_with(max_poll_interval)
-      stub(kafka: { "max.poll.interval.ms": max_poll_interval })
+      group = stub(consumer_group?: true)
+        .responds_like_instance_of(Karafka::Routing::ConsumerGroup)
+
+      stub(group: group, kafka: { "max.poll.interval.ms": max_poll_interval })
         .responds_like_instance_of(Karafka::Routing::SubscriptionGroup)
+    end
+
+    def share_sg
+      group = stub(consumer_group?: false)
+        .responds_like_instance_of(Karafka::Routing::ShareGroups::Group)
+
+      stub(group: group, kafka: {}).responds_like_instance_of(Karafka::Routing::SubscriptionGroup)
     end
 
     context "when stability_ttl is not provided" do
@@ -313,6 +323,27 @@ describe_current do
         it "does not fall back to the root kafka config" do
           Karafka::Setup::DefaultsInjector.expects(:consumer_group).never
           stability_ttl
+        end
+      end
+
+      context "when share groups are routed next to consumer groups" do
+        before do
+          Karafka::App.stubs(:subscription_groups).returns(
+            cg1: [sg_with(300_000)],
+            sg1: [share_sg]
+          )
+        end
+
+        it "derives the default from the consumer groups only" do
+          assert_equal 300_000 * 2, stability_ttl
+        end
+      end
+
+      context "when only share groups are routed" do
+        before { Karafka::App.stubs(:subscription_groups).returns(sg1: [share_sg]) }
+
+        it "falls back to the root config max.poll.interval.ms times 2" do
+          assert_equal 300_000 * 2, stability_ttl
         end
       end
 

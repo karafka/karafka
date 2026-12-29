@@ -59,9 +59,8 @@ module Karafka
           scope: %w[swarm cli]
         )
 
-        # Fail fast in the supervisor when active share groups (KIP-932) are present. Their
-        # runtime is not implemented yet and without this pre-fork check each node would crash on
-        # its own guard post-fork, putting the supervisor into an endless restart loop
+        # Fail fast in the supervisor when active share groups (KIP-932) are present, as the swarm
+        # does not support them yet
         Karafka::App.verify_share_groups_inactive!
 
         # Close producer just in case. While it should not be used, we do not want even a

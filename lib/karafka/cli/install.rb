@@ -31,9 +31,8 @@ module Karafka
       }.freeze
 
       # Extra files installed only when the share groups (KIP-932) flag is passed. They are kept
-      # out of the default install because the share group runtime is not available yet, but all
-      # the wiring is here so the base can be generated on demand with
-      # `karafka install --share_groups`.
+      # out of the default install because share groups are a preview, so the base is generated on
+      # demand with `karafka install --share_groups`.
       SHARE_GROUPS_FILES_MAP = {
         "application_share_consumer.rb.erb" => "app/consumers/application_share_consumer.rb"
       }.freeze

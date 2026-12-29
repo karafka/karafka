@@ -161,6 +161,49 @@ describe_current do
     it { assert_predicate check, :success? }
   end
 
+  context "when a declared share-group topic has an undeclared DLQ topic" do
+    let(:routing) do
+      [{ topics: [{ name: "share-topic", dead_letter_queue: { active: true, topic: "dlq" } }] }]
+    end
+
+    before { Karafka::App.declaratives.repository.find_or_create("share-topic") }
+
+    it { refute_predicate check, :success? }
+  end
+
+  context "when a declared share-group topic has a declared DLQ topic" do
+    let(:routing) do
+      [{ topics: [{ name: "share-topic", dead_letter_queue: { active: true, topic: "dlq" } }] }]
+    end
+
+    before do
+      Karafka::App.declaratives.repository.find_or_create("share-topic")
+      Karafka::App.declaratives.repository.find_or_create("dlq")
+    end
+
+    it { assert_predicate check, :success? }
+  end
+
+  context "when a declared share-group topic has a DLQ that dispatches nowhere" do
+    let(:routing) do
+      [{ topics: [{ name: "share-topic", dead_letter_queue: { active: true, topic: false } }] }]
+    end
+
+    before { Karafka::App.declaratives.repository.find_or_create("share-topic") }
+
+    it { assert_predicate check, :success? }
+  end
+
+  context "when a declared share-group topic has an inactive DLQ" do
+    let(:routing) do
+      [{ topics: [{ name: "share-topic", dead_letter_queue: { active: false, topic: nil } }] }]
+    end
+
+    before { Karafka::App.declaratives.repository.find_or_create("share-topic") }
+
+    it { assert_predicate check, :success? }
+  end
+
   context "when there are share-group topics without a declaration but not strict" do
     before { Karafka::App.config.strict_declarative_topics = false }
 

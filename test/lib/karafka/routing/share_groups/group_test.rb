@@ -71,12 +71,21 @@ describe_current do
 
     # Consumer-group-only routing features are prepended onto the consumer topic only and do not
     # leak onto the share topic. Features share groups also need (pausing, deserializers) are
-    # duplicated under `Features::ShareGroups::*` and are covered separately below.
-    %i[dead_letter_queue declaratives config].each do |feature|
+    # duplicated under `Features::ShareGroups::*` and are covered separately.
+    %i[declaratives config].each do |feature|
       it "expect a consumer topic to respond to :#{feature} and a share topic not to" do
         assert_respond_to consumer_topic, feature
         refute_respond_to share_topic, feature
       end
+    end
+
+    # The share-group dead letter queue is a Pro feature
+    it "expect a consumer topic to have a dead letter queue and a share topic not to" do
+      assert_kind_of(
+        Karafka::Routing::Features::ConsumerGroups::DeadLetterQueue::Config,
+        consumer_topic.dead_letter_queue
+      )
+      refute_respond_to share_topic, :dead_letter_queue
     end
 
     # Pausing is provided for both modes in the same format (a per-mode `Pausing::Config` and a

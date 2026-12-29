@@ -23,23 +23,21 @@ describe_current do
     end
   end
 
-  describe "share group guard" do
+  describe "share group dispatch" do
     let(:share_group) { Karafka::Routing::ShareGroups::Group.new("webhooks") }
-    # The guard raises before any listener is built, so there is nothing to shut down
-    let(:batch) { [] }
 
     before do
+      subscription_group.stubs(:group).returns(share_group)
       Karafka::App.stubs(:subscription_groups).returns(
         share_group => [subscription_group]
       )
     end
 
-    it "expect to refuse assembling listeners for share groups" do
-      error = assert_raises(Karafka::Errors::ShareGroupsNotImplementedError) do
-        described_class.new(jobs_queue)
+    it "expect to assemble share-group listeners for share groups" do
+      refute_empty batch.to_a
+      batch.each do |listener|
+        assert_kind_of Karafka::Connection::ShareGroups::Listener, listener
       end
-
-      assert_match(/webhooks/, error.message)
     end
   end
 end
