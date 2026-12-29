@@ -90,7 +90,7 @@ module Karafka
         #   partition. Defaults to the first available message. An offset below the low watermark
         #   starts at the low watermark
         # @param end_offset [Integer, nil] offset (exclusive) until which to copy in each partition.
-        #   When nil, copies until the high watermark offset at the time of the call, so messages
+        #   When nil, the high watermark offset at the time of the call is used, so messages
         #   that land in the dead letter queue during the copy are not copied
         # @param producer [WaterDrop::Producer, nil] producer to dispatch with. `Karafka.producer`
         #   when nil. Required when the admin uses a custom `kafka` configuration, as
@@ -110,6 +110,12 @@ module Karafka
         #
         # @note Messages are streamed with `Karafka::Pro::Iterator` using the admin `kafka`
         #   configuration, also when the admin has an `external_client`.
+        #
+        # @note The copy reads with `read_committed` (librdkafka's `isolation.level` default),
+        #   so an open transaction stops it at the last stable offset: messages after the first
+        #   open transaction are not copied and the returned count is then lower. To copy them,
+        #   run the copy again when the transaction has ended, with a `start_offset` past the
+        #   messages already copied.
         #
         # @example Copy all messages of a Pro DLQ topic back to their source topics
         #   Karafka::Pro::Admin::DeadLetterQueues.copy('events_dlq')
