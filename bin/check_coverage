@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+# Merges the coverage of all the test runs that ran before it and checks the total minimum
+
+set -e
+
+bundle exec ruby -e '
+  require "simplecov"
+
+  SimpleCov.collate(["coverage/.resultset.json"]) { minimum_coverage 91.0 }
+'
