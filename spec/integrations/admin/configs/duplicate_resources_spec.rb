@@ -41,18 +41,23 @@ end
 assert error.message.include?(DT.topic)
 assert !error.message.include?(DT.uuid)
 
-# The same name under two types is valid: one describe of topic "1" and broker "1" returns both
+# The same name under two types is valid: one describe of topic "1" and broker "1" returns both.
+# Topic "1" is removed in an ensure so a failed check does not leave it for the naming check.
 begin
   Karafka::Admin.create_topic("1", 1, 1)
 rescue Rdkafka::RdkafkaError => e
   raise unless e.code == :topic_already_exists
 end
 
-results = Karafka::Admin::Configs.describe(
-  Karafka::Admin::Configs::Resource.new(type: :topic, name: "1"),
-  Karafka::Admin::Configs::Resource.new(type: :broker, name: "1")
-)
+begin
+  results = Karafka::Admin::Configs.describe(
+    Karafka::Admin::Configs::Resource.new(type: :topic, name: "1"),
+    Karafka::Admin::Configs::Resource.new(type: :broker, name: "1")
+  )
 
-assert_equal 2, results.size
-assert results.map(&:type).include?(:topic)
-assert results.map(&:type).include?(:broker)
+  assert_equal 2, results.size
+  assert results.map(&:type).include?(:topic)
+  assert results.map(&:type).include?(:broker)
+ensure
+  Karafka::Admin.delete_topic("1")
+end

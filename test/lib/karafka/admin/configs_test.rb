@@ -142,7 +142,8 @@ describe_current do
           described_class.describe(resource, resource)
         end
 
-        assert_includes error.message, topic_name
+        # The message is the errors hash inspect, so the name's quotes come out escaped
+        assert_match(/topic \\"#{topic_name}\\" given more than once/, error.message)
         assert_empty admin_waits
       end
     end
@@ -157,14 +158,15 @@ describe_current do
         instance.stubs(:with_admin_wait).with { |*args| admin_waits << args }
       end
 
-      it "expect to raise without calling Kafka" do
+      it "expect to raise without calling Kafka and name the resource" do
         broker = described_class::Resource.new(type: :broker, name: "1")
         other = described_class::Resource.new(type: :topic, name: topic_name)
 
-        assert_raises(Karafka::Errors::InvalidArgumentError) do
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
           described_class.describe(broker, other, broker)
         end
 
+        assert_match(/broker \\"1\\" given more than once/, error.message)
         assert_empty admin_waits
       end
     end
@@ -446,7 +448,8 @@ describe_current do
           described_class.alter(first, second)
         end
 
-        assert_includes error.message, topic_name
+        # The message is the errors hash inspect, so the name's quotes come out escaped
+        assert_match(/topic \\"#{topic_name}\\" given more than once/, error.message)
         assert_empty admin_waits
       end
     end
@@ -461,15 +464,16 @@ describe_current do
         instance.stubs(:with_admin_wait).with { |*args| admin_waits << args }
       end
 
-      it "expect to raise without calling Kafka" do
+      it "expect to raise without calling Kafka and name the resource" do
         broker = described_class::Resource.new(type: :broker, name: "1")
         other = described_class::Resource.new(type: :topic, name: topic_name)
         broker.set("background.threads", "12")
 
-        assert_raises(Karafka::Errors::InvalidArgumentError) do
+        error = assert_raises(Karafka::Errors::InvalidArgumentError) do
           described_class.alter(broker, other, broker)
         end
 
+        assert_match(/broker \\"1\\" given more than once/, error.message)
         assert_empty admin_waits
       end
     end

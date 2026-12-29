@@ -17,10 +17,9 @@ module Karafka
 
         required(:resources) { |val| val.is_a?(Array) }
 
-        # A resource is a `[type, name]` pair. Two resources are the same when their types match and
-        # their names reach librdkafka as the same bytes, so we compare names as binary. The same
-        # name under two types (topic `"1"` and broker `"1"`) stays valid. We report the first
-        # repeated resource and name it in the message.
+        # Two resources are the same when their types match and their names reach librdkafka as the
+        # same bytes, so we compare names as binary. The same name under two types (topic `"1"` and
+        # broker `"1"`) stays valid.
         virtual do |data, errors|
           next unless errors.empty?
 
