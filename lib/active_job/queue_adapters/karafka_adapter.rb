@@ -40,8 +40,9 @@ module ActiveJob
         true
       end
 
+      # @param _job [ActiveJob::Base, nil] job at a checkpoint (passed since Rails 8.2)
       # @return [Boolean] should we stop the job. Used by the ActiveJob continuation feature
-      def stopping?
+      def stopping?(_job = nil)
         ::Karafka::App.done?
       end
     end
