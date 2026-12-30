@@ -138,6 +138,10 @@ en:
         missing: must be present
         resource_names_format: must be an array of names without null bytes
 
+      resources_constraints:
+        missing: must be present
+        resources_format: must be an array of resources
+
       acl_fields:
         resource_name_format: must be a name without a null byte
         principal_format: must be a name without a null byte

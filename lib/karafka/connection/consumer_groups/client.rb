@@ -69,18 +69,17 @@ module Karafka
           @rebalance_manager = Rebalancing::Manager.new(@subscription_group.id)
           @rebalance_buffer_cleaner = Rebalancing::BufferCleaner.new(@subscription_group, @buffer)
 
-          # Connect them to the instrumentation pipeline, so they are notified about rebalances
-          Karafka.monitor.subscribe(@rebalance_manager)
-          Karafka.monitor.subscribe(@rebalance_buffer_cleaner)
-
           @poll_error_classifier = PollErrorClassifier.new(
             auto_create_topics: Karafka::Core::Helpers::Kafka::Config.enabled?(
               @subscription_group.kafka[:"allow.auto.create.topics"]
             )
           )
+          # The rebalance callback runs the internal handlers directly, before it publishes the
+          # rebalance events, so a user subscriber that raises cannot skip them.
           @rebalance_callback = Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
             @subscription_group,
-            id
+            id,
+            [@rebalance_manager, @rebalance_buffer_cleaner]
           )
           @offset_commit_callback = Instrumentation::Callbacks::ConsumerGroups::OffsetCommit.new(
             @subscription_group,
@@ -840,9 +839,11 @@ module Karafka
 
           # Revocation callbacks run inside of the drain call, before its messages reach the buffer.
           # The drain runs only without an earlier rebalance in this batch, so all the revocations
-          # are from the drain itself. Partitions assigned without a revoke need no clean-up here:
-          # librdkafka drops what the drain took before the assign
-          # (`rd_kafka_purge_outdated_messages`, rdkafka_queue.c)
+          # are from the drain itself. An eager assign that librdkafka serves without a revoke is
+          # published with one (`Callbacks::ConsumerGroups::Rebalance`), so it is handled as any
+          # other. Only when the assignments tracker forgot the previous assignment as lost there is
+          # no revoke, and no clean-up is needed: librdkafka drops what the drain took before the
+          # assign (`rd_kafka_purge_outdated_messages`, rdkafka_queue.c)
           if @rebalance_manager.changed?
             rewinds = @drain_seek_planner.rewinds(
               @buffer,

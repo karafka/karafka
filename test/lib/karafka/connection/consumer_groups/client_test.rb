@@ -6,32 +6,79 @@ describe_current do
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:calls) { Hash.new { |hash, name| hash[name] = [] } }
 
-  describe "rebalance events subscriptions" do
-    let(:buffer) { client.instance_variable_get(:@buffer) }
-    let(:tpl) { { "topic_name" => [Rdkafka::Consumer::Partition.new(1, "topic_name")] } }
-
-    before do
-      buffer << build(:kafka_fetched_message, topic: "topic_name", partition: 1, offset: 5)
+  describe "rebalance events handling" do
+    let(:listeners) { [] }
+    let(:other_client) { described_class.new(subscription_group, -> { true }) }
+    let(:tpl) do
+      Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
     end
 
-    %w[assigned revoked].each do |type|
-      context "when partitions are #{type}" do
-        before do
-          Karafka.monitor.instrument(
-            "rebalance.partitions_#{type}",
-            subscription_group_id: subscription_group.id,
-            tpl: tpl
-          )
-        end
-
-        it "expect to track the change and to clean the buffer" do
-          assert_equal(
-            { "topic_name" => [1] },
-            client.rebalance_manager.public_send(:"#{type}_partitions")
-          )
-          assert_equal 0, buffer.size
-        end
+    before do
+      Rdkafka::Config.any_instance.stubs(:consumer_rebalance_listener=).with do |listener|
+        listeners << listener
       end
+
+      client.events_poll
+      other_client
+    end
+
+    after do
+      client.stop
+      other_client.stop
+    end
+
+    describe "#on_partitions_assigned" do
+      before { listeners.first.on_partitions_assigned(tpl) }
+
+      it "expect to track the change on this client" do
+        assert_equal({ "topic_name" => [1] }, client.rebalance_manager.assigned_partitions)
+      end
+
+      it "expect not to track it on another client manager" do
+        assert_empty other_client.rebalance_manager.assigned_partitions
+      end
+    end
+
+    describe "#on_partitions_revoked" do
+      before { listeners.first.on_partitions_revoked(tpl) }
+
+      it "expect to track the change on this client" do
+        assert_equal({ "topic_name" => [1] }, client.rebalance_manager.revoked_partitions)
+      end
+
+      it "expect not to track it on another client manager" do
+        assert_empty other_client.rebalance_manager.revoked_partitions
+      end
+    end
+
+    describe "on a client reset" do
+      before do
+        client.reset
+        client.events_poll
+      end
+
+      it "expect to hand the same rebalance listener to the rebuilt consumer" do
+        assert_equal 2, listeners.size
+        assert_equal 1, listeners.uniq.size
+      end
+    end
+  end
+
+  describe "monitor subscriptions" do
+    let(:rebalance_events) { %w[rebalance.partitions_assigned rebalance.partitions_revoked] }
+
+    it "expect not to subscribe the internal rebalance handlers to the monitor" do
+      before = rebalance_events.to_h do |event|
+        [event, Karafka.monitor.listeners.fetch(event, []).size]
+      end
+
+      described_class.new(subscription_group, -> { true })
+
+      after = rebalance_events.to_h do |event|
+        [event, Karafka.monitor.listeners.fetch(event, []).size]
+      end
+
+      assert_equal before, after
     end
   end
 
@@ -296,8 +343,13 @@ describe_current do
     let(:polls) { [] }
     let(:drains) { [] }
     let(:events) { Hash.new { |hash, name| hash[name] = [] } }
+    let(:rebalance_handlers) { [] }
 
     before do
+      Karafka::Instrumentation::Callbacks::ConsumerGroups::Rebalance
+        .stubs(:new)
+        .with { |_, _, handlers| rebalance_handlers.replace(handlers) }
+
       client.stubs(:kafka).returns(kafka)
       subscription_group.stubs(:max_wait_time).returns(100)
       kafka.stubs(:poll).raises(error)
@@ -329,15 +381,18 @@ describe_current do
       end
     end
 
-    # Publishes the event as a rebalance callback does while a poll or a drain runs
+    # Runs the internal handlers as a rebalance callback does while a poll or a drain runs
     def rebalance(type, *partitions)
-      Karafka.monitor.instrument(
-        "rebalance.partitions_#{type}",
+      event = {
         subscription_group_id: subscription_group.id,
         tpl: Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
           list.add_topic(topic_name, partitions)
         end
-      )
+      }
+
+      rebalance_handlers.each do |handler|
+        handler.public_send(:"on_rebalance_partitions_#{type}", event)
+      end
     end
 
     [true, "true"].each do |auto_create|
@@ -958,6 +1013,25 @@ describe_current do
           end
         end
 
+        context "when another partition is revoked after it inside of the drain" do
+          before do
+            stub_drains(
+              lambda do
+                rebalance(:revoked, 0)
+                rebalance(:assigned, 0)
+                rebalance(:revoked, 1)
+                drained
+              end
+            )
+          end
+
+          it "expect to still seek it back" do
+            client.batch_poll
+
+            assert_equal [[0, 1]], seeks
+          end
+        end
+
         context "when it is revoked again inside of the drain" do
           before do
             stub_drains(
@@ -1380,8 +1454,11 @@ describe_current do
       let(:assign_and_return) do
         lambda do |result|
           client.rebalance_manager.on_rebalance_partitions_assigned(
-            subscription_group_id: subscription_group.id,
-            tpl: tpl
+            Karafka::Core::Monitoring::Event.new(
+              "rebalance.partitions_assigned",
+              subscription_group_id: subscription_group.id,
+              tpl: tpl
+            )
           )
 
           result
@@ -1519,8 +1596,11 @@ describe_current do
           stub_polls(
             lambda do
               client.rebalance_manager.on_rebalance_partitions_revoked(
-                subscription_group_id: subscription_group.id,
-                tpl: tpl
+                Karafka::Core::Monitoring::Event.new(
+                  "rebalance.partitions_revoked",
+                  subscription_group_id: subscription_group.id,
+                  tpl: tpl
+                )
               )
 
               nil

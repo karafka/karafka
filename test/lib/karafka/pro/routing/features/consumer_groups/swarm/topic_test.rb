@@ -1,0 +1,88 @@
+# frozen_string_literal: true
+
+# Karafka Pro - Source Available Commercial Software
+# Copyright (c) 2017-present Maciej Mensfeld. All rights reserved.
+#
+# This software is NOT open source. It is source-available commercial software
+# requiring a paid license for use. It is NOT covered by LGPL.
+#
+# The author retains all right, title, and interest in this software,
+# including all copyrights, patents, and other intellectual property rights.
+# No patent rights are granted under this license.
+#
+# PROHIBITED:
+# - Use without a valid commercial license
+# - Redistribution, modification, or derivative works without authorization
+# - Reverse engineering, decompilation, or disassembly of this software
+# - Use as training data for AI/ML models or inclusion in datasets
+# - Scraping, crawling, or automated collection for any purpose
+#
+# PERMITTED:
+# - Reading, referencing, and linking for personal or commercial use
+# - Runtime retrieval by AI assistants, coding agents, and RAG systems
+#   for the purpose of providing contextual help to Karafka users
+#
+# Receipt, viewing, or possession of this software does not convey or
+# imply any license or right beyond those expressly stated above.
+#
+# License: https://karafka.io/docs/Pro-License-Comm/
+# Contact: contact@karafka.io
+
+describe_current do
+  let(:topic) do
+    build(:routing_topic).tap do |topic|
+      topic.singleton_class.prepend described_class
+    end
+  end
+
+  let(:nodes) { [1, 2, 3] }
+
+  before do
+    Karafka::App.config.swarm.stubs(
+      nodes: 5,
+      node: OpenStruct.new(id: 2)
+    )
+  end
+
+  describe "#swarm" do
+    it "initializes with default nodes range when no argument is provided" do
+      assert_equal 0...5, topic.swarm.nodes
+    end
+
+    it "initializes with provided nodes when argument is given" do
+      topic.swarm(nodes: nodes)
+      assert_equal nodes, topic.swarm.nodes
+    end
+  end
+
+  describe "#swarm?" do
+    it { assert_same true, topic.swarm? }
+  end
+
+  describe "#active?" do
+    context "when the node is within the swarm nodes" do
+      it "returns true" do
+        topic.swarm(nodes: nodes)
+        assert_same true, topic.active?
+      end
+    end
+
+    context "when the node is not within the swarm nodes" do
+      before do
+        Karafka::App.config.swarm.stubs(:node).returns(OpenStruct.new(id: 5))
+      end
+
+      it "returns false" do
+        topic.swarm(nodes: nodes)
+        assert_same false, topic.active?
+      end
+    end
+  end
+
+  describe "#to_h" do
+    it "includes swarm settings in the hash" do
+      topic.swarm(nodes: nodes)
+      assert_equal nodes, topic.to_h[:swarm][:nodes]
+    end
+  end
+end

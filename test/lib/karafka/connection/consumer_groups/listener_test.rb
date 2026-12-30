@@ -16,6 +16,7 @@ describe_current do
   let(:routing_topic) { build(:routing_topic) }
   let(:status) { Karafka::Connection::Status.new }
   let(:calls) { Hash.new { |hash, name| hash[name] = [] } }
+  let(:batch_poll_stubbed) { true }
 
   before do
     status.class.stubs(:new).returns(status)
@@ -23,9 +24,9 @@ describe_current do
 
     client.stubs(
       assignment: [],
-      batch_poll: [],
       ping: nil
     )
+    client.stubs(batch_poll: []) if batch_poll_stubbed
 
     status.stubs(:running?).returns(true, false)
     status.stubs(:quiet?).returns(true, false)
@@ -67,6 +68,110 @@ describe_current do
 
     it "expect the revoke job to be consumed meanwhile" do
       assert_equal({ busy: 0, enqueued: 0 }, jobs_queue.statistics)
+    end
+  end
+
+  context "when a partition lost without a revoke comes back at a higher offset" do
+    let(:batch_poll_stubbed) { false }
+    let(:subscription_group) do
+      build(:routing_subscription_group, topics: Karafka::Routing::Topics.new([routing_topic]))
+    end
+    let(:callback) do
+      Karafka::Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
+        subscription_group,
+        client.id,
+        [client.rebalance_manager]
+      )
+    end
+    let(:consumed) { [] }
+    let(:revoked) { [] }
+    let(:pauses) { [] }
+
+    def assign(partitions)
+      list = Rdkafka::Consumer::TopicPartitionList.new
+      list.add_topic(routing_topic.name, partitions)
+      callback.on_partitions_assign(list)
+      callback.on_partitions_assigned(list)
+    end
+
+    def batch(offsets = {})
+      buffer = Karafka::Connection::RawMessagesBuffer.new
+
+      offsets.each do |partition, offset|
+        buffer << build(
+          :kafka_fetched_message,
+          topic: routing_topic.name,
+          partition: partition,
+          offset: offset
+        )
+      end
+
+      buffer
+    end
+
+    before do
+      Karafka.monitor.subscribe(Karafka::Instrumentation::AssignmentsTracker.instance)
+
+      offsets = consumed
+      revocations = revoked
+
+      routing_topic.consumer = Class.new(Karafka::BaseConsumer) do
+        define_method(:consume) do
+          offsets << messages.first.offset
+          raise StandardError if messages.first.offset == 20
+        end
+
+        define_method(:revoked) { revocations << partition }
+      end
+
+      client.stubs(commit_offsets: true, mark_as_consumed: true, resume: nil)
+      client.stubs(:pause).with { |*args| pauses << args }
+
+      polls = [
+        lambda {
+          assign([1, 2])
+          batch(1 => 3, 2 => 5)
+        },
+        lambda {
+          assign([1])
+          batch
+        },
+        lambda {
+          assign([1, 2])
+          batch(2 => 20)
+        }
+      ]
+
+      client.define_singleton_method(:batch_poll) do
+        rebalance_manager.clear
+        polls.shift.call
+      end
+
+      # There are no workers here, so the jobs run as soon as they are scheduled
+      %w[consumption revocation shutdown].each do |type|
+        scheduler.define_singleton_method(:"on_schedule_#{type}") do |jobs|
+          jobs.each do |job|
+            job.before_call
+            job.call
+            job.after_call
+          end
+        end
+      end
+
+      status.stubs(:running?).returns(true, true, true, false)
+
+      listener.call
+    end
+
+    after { Karafka::Instrumentation::AssignmentsTracker.instance.clear }
+
+    it "expect to retry the failed batch from its offset, not from the previously marked one" do
+      assert_equal [3, 5, 20], consumed
+      assert_equal [[routing_topic.name, 2, 20]], pauses.uniq.map { |args| args.first(3) }
+    end
+
+    it "expect to run #revoked also for the partition that was kept" do
+      assert_equal [1, 2], revoked
     end
   end
 
