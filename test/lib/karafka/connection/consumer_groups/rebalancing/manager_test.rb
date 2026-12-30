@@ -141,7 +141,11 @@ describe_current do
     let(:revoke) do
       lambda do |tpl|
         manager.on_rebalance_partitions_revoked(
-          { subscription_group_id: subscription_group_id, tpl: tpl }
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
+            subscription_group_id: subscription_group_id,
+            tpl: tpl
+          )
         )
       end
     end
@@ -149,7 +153,11 @@ describe_current do
     let(:assign) do
       lambda do |tpl|
         manager.on_rebalance_partitions_assigned(
-          { subscription_group_id: subscription_group_id, tpl: tpl }
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_assigned",
+            subscription_group_id: subscription_group_id,
+            tpl: tpl
+          )
         )
       end
     end

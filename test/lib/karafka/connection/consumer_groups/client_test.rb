@@ -383,12 +383,13 @@ describe_current do
 
     # Runs the internal handlers as a rebalance callback does while a poll or a drain runs
     def rebalance(type, *partitions)
-      event = {
+      event = Karafka::Core::Monitoring::Event.new(
+        "rebalance.partitions_#{type}",
         subscription_group_id: subscription_group.id,
         tpl: Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
           list.add_topic(topic_name, partitions)
         end
-      }
+      )
 
       rebalance_handlers.each do |handler|
         handler.public_send(:"on_rebalance_partitions_#{type}", event)
