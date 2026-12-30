@@ -113,10 +113,12 @@ module Karafka
         #
         # @note Unless the `kafka` configuration sets `isolation.level` to `read_uncommitted`,
         #   the copy reads with `read_committed` (librdkafka's default), so an open transaction
-        #   stops it at the last stable offset: messages from the first open transaction on are
-        #   not copied and the returned count is then lower. To copy them, run the copy again
-        #   when the transaction has ended, once per partition: `partitions` set to one
-        #   partition and a `start_offset` past the messages already copied from it.
+        #   limits it to the last stable offset. A range that goes past the first open
+        #   transaction copies only the messages before it, so the returned count is lower. A
+        #   partition whose start offset is at or past the last stable offset copies 0 and the
+        #   copy does not wait for the transaction to end. To copy the messages held back, run
+        #   the copy again when the transaction has ended, once per partition: `partitions` set
+        #   to one partition and a `start_offset` past the messages already copied from it.
         #
         # @example Copy all messages of a Pro DLQ topic back to their source topics
         #   Karafka::Pro::Admin::DeadLetterQueues.copy('events_dlq')
@@ -156,14 +158,29 @@ module Karafka
 
           watermarks = topics.read_watermark_offsets({ topic_name => partitions }).fetch(topic_name)
           start_offsets = resolve_start_offsets(topics, topic_name, partitions, start_offset)
+          # Read the last stable offset after the start offsets. On a busy non-transactional topic
+          # it moves with the high watermark, so reading it before a `Time` start is resolved could
+          # drop a range that is still reachable once the start is known.
+          latest_specs = partitions.map { |partition| { partition: partition, offset: :latest } }
+          stable_offsets = topics
+            .read_partition_offsets(
+              { topic_name => latest_specs },
+              isolation_level: isolation_level
+            )
+            .to_h { |result| [result.fetch(:partition), result.fetch(:offset)] }
           ranges = {}
 
           partitions.each do |partition|
             low_offset, high_offset = watermarks.fetch(partition)
             first_offset = [start_offsets.fetch(partition) || high_offset, low_offset].max
             last_offset = end_offset ? [end_offset, high_offset].min : high_offset
+            stable_offset = stable_offsets.fetch(partition)
 
-            ranges[partition] = [first_offset, last_offset] if first_offset < last_offset
+            # A range starting at or past the last stable offset would make the iterator wait for
+            # the open transaction that holds it back, so drop it and copy 0 from that partition.
+            next unless first_offset < last_offset && first_offset < stable_offset
+
+            ranges[partition] = [first_offset, last_offset]
           end
 
           return 0 if ranges.empty?
