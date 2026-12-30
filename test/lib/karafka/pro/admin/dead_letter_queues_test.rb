@@ -91,7 +91,7 @@ describe_current do
 
       # End the wait on a timeout or on thread death, so a transaction that never opens fails the
       # test instead of hanging the suite.
-      raise "the transaction thread died before opening" unless wait_for_opened(opened, @transaction)
+      raise "the transaction did not open" unless wait_for_opened(opened, @transaction)
     end
 
     # Waits up to 30 seconds for the transaction to open, giving up early when the thread dies.
@@ -107,7 +107,7 @@ describe_current do
 
     def close_open_transaction
       @transaction_release << true
-      @transaction.join
+      raise "the transaction did not end" unless @transaction.join(30)
     end
 
     # Runs a copy in a thread bounded by a join, so a regression that makes it wait for the open

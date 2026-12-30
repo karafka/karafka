@@ -28,36 +28,33 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# The copy must read the last stable offset after the high watermarks. On a busy topic the high
-# watermark grows while the copy runs. If the last stable offset were read first and the high
-# watermark after it, a start between the two would be dropped even though its messages are
-# readable. This spec produces messages right before the last stable offset read, so they land
-# after the high watermark the copy already read, and checks the copy stays bounded by that
-# watermark. It fails when the last stable offset is read before the watermarks.
+# Guards the order of the copy's offset reads: the last stable offset must be read after the high
+# watermarks. This spec produces messages right before the high watermark read. A copy that starts
+# among them copies them; if the last stable offset were read first it would sit below that start,
+# the copy would drop the range, and it would return 0.
 
 setup_karafka
 
-Karafka::Admin.create_topic(DT.topics[0], 1, 1)
+Karafka::Admin.create_topic(DT.topics[0], 2, 1)
 Karafka::Admin.create_topic(DT.topics[1], 1, 1)
 
 dlq = DT.topics[0]
 target = DT.topics[1]
 
-# 10 plain messages. The high watermark and the last stable offset are both 10 before the copy.
-produce_many(dlq, Array.new(10) { |i| i.to_s }, partition: 0)
+# 10 plain messages on partition 1. Its high watermark and last stable offset are both 10 before
+# the copy.
+produce_many(dlq, Array.new(10) { |i| i.to_s }, partition: 1)
 
-# Produces 10 more messages right before the last stable offset read, so they land after the high
-# watermark the copy reads first. The copy uses an integer start, so the only read_partition_offsets
-# call it makes is the last stable offset read, and it is the only one that passes an isolation
-# level.
+# Produces 10 more messages right before the high watermark read, so both the watermark and the last
+# stable offset the copy reads include them. Guarded so it fires once.
 DT[:produced] = false
 
 Karafka::Admin::Topics.prepend(
   Module.new do
-    def read_partition_offsets(topic_partition_offsets, isolation_level: nil)
-      unless isolation_level.nil? || DT[:produced]
+    def read_watermark_offsets(name_or_hash, partition = nil)
+      unless DT[:produced]
         DT[:produced] = true
-        produce_many(DT.topics[0], Array.new(10) { |i| "late-#{i}" }, partition: 0)
+        produce_many(DT.topics[0], Array.new(10) { |i| "late-#{i}" }, partition: 1)
       end
 
       super
@@ -65,13 +62,15 @@ Karafka::Admin::Topics.prepend(
   end
 )
 
-# Start at 5 with no end offset. The copy reads the high watermark (10) first, so it copies offsets
-# 5 to 9. The 10 messages produced during the last stable offset read are past that watermark, so
-# they are not copied. If the last stable offset were read before the watermarks, the high watermark
-# would be 20 and the copy would return 15 instead.
+# Start at 12 with no end offset. The copy reads the high watermark (20) first, so it copies offsets
+# 12 to 19. If the last stable offset were read before the watermarks, it would be 10, below the
+# start, and the copy would drop the range and return 0.
 copied = Karafka::Pro::Admin::DeadLetterQueues.copy(
-  dlq, target_topic_name: target, partitions: [0], start_offset: 5
+  dlq, target_topic_name: target, partitions: [1], start_offset: 12
 )
 
+payloads = Karafka::Admin.read_topic(target, 0, 100, 0).map(&:raw_payload)
+
 assert_equal true, DT[:produced]
-assert_equal 5, copied
+assert_equal 8, copied
+assert_equal %w[late-2 late-3 late-4 late-5 late-6 late-7 late-8 late-9], payloads
