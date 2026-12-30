@@ -71,32 +71,23 @@ sleep(0.1) until DT.key?(:open)
 produce_many(dlq, Array.new(5) { |i| "0-#{15 + i}" }, partition: 0)
 
 # Every copy made while the transaction is open runs in a thread bounded by a join, so a regression
-# fails instead of hanging and the transaction is always released before the assertions.
-both = Thread.new do
-  Karafka::Pro::Admin::DeadLetterQueues.copy(
-    dlq, target_topic_name: target, partitions: [1, 0], start_offset: 12, end_offset: 20
-  )
+# that makes it wait for the open transaction fails the assertion instead of hanging, and the
+# transaction is always released before the assertions. Returns the copied count, or nil when the
+# copy did not return in time.
+bounded_copy = lambda do |**options|
+  thread = Thread.new do
+    Karafka::Pro::Admin::DeadLetterQueues.copy(dlq, target_topic_name: target, **options)
+  end
+
+  thread.join(15) ? thread.value : nil
 end
 
-past = Thread.new do
-  Karafka::Pro::Admin::DeadLetterQueues.copy(
-    dlq, target_topic_name: target, partitions: [0], start_offset: 12, end_offset: 20
-  )
-end
-
-both_done = both.join(15)
-past_done = past.join(15)
-both_copied = both_done ? both.value : nil
-past_copied = past_done ? past.value : nil
-both_payloads = both_done ? Karafka::Admin.read_topic(target, 0, 100, 0).map(&:raw_payload) : []
-
-at_lso = Karafka::Pro::Admin::DeadLetterQueues.copy(
-  dlq, target_topic_name: target, partitions: [0], start_offset: 10, end_offset: 20
-)
-
-before_lso = Karafka::Pro::Admin::DeadLetterQueues.copy(
-  dlq, target_topic_name: target, partitions: [0], start_offset: 0, end_offset: 20
-)
+# Read the target right after this copy: the later copies append to the same target partition.
+both_copied = bounded_copy.call(partitions: [1, 0], start_offset: 12, end_offset: 20)
+both_payloads = both_copied ? Karafka::Admin.read_topic(target, 0, 100, 0).map(&:raw_payload) : []
+past_copied = bounded_copy.call(partitions: [0], start_offset: 12, end_offset: 20)
+at_lso = bounded_copy.call(partitions: [0], start_offset: 10, end_offset: 20)
+before_lso = bounded_copy.call(partitions: [0], start_offset: 0, end_offset: 20)
 
 DT[:done] = true
 transaction.join

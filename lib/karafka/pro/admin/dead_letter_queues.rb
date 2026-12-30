@@ -158,9 +158,11 @@ module Karafka
 
           watermarks = topics.read_watermark_offsets({ topic_name => partitions }).fetch(topic_name)
           start_offsets = resolve_start_offsets(topics, topic_name, partitions, start_offset)
-          # Read the last stable offset after the start offsets. On a busy non-transactional topic
-          # it moves with the high watermark, so reading it before a `Time` start is resolved could
-          # drop a range that is still reachable once the start is known.
+          # Read the last stable offset after the high watermarks. On a busy topic the high
+          # watermark grows while the copy runs. Reading the last stable offset first and the high
+          # watermark after it could drop a range whose start is between the two: the messages from
+          # that start to the new high watermark are readable, but the older last stable offset
+          # would sit before them and look like an open transaction holds the start back.
           latest_specs = partitions.map { |partition| { partition: partition, offset: :latest } }
           stable_offsets = topics
             .read_partition_offsets(
@@ -176,8 +178,9 @@ module Karafka
             last_offset = end_offset ? [end_offset, high_offset].min : high_offset
             stable_offset = stable_offsets.fetch(partition)
 
-            # A range starting at or past the last stable offset would make the iterator wait for
-            # the open transaction that holds it back, so drop it and copy 0 from that partition.
+            # Drop a range that starts at or past the last stable offset. A start past it would make
+            # the iterator wait for the open transaction that holds the last stable offset back, and
+            # a start at it has no committed message to read, so both copy 0 and return at once.
             next unless first_offset < last_offset && first_offset < stable_offset
 
             ranges[partition] = [first_offset, last_offset]

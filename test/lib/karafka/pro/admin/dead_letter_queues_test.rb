@@ -56,31 +56,53 @@ describe_current do
         Array.new(plain_before) { |i| { topic: dlq_topic_name, partition: 0, payload: "0-#{i}" } }
       )
 
-      release = Queue.new
-      opened = Queue.new
-
-      @transaction = Thread.new do
-        PRODUCERS.transactional.transaction do
-          in_transaction.times do |i|
-            PRODUCERS.transactional.produce_sync(
-              topic: dlq_topic_name, partition: 0, payload: "0-#{plain_before + i}"
-            )
-          end
-
-          opened << true
-          release.pop
+      open_transaction_thread do
+        in_transaction.times do |i|
+          PRODUCERS.transactional.produce_sync(
+            topic: dlq_topic_name, partition: 0, payload: "0-#{plain_before + i}"
+          )
         end
       end
-
-      opened.pop
 
       PRODUCERS.regular.produce_many_sync(
         Array.new(plain_after) do |i|
           { topic: dlq_topic_name, partition: 0, payload: "0-#{plain_before + in_transaction + i}" }
         end
       )
+    end
 
+    # Opens a transaction on partition 0 and leaves it open until `#close_open_transaction`. The
+    # block runs inside the transaction and produces its messages. Assigns `@transaction` and
+    # `@transaction_release` for `#close_open_transaction`.
+    def open_transaction_thread
+      release = Queue.new
+      opened = Queue.new
+      # Assign before the thread starts, so a raise inside it still lets `#close_open_transaction`
+      # release and join it instead of failing on a nil queue and leaving the transaction open.
       @transaction_release = release
+
+      @transaction = Thread.new do
+        PRODUCERS.transactional.transaction do
+          yield
+          opened << true
+          release.pop
+        end
+      end
+
+      # End the wait on a timeout or on thread death, so a transaction that never opens fails the
+      # test instead of hanging the suite.
+      raise "the transaction thread died before opening" unless wait_for_opened(opened, @transaction)
+    end
+
+    # Waits up to 30 seconds for the transaction to open, giving up early when the thread dies.
+    # @return [Boolean] true when the transaction opened
+    def wait_for_opened(opened, thread)
+      60.times do
+        return true if opened.pop(timeout: 0.5)
+        return false unless thread.alive?
+      end
+
+      false
     end
 
     def close_open_transaction
@@ -308,28 +330,16 @@ describe_current do
           ]
         )
 
-        release = Queue.new
-        opened = Queue.new
-
-        @transaction = Thread.new do
-          PRODUCERS.transactional.transaction do
-            3.times do |i|
-              PRODUCERS.transactional.produce_sync(
-                topic: dlq_topic_name,
-                partition: 0,
-                payload: "0-#{2 + i}",
-                timestamp: now_ms - 200_000 + i * 100_000
-              )
-            end
-
-            opened << true
-            release.pop
+        open_transaction_thread do
+          3.times do |i|
+            PRODUCERS.transactional.produce_sync(
+              topic: dlq_topic_name,
+              partition: 0,
+              payload: "0-#{2 + i}",
+              timestamp: now_ms - 200_000 + i * 100_000
+            )
           end
         end
-
-        opened.pop
-
-        @transaction_release = release
       end
 
       after { close_open_transaction }
