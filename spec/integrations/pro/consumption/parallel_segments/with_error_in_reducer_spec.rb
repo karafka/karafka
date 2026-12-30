@@ -177,7 +177,14 @@ end
 
 # Start Karafka and wait until we've processed enough messages
 start_karafka_and_wait_until do
-  DT[:consumed_messages].size >= 15
+  # The spec asserts every error message reached segment 0 and that at least 15 messages were
+  # processed. A segment can be assigned and have consumed nothing, so the error keys alone can be
+  # met by segment 0's own messages while segments 1 and 2 have not consumed yet. Wait for both
+  # the error keys and the count the assertions read.
+  error_keys = error_messages.map { |m| m[:key] }
+  consumed_keys = DT[:consumed_messages].map { |m| m[:key] }
+  DT[:consumed_messages].size >= 15 &&
+    error_keys.all? { |key| consumed_keys.include?(key) }
 end
 
 # 1. Verify that reducer errors were captured

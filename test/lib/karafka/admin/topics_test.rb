@@ -249,7 +249,8 @@ describe_current do
         messages = Array.new(10) { |i| { topic: topic_name, payload: i.to_s } }
 
         PRODUCERS.transactional.transaction do
-          PRODUCERS.transactional.produce_many_async(messages)
+          # Sync so the abort cannot leave the transaction open on the broker and fence the producer
+          PRODUCERS.transactional.produce_many_sync(messages)
           raise(WaterDrop::AbortTransaction)
         end
       end
@@ -285,7 +286,8 @@ describe_current do
         messages = Array.new(10) { |i| { topic: topic_name, payload: i.to_s } }
 
         PRODUCERS.transactional.transaction do
-          PRODUCERS.transactional.produce_many_async(messages)
+          # Sync so the abort cannot leave the transaction open on the broker and fence the producer
+          PRODUCERS.transactional.produce_many_sync(messages)
           raise(WaterDrop::AbortTransaction)
         end
       end

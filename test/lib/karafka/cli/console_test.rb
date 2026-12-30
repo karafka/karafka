@@ -11,14 +11,6 @@ describe_current do
 
   describe "#call" do
     context "when running without rails" do
-      let(:cmd) do
-        envs = [
-          "KARAFKA_CONSOLE=true",
-          "IRBRC='#{Karafka.gem_root}/.console_irbrc'"
-        ]
-        "#{envs.join(" ")} bundle exec irb -r #{Karafka.boot_file}"
-      end
-
       before do
         Gem.stubs(:bin_path).with("irb", "irb").returns("/bin/irb")
         info.stubs(:call)
@@ -27,7 +19,17 @@ describe_current do
 
       it "expect to execute irb with boot file required" do
         info.expects(:call)
-        console_cli.expects(:exec).with(cmd)
+        console_cli.expects(:exec).with(
+          {
+            "KARAFKA_CONSOLE" => "true",
+            "IRBRC" => "#{Karafka.gem_root}/.console_irbrc"
+          },
+          "bundle",
+          "exec",
+          "irb",
+          "-r",
+          Karafka.boot_file.to_s
+        )
         console_cli.call
       end
 
@@ -75,10 +77,6 @@ describe_current do
     end
 
     context "when running with rails" do
-      let(:cmd) do
-        "KARAFKA_CONSOLE=true bundle exec rails console"
-      end
-
       before do
         Karafka.stubs(:rails?).returns(true)
         Gem.stubs(:bin_path)
@@ -88,7 +86,13 @@ describe_current do
 
       it "expect to execute rails console" do
         info.expects(:call)
-        console_cli.expects(:exec).with(cmd)
+        console_cli.expects(:exec).with(
+          { "KARAFKA_CONSOLE" => "true" },
+          "bundle",
+          "exec",
+          "rails",
+          "console"
+        )
         console_cli.call
       end
 

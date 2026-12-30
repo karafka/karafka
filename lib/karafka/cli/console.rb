@@ -14,17 +14,35 @@ module Karafka
       private_constant :ERROR_EXIT_CODE
 
       class << self
-        # @return [String] Console executing command for non-Rails setup
+        # @return [Array] env hash followed by argv starting the console for a non-Rails setup
+        # @note Passed to `exec` as env and argv, so no shell parses the paths and they work
+        #   also when the app path contains spaces or special characters
         # @example
-        #   Karafka::Cli::Console.command #=> 'KARAFKA_CONSOLE=true bundle exec irb...'
+        #   Karafka::Cli::Console.console #=> [{ 'KARAFKA_CONSOLE' => 'true', ... }, 'bundle', ...]
         def console
-          "IRBRC='#{Karafka.gem_root}/.console_irbrc' bundle exec irb -r #{Karafka.boot_file}"
+          [
+            {
+              "KARAFKA_CONSOLE" => "true",
+              "IRBRC" => "#{Karafka.gem_root}/.console_irbrc"
+            },
+            "bundle",
+            "exec",
+            "irb",
+            "-r",
+            Karafka.boot_file.to_s
+          ]
         end
 
-        # @return [String] Console executing command for Rails setup
+        # @return [Array] env hash followed by argv starting the console for a Rails setup
         # @note In case of Rails, it has its own console, hence we can just defer to it
         def rails_console
-          "bundle exec rails console"
+          [
+            { "KARAFKA_CONSOLE" => "true" },
+            "bundle",
+            "exec",
+            "rails",
+            "console"
+          ]
         end
       end
 
@@ -41,7 +59,7 @@ module Karafka
 
         command = rails ? self.class.rails_console : self.class.console
 
-        exec "KARAFKA_CONSOLE=true #{command}"
+        exec(*command)
       end
 
       private
