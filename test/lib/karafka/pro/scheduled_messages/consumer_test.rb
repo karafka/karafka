@@ -28,11 +28,11 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-RSpec.describe_current do
-  subject(:consumer) { described_class.new }
+describe_current do
+  let(:consumer) { described_class.new }
 
-  let(:topic) { instance_double(Karafka::Routing::Topic, name: "schedules") }
-  let(:dispatcher) { instance_double(Karafka::Pro::ScheduledMessages::Dispatcher, state: nil) }
+  let(:topic) { stub(name: "schedules").responds_like_instance_of(Karafka::Routing::Topic) }
+  let(:dispatcher) { stub(state: nil).responds_like_instance_of(Karafka::Pro::ScheduledMessages::Dispatcher) }
   let(:dispatched) { [] }
   # Fixed, so the day never ends during the spec
   let(:now) { Time.utc(2026, 1, 15, 12) }
@@ -50,19 +50,17 @@ RSpec.describe_current do
   end
 
   before do
-    allow(Time).to receive(:now).and_return(now)
+    Time.stubs(:now).returns(now)
 
-    allow(Karafka::Pro::ScheduledMessages::Dispatcher).to receive(:new).and_return(dispatcher)
-    allow(dispatcher).to receive(:<<) { |message| dispatched << message }
-    allow(dispatcher).to receive(:flush).and_yield([])
+    Karafka::Pro::ScheduledMessages::Dispatcher.stubs(:new).returns(dispatcher)
+    dispatcher.stubs(:<<).with { |message| dispatched << message }
+    dispatcher.stubs(:flush).yields([])
 
-    allow(consumer).to receive_messages(
-      topic: topic,
-      partition: 1,
-      mark_as_consumed: nil,
-      seek: nil,
-      eofed?: false
-    )
+    consumer.stubs(:topic).returns(topic)
+    consumer.stubs(:partition).returns(1)
+    consumer.stubs(:mark_as_consumed).returns(nil)
+    consumer.stubs(:seek).returns(nil)
+    consumer.stubs(:eofed?).returns(false)
 
     consumer.initialized
     # First run only seeks to the beginning
@@ -93,13 +91,13 @@ RSpec.describe_current do
   end
 
   def consume(*messages)
-    allow(consumer).to receive(:messages).and_return(messages)
+    consumer.stubs(:messages).returns(messages)
     consumer.consume
   end
 
   # Runs dispatch at the end of the day, when everything scheduled for it is due
   def dispatched_offsets
-    allow(Time).to receive(:now).and_return(Time.at(day_end))
+    Time.stubs(:now).returns(Time.at(day_end))
     consumer.tick
     dispatched.map(&:offset)
   end
@@ -113,13 +111,13 @@ RSpec.describe_current do
       end
 
       it "expect to dispatch only the schedules that were not moved" do
-        expect(dispatched_offsets).to eq([11])
+        assert_equal [11], dispatched_offsets
       end
 
       it "expect to dispatch it when it is moved back to today" do
         consume(schedule(13, "key1", today))
 
-        expect(dispatched_offsets).to eq([11, 13])
+        assert_equal [11, 13], dispatched_offsets
       end
     end
 
@@ -134,7 +132,7 @@ RSpec.describe_current do
       end
 
       it "expect to dispatch only the schedules that were not moved" do
-        expect(dispatched_offsets).to eq([11])
+        assert_equal [11], dispatched_offsets
       end
     end
 
@@ -144,7 +142,7 @@ RSpec.describe_current do
         consumer.eofed
       end
 
-      it { expect(dispatched_offsets).to eq([]) }
+      it { assert_equal [], dispatched_offsets }
     end
 
     context "when a schedule is moved from a later day to today" do
@@ -153,7 +151,7 @@ RSpec.describe_current do
         consumer.eofed
       end
 
-      it { expect(dispatched_offsets).to eq([11]) }
+      it { assert_equal [11], dispatched_offsets }
     end
 
     context "when a schedule is moved to the last second of today" do
@@ -163,7 +161,7 @@ RSpec.describe_current do
         consume(schedule(11, "key1", day_end))
       end
 
-      it { expect(dispatched_offsets).to eq([11]) }
+      it { assert_equal [11], dispatched_offsets }
     end
 
     context "when an update is rejected because its epoch was already dispatched" do
@@ -175,7 +173,7 @@ RSpec.describe_current do
       end
 
       it "expect to keep the loaded schedule" do
-        expect(dispatched_offsets).to eq([10])
+        assert_equal [10], dispatched_offsets
       end
     end
   end
