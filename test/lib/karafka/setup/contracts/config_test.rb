@@ -59,6 +59,7 @@ describe_current do
           conductor: 1,
           reset_backoff: 1_000,
           listener_thread_priority: 0,
+          batch_polling: true,
           proxy: {
             query_watermark_offsets: {
               timeout: 100,
@@ -720,6 +721,26 @@ describe_current do
 
       context "when listener_thread_priority is more than 3" do
         before { config[:internal][:connection][:listener_thread_priority] = 4 }
+
+        it { refute_predicate contract.call(config), :success? }
+      end
+    end
+
+    context "when we validate batch_polling" do
+      context "when batch_polling is false" do
+        before { config[:internal][:connection][:batch_polling] = false }
+
+        it { assert_predicate contract.call(config), :success? }
+      end
+
+      context "when batch_polling is nil" do
+        before { config[:internal][:connection][:batch_polling] = nil }
+
+        it { refute_predicate contract.call(config), :success? }
+      end
+
+      context "when batch_polling is not a boolean" do
+        before { config[:internal][:connection][:batch_polling] = 1 }
 
         it { refute_predicate contract.call(config), :success? }
       end

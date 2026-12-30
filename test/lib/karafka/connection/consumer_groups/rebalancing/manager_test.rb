@@ -137,6 +137,73 @@ describe_current do
     end
   end
 
+  describe "#reassigned_partitions" do
+    let(:revoke) do
+      lambda do |tpl|
+        manager.on_rebalance_partitions_revoked(
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_revoked",
+            subscription_group_id: subscription_group_id,
+            tpl: tpl
+          )
+        )
+      end
+    end
+
+    let(:assign) do
+      lambda do |tpl|
+        manager.on_rebalance_partitions_assigned(
+          Karafka::Core::Monitoring::Event.new(
+            "rebalance.partitions_assigned",
+            subscription_group_id: subscription_group_id,
+            tpl: tpl
+          )
+        )
+      end
+    end
+
+    it "expect to have none without a revoke before the assign" do
+      assign.call(partitions)
+      revoke.call(partitions)
+
+      assert_equal({}, manager.reassigned_partitions)
+    end
+
+    it "expect to keep those assigned back when other events follow" do
+      revoke.call("topic_name" => [partition1])
+      assign.call("topic_name" => [partition1, partition2])
+      revoke.call("topic_name" => [partition2])
+      assign.call({})
+
+      assert_equal({ "topic_name" => [1] }, manager.reassigned_partitions)
+    end
+
+    it "expect to have those of several revokes" do
+      revoke.call("topic_name" => [partition1])
+      revoke.call("topic_name" => [partition2])
+      assign.call("topic_name" => [partition1, partition2])
+
+      assert_equal({ "topic_name" => [1, 4] }, manager.reassigned_partitions)
+    end
+
+    it "expect not to have those revoked again" do
+      revoke.call(partitions)
+      assign.call(partitions)
+      revoke.call(partitions)
+
+      assert_equal({ "topic_name" => [] }, manager.reassigned_partitions)
+    end
+
+    it "expect to forget them on clear" do
+      revoke.call(partitions)
+      assign.call(partitions)
+      manager.clear
+      assign.call(partitions)
+
+      assert_equal({}, manager.reassigned_partitions)
+    end
+  end
+
   describe "events mapping" do
     it { assert_same true, NotificationsChecker.valid?(manager) }
   end

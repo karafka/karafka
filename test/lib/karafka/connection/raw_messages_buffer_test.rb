@@ -255,6 +255,58 @@ describe_current do
     end
   end
 
+  describe "#eof?" do
+    let(:fetched) { build(:messages_message) }
+
+    it { assert_same false, buffer.eof? }
+
+    context "when a partition is marked as eof" do
+      before do
+        buffer << build(:messages_message)
+        buffer.eof(fetched.topic, fetched.partition)
+      end
+
+      it { assert_same true, buffer.eof? }
+    end
+
+    context "when a message of the eof partition comes after its eof" do
+      before do
+        buffer.eof(fetched.topic, fetched.partition)
+        buffer << fetched
+      end
+
+      it { assert_same false, buffer.eof? }
+    end
+
+    context "when a later partition stays at eof after the first one is cleared" do
+      before do
+        buffer.eof(fetched.topic, fetched.partition)
+        buffer.eof(fetched.topic, fetched.partition + 1)
+        buffer << fetched
+      end
+
+      it { assert_same true, buffer.eof? }
+    end
+
+    context "when there are many topics and none is at eof" do
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+
+        10.times { |i| buffer << build(:kafka_fetched_message, topic: "topic#{i}") }
+      end
+
+      it "expect not to allocate per topic" do
+        # Warm up, so one-time allocations are not counted
+        buffer.eof?
+
+        before = GC.stat(:total_allocated_objects)
+        buffer.eof?
+
+        assert_operator GC.stat(:total_allocated_objects) - before, :<, 10
+      end
+    end
+  end
+
   describe "#clear" do
     before { buffer << build(:messages_message) }
 

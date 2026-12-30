@@ -41,6 +41,11 @@ module Karafka
 
           attr_reader :assigned_partitions, :revoked_partitions
 
+          # @return [Hash{String => Array<Integer>}] partitions revoked and then assigned back since
+          #   the last `#clear`. Other than `#assigned_partitions`, which holds only the last event,
+          #   it covers all of them, because several rebalances can be served before we get to react
+          attr_reader :reassigned_partitions
+
           private_constant :EMPTY_ARRAY
 
           # @param subscription_group_id [String] subscription group id
@@ -48,6 +53,7 @@ module Karafka
           def initialize(subscription_group_id)
             @assigned_partitions = {}
             @revoked_partitions = {}
+            @reassigned_partitions = {}
             @changed = false
             @active = false
             @subscription_group_id = subscription_group_id
@@ -59,6 +65,7 @@ module Karafka
           def clear
             @assigned_partitions.clear
             @revoked_partitions.clear
+            @reassigned_partitions.clear
             @changed = false
           end
 
@@ -86,6 +93,14 @@ module Karafka
             @active = true
             @assigned_partitions = event[:tpl].to_h.transform_values { |part| part.map(&:partition) }
             @changed = true
+
+            @assigned_partitions.each do |topic, partitions|
+              back = partitions & @revoked_partitions.fetch(topic, EMPTY_ARRAY)
+
+              next if back.empty?
+
+              @reassigned_partitions[topic] = @reassigned_partitions.fetch(topic, EMPTY_ARRAY) | back
+            end
           end
 
           # Callback that kicks in inside of rdkafka, when partitions were revoked.
@@ -101,6 +116,13 @@ module Karafka
             # One poll can serve several rebalance events, so a revoke must not drop an earlier one
             @revoked_partitions = @revoked_partitions.merge(revoked) { |_, before, now| before | now }
             @changed = true
+
+            revoked.each do |topic, partitions|
+              # Taken away again, so no longer assigned back
+              next unless @reassigned_partitions.key?(topic)
+
+              @reassigned_partitions[topic] -= partitions
+            end
           end
         end
       end
