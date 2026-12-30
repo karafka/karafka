@@ -1,10 +1,11 @@
 #!/usr/bin/env ruby
 
 # Waits for multi-broker Kafka cluster to be ready
-# Ensures all 3 brokers are available before running tests
+# Ensures all 3 brokers are available and consumer group offsets can be changed before running tests
 # Usage: bundle exec bin/wait_for_kafka_multi_broker
 
 require 'karafka'
+require_relative 'warm_up_consumer_group_offsets.rb'
 
 brokers = ENV.fetch('KAFKA_BOOTSTRAP_SERVERS', '127.0.0.1:9092,127.0.0.1:9093,127.0.0.1:9094')
 expected_count = ENV.fetch('EXPECTED_BROKERS', '3').to_i
@@ -22,7 +23,7 @@ puts "Waiting for #{expected_count} brokers at #{brokers}..."
 
     if broker_count >= expected_count
       puts "Multi-broker cluster ready with #{broker_count} brokers"
-      exit 0
+      exit(warm_up_consumer_group_offsets(brokers))
     end
 
     puts "Found #{broker_count}/#{expected_count} brokers, waiting..."

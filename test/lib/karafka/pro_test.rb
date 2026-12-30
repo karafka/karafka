@@ -10,7 +10,7 @@ describe_current do
 
   [
     %w[lib karafka pro],
-    %w[spec lib karafka pro],
+    %w[test lib karafka pro],
     %w[spec integrations pro]
   ].flat_map { |path| Dir[Karafka.gem_root.join(*path, "**/*.rb")] }.each do |pro_file|
     context "when checking #{pro_file}" do
