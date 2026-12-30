@@ -487,7 +487,7 @@ describe_current do
       end
 
       it "reads with the custom kafka configuration" do
-        # The same instance the real call would build
+        # A real topics admin, so the reads the copy makes on it work
         topics_admin = Karafka::Admin::Topics.new(
           kafka: { "bootstrap.servers": "127.0.0.1:9092" },
           external_client: nil
@@ -495,7 +495,7 @@ describe_current do
 
         Karafka::Admin::Topics
           .expects(:new)
-          .with(kafka: { "bootstrap.servers": "127.0.0.1:9092" }, external_client: nil)
+          .with { |kafka:, external_client:| kafka == { "bootstrap.servers": "127.0.0.1:9092" } && !external_client.nil? }
           .returns(topics_admin)
 
         admin.copy(dlq_topic_name, target_topic_name: target_topic_name, producer: PRODUCERS.regular)

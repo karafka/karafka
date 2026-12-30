@@ -152,24 +152,27 @@ module Karafka
             Karafka::Errors::InvalidArgumentError
           )
 
-          topics = Karafka::Admin::Topics.new(kafka: @custom_kafka, external_client: @external_client)
+          watermarks = start_offsets = stable_offsets = nil
           producer ||= Karafka.producer
-          partitions ||= topics.info(topic_name).fetch(:partitions).map { |p| p.fetch(:partition_id) }
+          with_admin do |admin|
+            topics = Karafka::Admin::Topics.new(kafka: @custom_kafka, external_client: admin)
+            partitions ||= topics.info(topic_name).fetch(:partitions).map { |p| p.fetch(:partition_id) }
 
-          watermarks = topics.read_watermark_offsets({ topic_name => partitions }).fetch(topic_name)
-          start_offsets = resolve_start_offsets(topics, topic_name, partitions, start_offset)
-          # Read the last stable offset after the high watermarks. On a busy topic the high
-          # watermark grows while the copy runs. Reading the last stable offset first and the high
-          # watermark after it could drop a range whose start is between the two: the messages from
-          # that start to the new high watermark are readable, but the older last stable offset
-          # would sit before them and look like an open transaction holds the start back.
-          latest_specs = partitions.map { |partition| { partition: partition, offset: :latest } }
-          stable_offsets = topics
-            .read_partition_offsets(
-              { topic_name => latest_specs },
-              isolation_level: isolation_level
-            )
-            .to_h { |result| [result.fetch(:partition), result.fetch(:offset)] }
+            watermarks = topics.read_watermark_offsets({ topic_name => partitions }).fetch(topic_name)
+            start_offsets = resolve_start_offsets(topics, topic_name, partitions, start_offset)
+            # Read the last stable offset after the high watermarks. On a busy topic the high
+            # watermark grows while the copy runs. Reading the last stable offset first and the high
+            # watermark after it could drop a range whose start is between the two: the messages from
+            # that start to the new high watermark are readable, but the older last stable offset
+            # would sit before them and look like an open transaction holds the start back.
+            latest_specs = partitions.map { |partition| { partition: partition, offset: :latest } }
+            stable_offsets = topics
+              .read_partition_offsets(
+                { topic_name => latest_specs },
+                isolation_level: isolation_level
+              )
+              .to_h { |result| [result.fetch(:partition), result.fetch(:offset)] }
+          end
           ranges = {}
 
           partitions.each do |partition|

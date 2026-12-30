@@ -29,9 +29,8 @@
 # Contact: contact@karafka.io
 
 # Guards the order of the copy's offset reads: the last stable offset must be read after the high
-# watermarks. This spec produces messages right before the high watermark read. A copy that starts
-# among them copies them; if the last stable offset were read first it would sit below that start,
-# the copy would drop the range, and it would return 0.
+# watermarks. This spec produces messages right before the high watermark read, so a copy that
+# starts among them copies them.
 
 setup_karafka
 
