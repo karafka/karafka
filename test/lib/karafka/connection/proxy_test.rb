@@ -7,6 +7,7 @@ describe_current do
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:wrapped_object) { consumer }
   let(:all_down_error) { Rdkafka::RdkafkaError.new(-187) }
+  let(:destroy_broker_error) { Rdkafka::RdkafkaError.new(-137) }
   let(:calls) { [] }
 
   after { consumer.close }
@@ -57,6 +58,40 @@ describe_current do
         end
 
         assert_match(/all_brokers_down/, error.message)
+        assert_equal 3 + 1, calls.size
+      end
+    end
+
+    context "when a destroy_broker error occurs once" do
+      before do
+        wrapped_object
+          .stubs(:query_watermark_offsets)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+          .then
+          .returns(result)
+      end
+
+      it "retries and returns the result" do
+        assert_equal result, proxy.query_watermark_offsets(topic, partition)
+        assert_equal 2, calls.size
+      end
+    end
+
+    context "when a destroy_broker error keeps occurring" do
+      before do
+        wrapped_object
+          .stubs(:query_watermark_offsets)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+      end
+
+      it "retries up to the max attempts and then raises the same error" do
+        error = assert_raises(Rdkafka::RdkafkaError) do
+          proxy.query_watermark_offsets(topic, partition)
+        end
+
+        assert_match(/destroy_broker/, error.message)
         assert_equal 3 + 1, calls.size
       end
     end
