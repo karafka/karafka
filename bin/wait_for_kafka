@@ -4,15 +4,18 @@
 # Useful in CI where Kafka needs to be fully started before we run any tests
 
 require 'karafka'
+require_relative 'warm_up_consumer_group_offsets.rb'
+
+bootstrap_servers = '127.0.0.1:9092'
 
 Karafka::App.setup do |config|
-  config.kafka[:'bootstrap.servers'] = '127.0.0.1:9092'
+  config.kafka[:'bootstrap.servers'] = bootstrap_servers
 end
 
 60.times do
   begin
-    # Stop if we can connect to the cluster and get info
-    exit if Karafka::Admin.cluster_info
+    # Stop if we can connect to the cluster, get info and change consumer group offsets
+    exit(warm_up_consumer_group_offsets(bootstrap_servers)) if Karafka::Admin.cluster_info
   rescue Rdkafka::RdkafkaError
     puts "Kafka not available, retrying..."
     sleep(1)

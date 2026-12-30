@@ -190,7 +190,12 @@ end
 
 # Start Karafka and wait until we've processed enough messages
 start_karafka_and_wait_until do
-  DT[:consumed_messages].size >= 15
+  # The spec asserts every error message reached segment 0. A segment can be assigned and have
+  # consumed nothing, so a bare count can be met by the normal messages alone. Wait until all
+  # the error payloads the assertions read have been consumed.
+  error_payloads = error_messages.map { |m| m[:payload] }
+  consumed_payloads = DT[:consumed_messages].map { |m| m[:payload] }
+  error_payloads.all? { |payload| consumed_payloads.include?(payload) }
 end
 
 # 1. Verify that partitioner errors were captured
