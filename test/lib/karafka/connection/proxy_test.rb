@@ -179,6 +179,22 @@ describe_current do
         assert_equal 3 + 1, calls.size
       end
     end
+
+    context "when a destroy_broker error occurs once" do
+      before do
+        wrapped_object
+          .stubs(:list_offsets)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+          .then
+          .returns(handle)
+      end
+
+      it "retries and returns the offsets" do
+        assert_equal offsets, proxy.read_partition_offsets(specs)
+        assert_equal 2, calls.size
+      end
+    end
   end
 
   describe "#offsets_for_times" do
@@ -208,6 +224,22 @@ describe_current do
         assert_equal 3 + 1, calls.size
       end
     end
+
+    context "when a destroy_broker error occurs once" do
+      before do
+        wrapped_object
+          .stubs(:offsets_for_times)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+          .then
+          .returns(result)
+      end
+
+      it "retries and returns the result" do
+        assert_equal result, proxy.offsets_for_times(tpl)
+        assert_equal 2, calls.size
+      end
+    end
   end
 
   describe "#committed" do
@@ -234,6 +266,22 @@ describe_current do
 
         assert_match(/all_brokers_down/, error.message)
         assert_equal 3 + 1, calls.size
+      end
+    end
+
+    context "when a destroy_broker error occurs once" do
+      before do
+        wrapped_object
+          .stubs(:committed)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+          .then
+          .returns(result)
+      end
+
+      it "retries and returns the result" do
+        assert_equal result, proxy.committed
+        assert_equal 2, calls.size
       end
     end
   end
@@ -379,6 +427,22 @@ describe_current do
       end
     end
 
+    context "when a destroy_broker error occurs once" do
+      before do
+        wrapped_object
+          .stubs(:commit)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+          .then
+          .returns(true)
+      end
+
+      it "retries and returns true" do
+        assert_same true, proxy.commit_offsets
+        assert_equal 2, calls.size
+      end
+    end
+
     context "when another RdkafkaError occurs" do
       let(:other_error) { Rdkafka::RdkafkaError.new(13) }
 
@@ -388,6 +452,63 @@ describe_current do
 
       it "raises the error" do
         assert_raises(Rdkafka::RdkafkaError) { proxy.commit_offsets }
+      end
+    end
+  end
+
+  describe "#lag" do
+    let(:tpl) { mock("tpl") }
+    let(:result) { mock("result") }
+
+    before do
+      wrapped_object.stubs(:lag).with(tpl, 5_000).returns(result)
+    end
+
+    it "expect to delegate to the wrapped object" do
+      assert_equal result, proxy.lag(tpl)
+    end
+
+    context "when a destroy_broker error occurs once" do
+      before do
+        wrapped_object
+          .stubs(:lag)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+          .then
+          .returns(result)
+      end
+
+      it "retries and returns the result" do
+        assert_equal result, proxy.lag(tpl)
+        assert_equal 2, calls.size
+      end
+    end
+  end
+
+  describe "#metadata" do
+    let(:result) { mock("result") }
+
+    before do
+      wrapped_object.stubs(:metadata).with(nil, 10_000).returns(result)
+    end
+
+    it "expect to delegate to the wrapped object" do
+      assert_equal result, proxy.metadata
+    end
+
+    context "when a destroy_broker error occurs once" do
+      before do
+        wrapped_object
+          .stubs(:metadata)
+          .with { |*args| calls << args }
+          .raises(destroy_broker_error)
+          .then
+          .returns(result)
+      end
+
+      it "retries and returns the result" do
+        assert_equal result, proxy.metadata
+        assert_equal 2, calls.size
       end
     end
   end
