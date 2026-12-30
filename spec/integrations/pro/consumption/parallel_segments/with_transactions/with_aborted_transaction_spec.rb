@@ -111,9 +111,6 @@ class Consumer < Karafka::BaseConsumer
         }
       end
     end
-
-    # Increment counter to help terminate the test
-    DT[:batches_processed] << 1
   end
 end
 
@@ -179,16 +176,20 @@ segment0_abort << {
 Karafka::App.producer.produce_many_sync(segment0_normal + segment1_normal)
 Karafka::App.producer.produce_many_sync(segment0_abort)
 
-# Start Karafka and wait for a fixed number of batches to be processed
+# Start Karafka and wait until every normal message is received and the abort is seen
 start_karafka_and_wait_until do
-  # Wait for EITHER enough batches OR we've seen what we need
-  received_abort = DT[:aborted].size >= 1
-  processed_normal = DT[:normal_processed].size >= 1
-  enough_batches = DT[:batches_processed].size >= (
-    segment0_normal.size + segment1_normal.size + segment0_abort.size
-  )
+  # The assertions read every normal payload and the abort, and need both segments to have
+  # processed a normal batch. A segment can be assigned and have consumed nothing, and a batch
+  # boundary is not something to rely on, so wait for all the payloads the assertions read.
+  received_payloads = DT[:received].map { |r| r[:payload] }
+  normal_seen = (segment0_normal + segment1_normal).all? do |message|
+    received_payloads.include?(message[:payload])
+  end
+  abort_seen = !DT[:aborted].empty?
+  normal_each = DT[:normal_processed].any? { |r| r[:segment_id].zero? } &&
+    DT[:normal_processed].any? { |r| r[:segment_id] == 1 }
 
-  (received_abort && processed_normal) || enough_batches
+  normal_seen && abort_seen && normal_each
 end
 
 # 1. Verify we've received both normal and abort messages
