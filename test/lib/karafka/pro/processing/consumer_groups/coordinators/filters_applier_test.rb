@@ -410,9 +410,9 @@ describe_current do
 
           applier.apply!(batch)
 
-          expect(batch).to be_empty
-          expect(applier.action).to eq(:skip)
-          expect(applier.cursor).to be_nil
+          assert_empty batch
+          assert_equal :skip, applier.action
+          assert_nil applier.cursor
         end
 
         fresh = Array.new(5) do |i|
@@ -421,8 +421,8 @@ describe_current do
 
         applier.apply!(fresh)
 
-        expect(fresh.map(&:offset)).to eq((30..34).to_a)
-        expect(applier.action).to eq(:skip)
+        assert_equal (30..34).to_a, fresh.map(&:offset)
+        assert_equal :skip, applier.action
       end
     end
   end
@@ -448,9 +448,9 @@ describe_current do
 
         applier.apply!(batch)
 
-        expect(batch).to be_empty
-        expect(applier.action).to eq(:pause)
-        expect(applier.cursor.offset).to eq(0)
+        assert_empty batch
+        assert_equal :pause, applier.action
+        assert_equal 0, applier.cursor.offset
 
         refetched = Array.new(10) do |i|
           build(:messages_message, offset: i, timestamp: Time.now.utc - 2)
@@ -458,9 +458,9 @@ describe_current do
 
         applier.apply!(refetched)
 
-        expect(refetched.map(&:offset)).to eq((0..4).to_a)
-        expect(applier.cursor.offset).to eq(5)
-        expect(applier.action).to eq(:pause)
+        assert_equal (0..4).to_a, refetched.map(&:offset)
+        assert_equal 5, applier.cursor.offset
+        assert_equal :pause, applier.action
       end
     end
   end
@@ -481,7 +481,7 @@ describe_current do
       let(:tracker) { Karafka::Processing::ConsumerGroups::InlineInsights::Tracker }
 
       it "expect held messages to use the throttle limit only once, after the insights arrive" do
-        allow(tracker).to receive(:find).and_return({})
+        tracker.stubs(:find).returns({})
 
         batch = Array.new(10) do |i|
           build(:messages_message, offset: i)
@@ -489,11 +489,11 @@ describe_current do
 
         applier.apply!(batch)
 
-        expect(batch).to be_empty
-        expect(applier.action).to eq(:pause)
-        expect(applier.cursor.offset).to eq(0)
+        assert_empty batch
+        assert_equal :pause, applier.action
+        assert_equal 0, applier.cursor.offset
 
-        allow(tracker).to receive(:find).and_return(rand => rand)
+        tracker.stubs(:find).returns(rand => rand)
 
         refetched = Array.new(10) do |i|
           build(:messages_message, offset: i)
@@ -501,9 +501,9 @@ describe_current do
 
         applier.apply!(refetched)
 
-        expect(refetched.map(&:offset)).to eq((0..4).to_a)
-        expect(applier.cursor.offset).to eq(5)
-        expect(applier.action).to eq(:pause)
+        assert_equal (0..4).to_a, refetched.map(&:offset)
+        assert_equal 5, applier.cursor.offset
+        assert_equal :pause, applier.action
       end
     end
   end
@@ -533,9 +533,9 @@ describe_current do
 
         applier.apply!(batch)
 
-        expect(batch.map(&:offset)).to eq([1])
-        expect(applier.cursor.offset).to eq(2)
-        expect(applier.action).to eq(:pause)
+        assert_equal [1], batch.map(&:offset)
+        assert_equal 2, applier.cursor.offset
+        assert_equal :pause, applier.action
       end
     end
   end

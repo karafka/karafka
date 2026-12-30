@@ -57,7 +57,7 @@ describe_current do
       before { topic.throttle(limit: 100) }
 
       it "expect to register exactly one filtering factory" do
-        expect(topic.filtering.factories.size).to eq(1)
+        assert_equal 1, topic.filtering.factories.size
       end
     end
 
@@ -68,7 +68,7 @@ describe_current do
       end
 
       it "expect to register only one filtering factory" do
-        expect(topic.filtering.factories.size).to eq(1)
+        assert_equal 1, topic.filtering.factories.size
       end
     end
   end

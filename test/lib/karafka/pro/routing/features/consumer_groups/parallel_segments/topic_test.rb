@@ -29,8 +29,6 @@
 # Contact: contact@karafka.io
 
 describe_current do
-  let(:filter_calls) { [] }
-
   let(:consumer_group) { build(:routing_consumer_group) }
 
   let(:base_topic_class) do
@@ -97,8 +95,8 @@ describe_current do
       topic.filtering.register(:later_segment, :segment)
       topic.filtering.register(:eligibility, :eligibility)
 
-      expect(topic.filtering.factories.first).to eq(builder)
-      expect(topic.filtering.factories.last(2)).to eq(%i[later_segment eligibility])
+      assert_equal builder, topic.filtering.factories.first
+      assert_equal %i[later_segment eligibility], topic.filtering.factories.last(2)
     end
 
     context "when manual offset management is enabled" do

@@ -221,7 +221,7 @@ describe_current do
 
       cases.each do |description, (dsl, expected_names)|
         context "when #{description}" do
-          subject(:config) { topic.filtering }
+          let(:config) { topic.filtering }
 
           before do
             builder.draw do
@@ -246,14 +246,14 @@ describe_current do
               user2: Hash
             }
 
-            expect(config.filters(topic, 2).map(&:class)).to eq(classes.values_at(*expected_names))
+            assert_equal classes.values_at(*expected_names), config.filters(topic, 2).map(&:class)
           end
         end
       end
     end
 
     context "when parallel segments are used and throttle is declared before expire_in" do
-      subject(:config) { topic.filtering }
+      let(:config) { topic.filtering }
 
       let(:builder) { Karafka::App.config.internal.routing.builder.class.new }
       let(:topic) { builder.first.topics.first }
@@ -275,18 +275,16 @@ describe_current do
       after { builder.clear }
 
       it "expect the throttler to run after the segments filter and the expirer" do
-        expect(config.filters(topic, 2).map(&:class)).to eq(
-          [
-            Karafka::Pro::Processing::ConsumerGroups::ParallelSegments::Filters::Default,
-            Karafka::Pro::Processing::ConsumerGroups::Filters::Expirer,
-            Karafka::Pro::Processing::ConsumerGroups::Filters::Throttler
-          ]
-        )
+        assert_equal [
+          Karafka::Pro::Processing::ConsumerGroups::ParallelSegments::Filters::Default,
+          Karafka::Pro::Processing::ConsumerGroups::Filters::Expirer,
+          Karafka::Pro::Processing::ConsumerGroups::Filters::Throttler
+        ], config.filters(topic, 2).map(&:class)
       end
     end
 
     context "when expire_in comes from routing defaults and throttle from the topic block" do
-      subject(:config) { topic.filtering }
+      let(:config) { topic.filtering }
 
       let(:topic) { Karafka::App.routes.first.topics.first }
 
@@ -308,12 +306,10 @@ describe_current do
       after { Karafka::App.routes.clear }
 
       it "expect the expirer to run before the throttler" do
-        expect(config.filters(topic, 2).map(&:class)).to eq(
-          [
-            Karafka::Pro::Processing::ConsumerGroups::Filters::Expirer,
-            Karafka::Pro::Processing::ConsumerGroups::Filters::Throttler
-          ]
-        )
+        assert_equal [
+          Karafka::Pro::Processing::ConsumerGroups::Filters::Expirer,
+          Karafka::Pro::Processing::ConsumerGroups::Filters::Throttler
+        ], config.filters(topic, 2).map(&:class)
       end
     end
   end
@@ -328,7 +324,7 @@ describe_current do
         config.register(:segments, :segment)
       end
 
-      it { expect(config.factories).to eq(%i[segments expirer throttler]) }
+      it { assert_equal %i[segments expirer throttler], config.factories }
     end
 
     context "when factories are registered from the first stage to the last" do
@@ -338,7 +334,7 @@ describe_current do
         config.register(:throttler, :limit)
       end
 
-      it { expect(config.factories).to eq(%i[segments expirer throttler]) }
+      it { assert_equal %i[segments expirer throttler], config.factories }
     end
 
     context "when many factories are registered in the same stages" do
@@ -351,7 +347,7 @@ describe_current do
       end
 
       it "expect to keep the declaration order within each stage" do
-        expect(config.factories).to eq(%i[expirer delayer insights throttler1 throttler2])
+        assert_equal %i[expirer delayer insights throttler1 throttler2], config.factories
       end
     end
 
@@ -366,9 +362,7 @@ describe_current do
       end
 
       it "expect not to move them and to insert right before the later stage" do
-        expect(config.factories).to eq(
-          %i[custom1 expirer custom2 delayer throttler custom3]
-        )
+        assert_equal %i[custom1 expirer custom2 delayer throttler custom3], config.factories
       end
     end
 
@@ -378,7 +372,7 @@ describe_current do
         config.register(:expirer, :eligibility)
       end
 
-      it { expect(config.factories).to eq(%i[custom expirer]) }
+      it { assert_equal %i[custom expirer], config.factories }
     end
 
     context "when a custom factory is equal to a registered one" do
@@ -392,16 +386,17 @@ describe_current do
       end
 
       it "expect not to treat the custom one as staged" do
-        expect(config.factories).to eq([custom, :expirer, registered])
+        assert_equal [custom, :expirer, registered], config.factories
       end
     end
 
     context "when the stage is unknown" do
       it "expect to raise and not to add the factory" do
-        expect { config.register(:expirer, :unknown) }
-          .to raise_error(Karafka::Errors::UnsupportedCaseError, "unknown")
+        error = assert_raises(Karafka::Errors::UnsupportedCaseError) { config.register(:expirer, :unknown) }
 
-        expect(config.factories).to be_empty
+        assert_equal "unknown", error.message
+
+        assert_empty config.factories
       end
     end
   end
