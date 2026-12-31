@@ -203,9 +203,9 @@ describe_current do
 
   context "when the clock is ms-aligned and a message is exactly ttl old" do
     # Rounding to ns keeps a ms-aligned border where it is. `ceil(3)` would move it up a ms on
-    # JRuby and expire the message. For a ttl that is not an exact binary fraction, ns rounding
-    # also drops the Float error of `ttl / 1_000.to_f`, so the message stays where the unrounded
-    # border dropped it.
+    # JRuby and expire the message. On MRI, for some ttls that are not an exact binary fraction
+    # (e.g. 300 ms), ns rounding also drops the Float error of `ttl / 1_000.to_f`, so the
+    # message stays where that error made the unrounded border drop it.
     before { Time.stubs(:now).returns(Time.at(1_753_910_400, 905_000).utc) }
 
     context "when the ttl is an exact fraction of a second" do
@@ -240,6 +240,28 @@ describe_current do
 
         assert_same false, expirer.applied?
       end
+    end
+  end
+
+  context "when the clock is 1 ns past a whole ms" do
+    # The border rounding has to keep the ns: rounding to us would move the border down to the
+    # whole ms and keep this expired message
+    let(:expirer) { described_class.new(1_100, topic, 0) }
+
+    before { Time.stubs(:now).returns(Time.at(1_753_910_400, 123_000_001, :nsec).utc) }
+
+    let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 23_000).utc)] }
+
+    it "expect to filter" do
+      expirer.apply!(messages)
+
+      assert_empty messages
+    end
+
+    it "expect to apply" do
+      expirer.apply!(messages)
+
+      assert_same true, expirer.applied?
     end
   end
 end
