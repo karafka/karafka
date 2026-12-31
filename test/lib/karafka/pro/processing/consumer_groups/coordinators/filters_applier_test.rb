@@ -385,4 +385,158 @@ describe_current do
       assert_equal :mark_as_consumed, applier.marking_method
     end
   end
+
+  {
+    "throttle is declared before expire_in" => lambda do
+      throttle(limit: 5, interval: 60_000)
+      expire_in(60_000)
+    end,
+    "expire_in is declared before throttle" => lambda do
+      expire_in(60_000)
+      throttle(limit: 5, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and a backlog of expired messages arrives" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+
+      it "expect expired batches to skip and fresh messages to pass the throttle limit" do
+        old = Time.now.utc - 3_600
+
+        3.times do |batch_index|
+          batch = Array.new(10) do |i|
+            build(:messages_message, offset: batch_index * 10 + i, timestamp: old)
+          end
+
+          applier.apply!(batch)
+
+          assert_empty batch
+          assert_equal :skip, applier.action
+          assert_nil applier.cursor
+        end
+
+        fresh = Array.new(5) do |i|
+          build(:messages_message, offset: 30 + i, timestamp: Time.now.utc)
+        end
+
+        applier.apply!(fresh)
+
+        assert_equal (30..34).to_a, fresh.map(&:offset)
+        assert_equal :skip, applier.action
+      end
+    end
+  end
+
+  {
+    "throttle is declared before delay_by" => lambda do
+      throttle(limit: 5, interval: 60_000)
+      delay_by(1_000)
+    end,
+    "delay_by is declared before throttle" => lambda do
+      delay_by(1_000)
+      throttle(limit: 5, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and all the messages are too young" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+
+      it "expect held messages to use the throttle limit only once, after the delay" do
+        batch = Array.new(10) do |i|
+          build(:messages_message, offset: i, timestamp: Time.now.utc)
+        end
+
+        applier.apply!(batch)
+
+        assert_empty batch
+        assert_equal :pause, applier.action
+        assert_equal 0, applier.cursor.offset
+
+        refetched = Array.new(10) do |i|
+          build(:messages_message, offset: i, timestamp: Time.now.utc - 2)
+        end
+
+        applier.apply!(refetched)
+
+        assert_equal (0..4).to_a, refetched.map(&:offset)
+        assert_equal 5, applier.cursor.offset
+        assert_equal :pause, applier.action
+      end
+    end
+  end
+
+  {
+    "throttle is declared before required inline insights" => lambda do
+      throttle(limit: 5, interval: 60_000)
+      inline_insights(required: true)
+    end,
+    "required inline insights are declared before throttle" => lambda do
+      inline_insights(required: true)
+      throttle(limit: 5, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and the insights arrive only after the first batch" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+      let(:tracker) { Karafka::Processing::ConsumerGroups::InlineInsights::Tracker }
+
+      it "expect held messages to use the throttle limit only once, after the insights arrive" do
+        tracker.stubs(:find).returns({})
+
+        batch = Array.new(10) do |i|
+          build(:messages_message, offset: i)
+        end
+
+        applier.apply!(batch)
+
+        assert_empty batch
+        assert_equal :pause, applier.action
+        assert_equal 0, applier.cursor.offset
+
+        tracker.stubs(:find).returns(rand => rand)
+
+        refetched = Array.new(10) do |i|
+          build(:messages_message, offset: i)
+        end
+
+        applier.apply!(refetched)
+
+        assert_equal (0..4).to_a, refetched.map(&:offset)
+        assert_equal 5, applier.cursor.offset
+        assert_equal :pause, applier.action
+      end
+    end
+  end
+
+  {
+    "throttle is declared before expire_in and delay_by" => lambda do
+      throttle(limit: 1, interval: 60_000)
+      expire_in(60_000)
+      delay_by(1_000)
+    end,
+    "expire_in and delay_by are declared before throttle" => lambda do
+      delay_by(1_000)
+      expire_in(60_000)
+      throttle(limit: 1, interval: 60_000)
+    end
+  }.each do |description, dsl|
+    context "when #{description} and a batch mixes expired, ready and too young messages" do
+      let(:routed_topic) { build(:routing_topic).tap { |topic| topic.instance_exec(&dsl) } }
+      let(:factories) { routed_topic.filtering.factories }
+
+      it "expect only the ready message to pass and the too young one to set the cursor" do
+        batch = [
+          build(:messages_message, offset: 0, timestamp: Time.now.utc - 3_600),
+          build(:messages_message, offset: 1, timestamp: Time.now.utc - 2),
+          build(:messages_message, offset: 2, timestamp: Time.now.utc)
+        ]
+
+        applier.apply!(batch)
+
+        assert_equal [1], batch.map(&:offset)
+        assert_equal 2, applier.cursor.offset
+        assert_equal :pause, applier.action
+      end
+    end
+  end
 end
