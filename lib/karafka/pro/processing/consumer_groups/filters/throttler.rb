@@ -60,7 +60,7 @@ module Karafka
               @applied = false
               @cursor = nil
               @time = monotonic_now
-              @requests.delete_if { |timestamp, _| timestamp < (@time - @interval) }
+              @requests.delete_if { |timestamp, _| timestamp <= (@time - @interval) }
               values = @requests.values.sum
               accepted = 0
 
@@ -77,7 +77,9 @@ module Karafka
                 false
               end
 
-              @requests[@time] += accepted
+              # An entry that accepted nothing frees no slot, so it must never be the oldest entry
+              # that #timeout waits on.
+              @requests[@time] += accepted if accepted.positive?
             end
 
             # @return [Symbol] action to take upon throttler reaching certain state
@@ -92,7 +94,8 @@ module Karafka
             # @return [Integer] minimum number of milliseconds to wait before getting more messages
             #   so we are no longer throttled and so we can process at least one message
             def timeout
-              timeout = @interval - (monotonic_now - @time)
+              oldest = @requests.keys.first || @time
+              timeout = oldest + @interval - monotonic_now
               [timeout, 0].max
             end
           end

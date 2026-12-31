@@ -117,4 +117,153 @@ describe_current do
 
     it { assert_equal 100, throttler.timeout }
   end
+
+  describe "#timeout with a window filled by batches at different times" do
+    let(:max_messages) { 5 }
+    let(:interval) { 1_000 }
+
+    before do
+      throttler.stubs(:monotonic_now).returns(0)
+      throttler.apply!(%w[a b c])
+      throttler.stubs(:monotonic_now).returns(900)
+      throttler.apply!(%w[d e f])
+    end
+
+    it "waits only until the oldest batch leaves the window" do
+      assert_equal 100, throttler.timeout
+    end
+
+    it "pauses and points the cursor at the first refused message" do
+      assert_equal :pause, throttler.action
+      assert_equal "f", throttler.cursor
+    end
+
+    it "still pauses just before the oldest batch leaves" do
+      throttler.stubs(:monotonic_now).returns(999)
+      assert_equal 1, throttler.timeout
+      assert_equal :pause, throttler.action
+    end
+
+    it "seeks once the oldest batch has left the window" do
+      throttler.stubs(:monotonic_now).returns(1_000)
+      assert_equal 0, throttler.timeout
+      assert_equal :seek, throttler.action
+    end
+
+    it "never returns a negative timeout" do
+      throttler.stubs(:monotonic_now).returns(5_000)
+      assert_equal 0, throttler.timeout
+    end
+  end
+
+  describe "#apply! when the oldest batch leaves the window at the wake-up time" do
+    let(:max_messages) { 5 }
+    let(:interval) { 1_000 }
+
+    before do
+      throttler.stubs(:monotonic_now).returns(0)
+      throttler.apply!(%w[a b c])
+      throttler.stubs(:monotonic_now).returns(900)
+      throttler.apply!(%w[d e f])
+    end
+
+    it "accepts nothing one millisecond before the oldest batch leaves" do
+      throttler.stubs(:monotonic_now).returns(999)
+      messages = %w[g h i]
+      throttler.apply!(messages)
+      assert_empty messages
+    end
+
+    it "accepts the freed slots once the oldest batch has left" do
+      throttler.stubs(:monotonic_now).returns(1_000)
+      messages = %w[g h i]
+      throttler.apply!(messages)
+      assert_equal %w[g h i], messages
+    end
+  end
+
+  describe "#timeout when a later batch is refused in full" do
+    let(:max_messages) { 5 }
+    let(:interval) { 1_000 }
+
+    before do
+      throttler.stubs(:monotonic_now).returns(0)
+      throttler.apply!(Array.new(5) { "msg" })
+      throttler.stubs(:monotonic_now).returns(400)
+      throttler.apply!(["late"])
+    end
+
+    it "waits until the oldest batch leaves, not a full interval" do
+      assert_equal 600, throttler.timeout
+    end
+  end
+
+  describe "#timeout when a poll accepts no message" do
+    let(:max_messages) { 5 }
+    let(:interval) { 1_000 }
+
+    before do
+      throttler.stubs(:monotonic_now).returns(0)
+      throttler.apply!([])
+      throttler.stubs(:monotonic_now).returns(100)
+      throttler.apply!(Array.new(6) { "msg" })
+    end
+
+    it "does not wait on the poll that accepted nothing" do
+      assert_equal 1_000, throttler.timeout
+    end
+  end
+
+  describe "#timeout when the limit is zero" do
+    let(:throttler) { described_class.new(0, 100) }
+
+    before do
+      throttler.stubs(:monotonic_now).returns(0)
+      throttler.apply!(["msg"])
+    end
+
+    it "pauses for a full interval" do
+      assert_equal 100, throttler.timeout
+      assert_equal :pause, throttler.action
+    end
+  end
+
+  describe "#timeout keeps the limit across many pauses" do
+    let(:max_messages) { 5 }
+    let(:interval) { 1_000 }
+
+    it "never lets any window accept more than the limit and pauses more than once" do
+      now = 0
+      next_offset = 0
+      total = 40
+      sizes = [1, 4, 2, 3]
+      log = []
+      pauses = 0
+
+      200.times do |i|
+        break if next_offset >= total
+
+        size = [sizes[i % sizes.size], total - next_offset].min
+        batch = (next_offset...(next_offset + size)).to_a
+        throttler.stubs(:monotonic_now).returns(now)
+        throttler.apply!(batch)
+        accepted = size - batch.size
+        next_offset += accepted
+        log << [now, accepted]
+        next unless throttler.applied?
+
+        pauses += 1 if throttler.action == :pause
+        now += throttler.timeout + 5
+      end
+
+      log.each do |(from, _)|
+        window = log
+          .select { |(ts, _)| ts >= from && ts < from + interval }
+          .sum { |(_, count)| count }
+        assert_operator window, :<=, max_messages
+      end
+
+      assert_operator pauses, :>, 1
+    end
+  end
 end
