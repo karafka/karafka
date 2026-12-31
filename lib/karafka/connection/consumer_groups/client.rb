@@ -690,27 +690,9 @@ module Karafka
           # blocking events from being handled.
           poll_tick = [timeout, tick_interval].min
 
-          result = kafka.poll(poll_tick)
-
-          # If we've got a message, we can return it
-          return result if result
-
-          time_poll.checkpoint
-
-          # We need to check if we have used all the allocated time as depending on the outcome, the
-          # batch loop behavior will differ. Using all time means, that we had nothing to do as no
-          # messages were present but if we did not exceed total time, it means we can still try
-          # polling again as we are withing user expected max wait time
-          used = remaining - time_poll.remaining
-
-          # In case we did not use enough time, it means that an internal event occured that means
-          # that something has changed without messages being published. For example a rebalance.
-          # In cases like this we finish early as well
-          return nil if used < poll_tick
-
-          # If we did not exceed total time allocated, it means that we finished because of the
-          # tick interval time limitations and not because time run out without any data
-          time_poll.exceeded? ? nil : :tick_time
+          # If we've got a message, we can return it. There is no explicit `return` here on purpose:
+          # in a method with a `rescue`, Ruby 4.1 allocates an object each time one is executed
+          kafka.poll(poll_tick) || empty_poll_result(time_poll, remaining, poll_tick)
         rescue Rdkafka::RdkafkaError => e
           decision = @poll_error_classifier.call(e, app_running: Karafka::App.running?)
 
@@ -750,6 +732,32 @@ module Karafka
           # poll may not only return message but also can run callbacks and if they changed,
           # despite the errors we need to delegate to the other app parts
           @rebalance_manager.changed? ? nil : retry
+        end
+
+        # Establishes the outcome of a single poll that ended without a message
+        #
+        # @param time_poll [TimeTrackers::Poll] time tracker of the current poll
+        # @param remaining [Numeric] time that remained before the poll
+        # @param poll_tick [Integer] timeout that was used for the poll
+        # @return [nil, Symbol] nil if there is no more time or the poll ended early, `:tick_time`
+        #   if only the tick interval was exceeded
+        def empty_poll_result(time_poll, remaining, poll_tick)
+          time_poll.checkpoint
+
+          # We need to check if we have used all the allocated time as depending on the outcome, the
+          # batch loop behavior will differ. Using all time means, that we had nothing to do as no
+          # messages were present but if we did not exceed total time, it means we can still try
+          # polling again as we are withing user expected max wait time
+          used = remaining - time_poll.remaining
+
+          # In case we did not use enough time, it means that an internal event occured that means
+          # that something has changed without messages being published. For example a rebalance.
+          # In cases like this we finish early as well
+          return nil if used < poll_tick
+
+          # If we did not exceed total time allocated, it means that we finished because of the
+          # tick interval time limitations and not because time run out without any data
+          time_poll.exceeded? ? nil : :tick_time
         end
 
         # Builds a new rdkafka consumer instance based on the subscription group configuration

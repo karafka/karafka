@@ -75,7 +75,13 @@ module Karafka
               balanced: Distributors::Balanced
             }.freeze
 
-            private_constant :DistributorConfig, :DISTRIBUTORS
+            # What the distributors and the batch stats need from a message
+            Entry = Struct.new(:key, :offset)
+
+            # Entries of one batch. `failed` is true once the partitioner raised for one of them
+            Batch = Struct.new(:entries, :failed)
+
+            private_constant :DistributorConfig, :DISTRIBUTORS, :Entry, :Batch
 
             # @param concurrency [Integer] number of virtual partitions (max partitions) to
             #   estimate for. Defaults to `Karafka::App.config.concurrency`. Below 2 nothing is
@@ -91,6 +97,10 @@ module Karafka
             # @param sample_size [Integer] number of most recent messages to sample per partition.
             #   Defaults to `consumer_groups.virtual_partitions.estimator.sample_size`.
             # @param details [Boolean] should the result also include per-batch details
+            # @param balanced_comparison [Boolean] should a `:consistent` estimate also run the
+            #   `:balanced` distribution to compare their speedups. When `false`, the balanced
+            #   speedups in the result are `nil`. The `:balanced` distribution has nothing to
+            #   compare, so they are always `nil` there.
             # @raise [Karafka::Errors::InvalidConfigurationError] when settings are invalid
             def initialize(
               concurrency: Karafka::App.config.concurrency,
@@ -99,7 +109,8 @@ module Karafka
               distribution: Karafka::App.config.consumer_groups.virtual_partitions.estimator.distribution,
               batch_size: Karafka::App.config.max_messages,
               sample_size: Karafka::App.config.consumer_groups.virtual_partitions.estimator.sample_size,
-              details: false
+              details: false,
+              balanced_comparison: true
             )
               Contracts::Estimator.new.validate!(
                 {
@@ -109,7 +120,8 @@ module Karafka
                   distribution: distribution,
                   batch_size: batch_size,
                   sample_size: sample_size,
-                  details: details
+                  details: details,
+                  balanced_comparison: balanced_comparison
                 }
               )
 
@@ -119,6 +131,7 @@ module Karafka
               @batch_size = batch_size
               @sample_size = sample_size
               @distributor_class = DISTRIBUTORS.fetch(distribution)
+              @compare_balanced = balanced_comparison && distribution == :consistent
               @result_builder = ResultBuilder.new(
                 settings: {
                   concurrency: concurrency,
@@ -132,7 +145,9 @@ module Karafka
               )
             end
 
-            # Reads the most recent messages of the topic partitions and estimates them
+            # Reads the most recent messages of the topic partitions and estimates them. It keeps
+            # only the key and the offset of each message, so the partitioner runs as messages are
+            # read.
             #
             # @param topic_name [String] name of the topic
             # @param partitions [Array<Integer>, nil] partitions to sample. All when `nil`.
@@ -142,7 +157,7 @@ module Karafka
             def call(topic_name, partitions: nil, target_file: nil)
               partitions ||= (0...Karafka::Admin.topic_info(topic_name).fetch(:partition_count)).to_a
 
-              buffers = partitions.to_h { |partition| [partition, []] }
+              buffers = partitions.to_h { |partition| [partition, Batch.new([], false)] }
               partitions_batches = partitions.to_h { |partition| [partition, []] }
 
               iterator = Karafka::Pro::Iterator.new(
@@ -154,16 +169,16 @@ module Karafka
               iterator.each do |message|
                 partition = message.partition
                 buffer = buffers[partition]
-                buffer << message
+                add_entry(buffer, message)
 
-                next if buffer.size < @batch_size
+                next if buffer.entries.size < @batch_size
 
                 partitions_batches[partition] << analyze_batch(buffer)
-                buffers[partition] = []
+                buffers[partition] = Batch.new([], false)
               end
 
               buffers.each do |partition, buffer|
-                partitions_batches[partition] << analyze_batch(buffer) unless buffer.empty?
+                partitions_batches[partition] << analyze_batch(buffer) unless buffer.entries.empty?
               end
 
               save(@result_builder.call(topic_name, partitions_batches), target_file)
@@ -180,7 +195,7 @@ module Karafka
                 partition_messages
                   .sort_by(&:offset)
                   .each_slice(@batch_size)
-                  .map { |batch| analyze_batch(batch) }
+                  .map { |batch_messages| analyze_batch(build_batch(batch_messages)) }
               end
 
               save(@result_builder.call(messages.first&.topic, partitions_batches), target_file)
@@ -197,47 +212,70 @@ module Karafka
               result
             end
 
-            # Runs one batch through the distributor the way the real processing does
+            # @param messages [Array<Karafka::Messages::Message>] messages of one batch
+            # @return [Batch]
+            def build_batch(messages)
+              batch = Batch.new([], false)
+              messages.each { |message| add_entry(batch, message) }
+              batch
+            end
+
+            # Adds the key and the offset of the message to the batch. Once the partitioner raises,
+            # it does not run for the rest of the batch, as in the real processing.
             #
-            # @param batch [Array<Karafka::Messages::Message>]
-            # @return [Hash] batch stats
-            def analyze_batch(batch)
-              collapsed = false
-              balanced_groups = nil
+            # @param batch [Batch]
+            # @param message [Karafka::Messages::Message]
+            def add_entry(batch, message)
+              key = nil
 
               begin
-                keys = batch.to_h { |message| [message, @partitioner.call(message)] }
-
-                if @concurrency > 1
-                  # Reuses the computed keys, so the partitioner runs once per message
-                  config = DistributorConfig.new(keys.method(:fetch), @reducer, @concurrency)
-                  groups = @distributor_class.new(config).call(batch)
-
-                  if @distributor_class == Distributors::Consistent
-                    balanced_groups = Distributors::Balanced.new(config).call(batch)
-                  end
-                else
-                  groups = { 0 => batch }
-                end
+                key = @partitioner.call(message) unless batch.failed
               rescue
-                collapsed = @concurrency > 1
-                keys = {}
-                groups = { 0 => batch }
+                batch.failed = true
               end
 
-              size = batch.size
+              # A key cut from the payload can share its memory and keep the whole payload alive.
+              # `#dup` would still share it, `+` always copies.
+              key += "" if key.instance_of?(String)
+
+              batch.entries << Entry.new(key, message.offset)
+            end
+
+            # Runs one batch through the distributor the way the real processing does
+            #
+            # @param batch [Batch]
+            # @return [Hash] batch stats
+            def analyze_batch(batch)
+              entries = batch.entries
+              failed = batch.failed
+              balanced_groups = nil
+
+              if @concurrency > 1 && !failed
+                begin
+                  config = DistributorConfig.new(:key.to_proc, @reducer, @concurrency)
+                  groups = @distributor_class.new(config).call(entries)
+                  balanced_groups = Distributors::Balanced.new(config).call(entries) if @compare_balanced
+                rescue
+                  failed = true
+                end
+              end
+
+              groups = { 0 => entries } if failed || @concurrency == 1
+              keys = failed ? [] : entries.map(&:key)
+
+              size = entries.size
               sizes = groups.each_value.map(&:size).sort!.reverse!
               largest = sizes.first
               active_vps = sizes.size
               speedup = speedup(size, largest)
 
               {
-                first_offset: batch.first.offset,
-                last_offset: batch.last.offset,
+                first_offset: entries.first.offset,
+                last_offset: entries.last.offset,
                 messages: size,
-                collapsed: collapsed,
-                unique_keys: keys.each_value.uniq.size,
-                null_keys: keys.each_value.count(nil),
+                collapsed: failed && @concurrency > 1,
+                unique_keys: keys.uniq.size,
+                null_keys: keys.count(nil),
                 active_vps: active_vps,
                 group_sizes: sizes,
                 utilization: [active_vps * 100.0 / @concurrency, 100.0].min,

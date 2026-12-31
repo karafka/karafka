@@ -52,6 +52,25 @@ describe_current do
         assert_same true, topic.throttling.active?
       end
     end
+
+    context "when we use throttling with a limit" do
+      before { topic.throttle(limit: 100) }
+
+      it "expect to register exactly one filtering factory" do
+        assert_equal 1, topic.filtering.factories.size
+      end
+    end
+
+    context "when we use throttling with a limit twice" do
+      before do
+        topic.throttle(limit: 100)
+        topic.throttle(limit: 50)
+      end
+
+      it "expect to register only one filtering factory" do
+        assert_equal 1, topic.filtering.factories.size
+      end
+    end
   end
 
   describe "#throttling?" do
