@@ -11,7 +11,6 @@ gem "rake"
 # Since some of those are only needed for some specs, they should never be required automatically
 group :integrations, :test do
   gem "fugit", require: false
-  gem "rspec", require: false
   gem "stringio"
   gem "warning"
 end
@@ -20,6 +19,7 @@ group :integrations do
   gem "activejob", require: false
   gem "karafka-testing", ">= 2.6.2", require: false
   gem "karafka-web", ">= 1.0.0.rc2", require: false
+  gem "rspec", require: false
 end
 
 group :test do

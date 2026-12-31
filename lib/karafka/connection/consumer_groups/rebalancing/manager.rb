@@ -17,9 +17,8 @@ module Karafka
         # @note It only tracks the state. Removing messages impacted by a rebalance from the buffer
         #   is the responsibility of the `BufferCleaner`
         #
-        # @note It does not subscribe itself to the instrumentation pipeline. The rebalance callback
-        #   of the client that creates it calls it directly, before the rebalance events reach user
-        #   subscribers
+        # @note It does not subscribe itself to the instrumentation pipeline. The client that
+        #   creates it does that
         #
         # @note Since this does not happen really often, we try to stick with same objects for the
         #   empty states most of the time, so we don't create many objects during the manager life
@@ -32,9 +31,8 @@ module Karafka
         # @note For cooperative-sticky `#assigned_partitions` holds only the recently assigned
         #   partitions, not all the partitions that are owned
         #
-        # @note We have to have the `subscription_group_id` reference because each rebalance event
-        #   payload carries the subscription group it belongs to and we track changes only for the
-        #   subscription group of the client that created this manager
+        # @note We have to have the `subscription_group_id` reference because we have a global
+        #   pipeline for notifications and we need to track changes only for our subscription group
         class Manager
           # Empty array for internal usage not to create new objects
           EMPTY_ARRAY = [].freeze

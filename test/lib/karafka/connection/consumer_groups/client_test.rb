@@ -8,7 +8,9 @@ describe_current do
 
   describe "rebalance events handling" do
     let(:listeners) { [] }
-    let(:other_client) { described_class.new(subscription_group, -> { true }) }
+    let(:other_client) do
+      described_class.new(build(:routing_subscription_group), -> { true })
+    end
     let(:tpl) do
       Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
     end
@@ -61,24 +63,6 @@ describe_current do
         assert_equal 2, listeners.size
         assert_equal 1, listeners.uniq.size
       end
-    end
-  end
-
-  describe "monitor subscriptions" do
-    let(:rebalance_events) { %w[rebalance.partitions_assigned rebalance.partitions_revoked] }
-
-    it "expect not to subscribe the internal rebalance handlers to the monitor" do
-      before = rebalance_events.to_h do |event|
-        [event, Karafka.monitor.listeners.fetch(event, []).size]
-      end
-
-      described_class.new(subscription_group, -> { true })
-
-      after = rebalance_events.to_h do |event|
-        [event, Karafka.monitor.listeners.fetch(event, []).size]
-      end
-
-      assert_equal before, after
     end
   end
 
