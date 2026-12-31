@@ -19,6 +19,7 @@ module Karafka
       # leader to a given set of partitions. Usually goes away after a retry
       RETRYABLE_DEFAULT_ERRORS = %i[
         all_brokers_down
+        destroy_broker
         timed_out
         transport
         network_exception
