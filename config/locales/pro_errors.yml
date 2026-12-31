@@ -185,6 +185,7 @@ en:
       partitioner_format: 'must respond to #call when given'
       reducer_format: 'must respond to #call when given'
       details_format: must be true or false
+      balanced_comparison_format: must be true or false
 
     virtual_partitions_estimator_report:
       format_version_missing: must be present. Generate the report again with this Karafka version

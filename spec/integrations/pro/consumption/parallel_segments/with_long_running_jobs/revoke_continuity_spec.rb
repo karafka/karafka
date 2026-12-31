@@ -170,9 +170,13 @@ end
 
 # Start Karafka and wait for everything to complete
 start_karafka_and_wait_until do
-  # Wait until producer is done and we've detected revocation
+  # Wait until the producer is done, revocation is detected, and every segment has processed a
+  # message (asserted below). A segment can be assigned and have consumed nothing, so the
+  # producer and revocation alone do not prove all three segments took part.
+  processed_segments = DT[:processed].map { |p| p[:segment_id] }.uniq
   !DT[:producer_done].empty? &&
-    (!DT[:revoked_events].empty? || !DT[:revoked_called].empty?)
+    (!DT[:revoked_events].empty? || !DT[:revoked_called].empty?) &&
+    (0..2).all? { |segment| processed_segments.include?(segment) }
 end
 
 # Ensure producer thread is cleaned up

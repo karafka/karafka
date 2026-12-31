@@ -105,7 +105,13 @@ end
 Karafka::App.producer.produce_many_sync(combined)
 
 start_karafka_and_wait_until do
-  DT[0].size >= 10 && DT[1].size >= 10
+  # Segments 0 and 1 consume their messages; segment 2 filters everything but must still be
+  # assigned and mark its offset all the way to the end of the topic (its lag is asserted to be
+  # zero below). A segment can be assigned and have consumed nothing, and it can commit a partial
+  # batch, so wait for segment 2's offset to reach the total message count, not just a positive one.
+  total_messages = group0_messages.size + group1_messages.size
+  DT[0].size >= 10 && DT[1].size >= 10 &&
+    fetch_next_offset(DT.topic, group_id: "#{DT.group}-parallel-2") >= total_messages
 end
 
 # Verify group 0 and 1 received their messages

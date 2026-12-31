@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # This integration spec illustrates the all the basic ACL flows.
-# Detailed ACL API specs are in the unit RSpec specs.
+# Detailed ACL API specs are in the unit tests.
 
 setup_karafka
 

@@ -173,12 +173,23 @@ start_karafka_and_wait_until do
     @produced_second_batch = true
   end
 
-  # Wait until both batches are processed or error occurred
   next false unless @produced_second_batch
   next false unless DT[:errors].any? || DT[:processed].size >= 25
   next false unless DT.key?(:post_trigger)
-  next false unless DT[:processed].any? do |_key, segment, payload|
-    segment == 0 && payload.start_with?("second-batch")
+
+  # Each assertion below reads one segment's consumption. A segment can be assigned and still
+  # have consumed nothing, so the wait must see every segment the assertions read: stopping on
+  # the first segment to recover would end the run before the slower segments consume.
+  required = [
+    [0, "second-batch"],
+    [1, "first-batch"],
+    [1, "second-batch"],
+    [2, "first-batch"],
+    [2, "second-batch"]
+  ]
+
+  next false unless required.all? do |segment, prefix|
+    DT[:processed].any? { |_key, seg, payload| seg == segment && payload.start_with?(prefix) }
   end
 
   true
