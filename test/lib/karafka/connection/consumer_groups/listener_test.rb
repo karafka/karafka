@@ -79,8 +79,7 @@ describe_current do
     let(:callback) do
       Karafka::Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
         subscription_group,
-        client.id,
-        [client.rebalance_manager]
+        client.id
       )
     end
     let(:consumed) { [] }

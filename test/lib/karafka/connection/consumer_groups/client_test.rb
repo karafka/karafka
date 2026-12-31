@@ -8,7 +8,9 @@ describe_current do
 
   describe "rebalance events handling" do
     let(:listeners) { [] }
-    let(:other_client) { described_class.new(subscription_group, -> { true }) }
+    let(:other_client) do
+      described_class.new(build(:routing_subscription_group), -> { true })
+    end
     let(:tpl) do
       Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
     end
@@ -61,24 +63,6 @@ describe_current do
         assert_equal 2, listeners.size
         assert_equal 1, listeners.uniq.size
       end
-    end
-  end
-
-  describe "monitor subscriptions" do
-    let(:rebalance_events) { %w[rebalance.partitions_assigned rebalance.partitions_revoked] }
-
-    it "expect not to subscribe the internal rebalance handlers to the monitor" do
-      before = rebalance_events.to_h do |event|
-        [event, Karafka.monitor.listeners.fetch(event, []).size]
-      end
-
-      described_class.new(subscription_group, -> { true })
-
-      after = rebalance_events.to_h do |event|
-        [event, Karafka.monitor.listeners.fetch(event, []).size]
-      end
-
-      assert_equal before, after
     end
   end
 
@@ -659,6 +643,38 @@ describe_current do
 
           assert_equal 3, client.batch_poll.size
         end
+      end
+    end
+  end
+
+  describe "#poll" do
+    context "when messages are available" do
+      let(:polled) { Object.new }
+      let(:kafka) { Struct.new(:polled) { def poll(_timeout) = polled }.new(polled) }
+
+      let(:allocated) do
+        # Warm up, so one-time allocations are not counted
+        10.times { client.send(:poll, 1_000) }
+
+        before = GC.stat(:total_allocated_objects)
+        100.times { client.send(:poll, 1_000) }
+        GC.stat(:total_allocated_objects) - before
+      end
+
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+
+        # Not a Mocha stub, as those allocate on each call
+        client.instance_variable_set(:@kafka, kafka)
+      end
+
+      it "expect to return the message" do
+        assert_same polled, client.send(:poll, 1_000)
+      end
+
+      # Ruby 4.1 allocates on an executed `return` in a method with a `rescue`
+      it "expect to allocate only the time tracker per message" do
+        assert_operator allocated, :<, 150
       end
     end
   end

@@ -39,7 +39,8 @@ describe_current do
       distribution: :consistent,
       partitioner: nil,
       reducer: nil,
-      details: false
+      details: false,
+      balanced_comparison: true
     }
   end
 
@@ -104,6 +105,12 @@ describe_current do
 
   context "when details is not a boolean" do
     before { config[:details] = "yes" }
+
+    it { refute_predicate contract.call(config), :success? }
+  end
+
+  context "when balanced_comparison is not a boolean" do
+    before { config[:balanced_comparison] = "yes" }
 
     it { refute_predicate contract.call(config), :success? }
   end
