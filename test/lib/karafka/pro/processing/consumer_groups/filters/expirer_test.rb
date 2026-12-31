@@ -191,12 +191,24 @@ describe_current do
         GC.stat(:total_allocated_objects) - before
       end
 
+      # A whole-second ttl has a border with no subsecond, so apply! then costs only what reading
+      # each message's timestamp and iterating cost on this Ruby. The rounded fractional border must
+      # not add a per-message allocation on top of that.
+      let(:whole_second_allocated) do
+        whole = described_class.new(1_000, topic, 0)
+        whole.apply!(messages.dup)
+
+        before = GC.stat(:total_allocated_objects)
+        whole.apply!(messages.dup)
+        GC.stat(:total_allocated_objects) - before
+      end
+
       before do
         skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
       end
 
       it "expect not to allocate per message" do
-        assert_operator allocated, :<, 500
+        assert_operator allocated, :<, whole_second_allocated + 500
       end
     end
   end
