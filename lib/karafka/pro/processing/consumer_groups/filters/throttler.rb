@@ -104,9 +104,13 @@ module Karafka
             end
 
             # @return [Integer] minimum number of milliseconds to wait before getting more messages
-            #   so we are no longer throttled and so we can process at least one message
+            #   so we are no longer throttled and so we can process at least one message. The wait
+            #   is never shorter than a tenth of the interval counted from the last filtering run.
             def timeout
-              timeout = @oldest + @interval - monotonic_now
+              # Each wake-up makes librdkafka fetch the partition again, so slots that free up
+              # close together are used in one wake-up instead of one wake-up each.
+              timeout = [@oldest + @interval, @time + @interval / 10].max - monotonic_now
+
               [timeout, 0].max
             end
           end

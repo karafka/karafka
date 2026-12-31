@@ -99,7 +99,7 @@ end
 time_taken = Time.now.to_f - started_at
 
 # Throttling (5 per 5s) forces the retried batches to spread over at least 20s; without it the
-# run would finish in the ~4s of the two crash sleeps.
+# run would finish in a few seconds.
 assert time_taken > 20
 
 pre_collapse_index = DT[:flow].index(&:last) - 1

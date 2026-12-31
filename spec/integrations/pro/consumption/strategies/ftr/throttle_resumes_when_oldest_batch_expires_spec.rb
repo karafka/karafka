@@ -29,8 +29,9 @@
 # Contact: contact@karafka.io
 
 # A throttled partition must resume once the oldest batch in the window leaves it, not a full
-# interval after the latest batch. Here the first batch is well inside the window when the second
-# one is refused, so the pause is the time left until the first batch ages out, not the interval.
+# interval after the latest batch, but never earlier than a tenth of the interval after the last
+# filtering run. Here the first batch is well inside the window when the second one is refused:
+# the oldest batch ages out long after that minimum, so it decides the pause.
 
 setup_karafka
 
