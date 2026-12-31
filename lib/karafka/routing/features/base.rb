@@ -158,7 +158,8 @@ module Karafka
               # Ensures that Pro components are only used when we operate in Pro mode. The list
               # is built from every loaded subclass, so it would pick up Pro features whenever they
               # happen to be loaded; Pro features subclass a Pro base, so outside of Pro mode we
-              # keep only the direct subclasses. Zeitwerk does not load them unless Pro is on.
+              # keep only the direct subclasses. A present license loads them at require time,
+              # before setup turns `Karafka.pro?` on, so they can be loaded while it is still off.
               .reject { |klass| Karafka.pro? ? false : klass.superclass != self }
               .sort_by(&:to_s)
           end
