@@ -29,26 +29,18 @@
 # Contact: contact@karafka.io
 
 describe_current do
-  let(:filter_calls) { [] }
-
   let(:consumer_group) { build(:routing_consumer_group) }
 
   let(:base_topic_class) do
     Class.new(build(:routing_topic).class) do
       attr_writer :manual_offset_management
 
-      attr_reader :builder
-
       def manual_offset_management?
         @manual_offset_management
       end
 
-      # Override filter to avoid double calls and track the builder
-      alias_method :original_filter, :filter
-
-      def filter(builder)
-        @builder = builder
-        original_filter(builder)
+      def builder
+        filtering.factories.first
       end
     end
   end
@@ -87,22 +79,25 @@ describe_current do
     let(:mom_enabled) { false }
 
     it "does not add any filters" do
-      # We use a spy for the topic so we can check if filter is called
-      topic_spy = stub_everything.responds_like_instance_of(base_topic_class)
-      topic_class.stubs(:new).returns(topic_spy)
-      topic_spy.stubs(:filter).with { |*args| filter_calls << args }
-      topic_spy.stubs(:manual_offset_management?).returns(mom_enabled)
+      topic = topic_class.new("test", consumer_group)
 
-      # Create new topic
-      topic_class.new("test", consumer_group)
-
-      # Verify filter wasn't called
-      assert_equal [], filter_calls
+      assert_empty topic.filtering.factories
     end
   end
 
   context "when parallel segments are enabled" do
     let(:parallel_segments_enabled) { true }
+
+    it "registers the filter in the segment stage" do
+      topic = topic_class.new("test", consumer_group)
+      builder = topic.builder
+
+      topic.filtering.register(:later_segment, :segment)
+      topic.filtering.register(:eligibility, :eligibility)
+
+      assert_equal builder, topic.filtering.factories.first
+      assert_equal %i[later_segment eligibility], topic.filtering.factories.last(2)
+    end
 
     context "when manual offset management is enabled" do
       let(:mom_enabled) { true }

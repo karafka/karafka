@@ -56,7 +56,7 @@ module Karafka
                       Pro::Processing::ConsumerGroups::Filters::Expirer.new(ttl, topic, partition)
                     end
 
-                    filter(factory)
+                    filtering.register(factory, :eligibility)
                   end
 
                   config
