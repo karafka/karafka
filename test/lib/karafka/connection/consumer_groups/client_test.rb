@@ -6,31 +6,62 @@ describe_current do
   let(:subscription_group) { build(:routing_subscription_group) }
   let(:calls) { Hash.new { |hash, name| hash[name] = [] } }
 
-  describe "rebalance events subscriptions" do
-    let(:buffer) { client.instance_variable_get(:@buffer) }
-    let(:tpl) { { "topic_name" => [Rdkafka::Consumer::Partition.new(1, "topic_name")] } }
-
-    before do
-      buffer << build(:kafka_fetched_message, topic: "topic_name", partition: 1, offset: 5)
+  describe "rebalance events handling" do
+    let(:listeners) { [] }
+    let(:other_client) do
+      described_class.new(build(:routing_subscription_group), -> { true })
+    end
+    let(:tpl) do
+      Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
     end
 
-    %w[assigned revoked].each do |type|
-      context "when partitions are #{type}" do
-        before do
-          Karafka.monitor.instrument(
-            "rebalance.partitions_#{type}",
-            subscription_group_id: subscription_group.id,
-            tpl: tpl
-          )
-        end
+    before do
+      Rdkafka::Config.any_instance.stubs(:consumer_rebalance_listener=).with do |listener|
+        listeners << listener
+      end
 
-        it "expect to track the change and to clean the buffer" do
-          assert_equal(
-            { "topic_name" => [1] },
-            client.rebalance_manager.public_send(:"#{type}_partitions")
-          )
-          assert_equal 0, buffer.size
-        end
+      client.events_poll
+      other_client
+    end
+
+    after do
+      client.stop
+      other_client.stop
+    end
+
+    describe "#on_partitions_assigned" do
+      before { listeners.first.on_partitions_assigned(tpl) }
+
+      it "expect to track the change on this client" do
+        assert_equal({ "topic_name" => [1] }, client.rebalance_manager.assigned_partitions)
+      end
+
+      it "expect not to track it on another client manager" do
+        assert_empty other_client.rebalance_manager.assigned_partitions
+      end
+    end
+
+    describe "#on_partitions_revoked" do
+      before { listeners.first.on_partitions_revoked(tpl) }
+
+      it "expect to track the change on this client" do
+        assert_equal({ "topic_name" => [1] }, client.rebalance_manager.revoked_partitions)
+      end
+
+      it "expect not to track it on another client manager" do
+        assert_empty other_client.rebalance_manager.revoked_partitions
+      end
+    end
+
+    describe "on a client reset" do
+      before do
+        client.reset
+        client.events_poll
+      end
+
+      it "expect to hand the same rebalance listener to the rebuilt consumer" do
+        assert_equal 2, listeners.size
+        assert_equal 1, listeners.uniq.size
       end
     end
   end
@@ -495,8 +526,11 @@ describe_current do
       let(:assign_and_return) do
         lambda do |result|
           client.rebalance_manager.on_rebalance_partitions_assigned(
-            subscription_group_id: subscription_group.id,
-            tpl: tpl
+            Karafka::Core::Monitoring::Event.new(
+              "rebalance.partitions_assigned",
+              subscription_group_id: subscription_group.id,
+              tpl: tpl
+            )
           )
 
           result
@@ -571,8 +605,11 @@ describe_current do
           stub_polls(
             lambda do
               client.rebalance_manager.on_rebalance_partitions_revoked(
-                subscription_group_id: subscription_group.id,
-                tpl: tpl
+                Karafka::Core::Monitoring::Event.new(
+                  "rebalance.partitions_revoked",
+                  subscription_group_id: subscription_group.id,
+                  tpl: tpl
+                )
               )
 
               nil
@@ -606,6 +643,38 @@ describe_current do
 
           assert_equal 3, client.batch_poll.size
         end
+      end
+    end
+  end
+
+  describe "#poll" do
+    context "when messages are available" do
+      let(:polled) { Object.new }
+      let(:kafka) { Struct.new(:polled) { def poll(_timeout) = polled }.new(polled) }
+
+      let(:allocated) do
+        # Warm up, so one-time allocations are not counted
+        10.times { client.send(:poll, 1_000) }
+
+        before = GC.stat(:total_allocated_objects)
+        100.times { client.send(:poll, 1_000) }
+        GC.stat(:total_allocated_objects) - before
+      end
+
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+
+        # Not a Mocha stub, as those allocate on each call
+        client.instance_variable_set(:@kafka, kafka)
+      end
+
+      it "expect to return the message" do
+        assert_same polled, client.send(:poll, 1_000)
+      end
+
+      # Ruby 4.1 allocates on an executed `return` in a method with a `rescue`
+      it "expect to allocate only the time tracker per message" do
+        assert_operator allocated, :<, 150
       end
     end
   end

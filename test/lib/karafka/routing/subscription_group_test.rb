@@ -100,8 +100,6 @@ describe_current do
     end
 
     context "when cooperative-sticky mode when client.id was configured directly" do
-      let(:time_now) { 1_721_306_083.6994138 }
-      let(:hex) { "5708a73b9df92ee41059ab3ce6a06020" }
       let(:client_id) { group.kafka[:"client.id"] }
 
       let(:topic) do
@@ -115,14 +113,26 @@ describe_current do
         )
       end
 
-      before do
-        # Minitest names its failure diff Tempfile with Time.now.strftime, so this has to be a Time
-        Time.stubs(:now).returns(Time.at(time_now))
-        SecureRandom.stubs(:hex).returns(hex)
+      it "expect to use the directly configured client.id" do
+        assert_equal "test", client_id
+      end
+    end
+
+    context "when cooperative-sticky mode when client.id is not set" do
+      let(:client_id) { group.kafka[:"client.id"] }
+
+      let(:topic) do
+        build(
+          :routing_topic,
+          kafka: {
+            "bootstrap.servers": "kafka://kafka:9092",
+            "partition.assignment.strategy": "cooperative-sticky"
+          }
+        )
       end
 
-      it "expect to not to use the dynamic format" do
-        assert_equal "test", client_id
+      it "expect to use the config client.id" do
+        assert_equal Karafka::App.config.client_id, client_id
       end
     end
 
@@ -139,7 +149,7 @@ describe_current do
         )
       end
 
-      it "expect to use the dynamic format that mitigates librdkafka rebalance bug" do
+      it "expect to use the config client.id" do
         assert_equal Karafka::App.config.client_id, client_id
       end
     end
@@ -212,6 +222,17 @@ describe_current do
         {
           "bootstrap.servers": "kafka://kafka:9092",
           "group.protocol": "consumer"
+        }
+      end
+
+      it { assert_same false, group.eager_rebalance? }
+    end
+
+    context "when the KIP-848 consumer protocol is configured with uppercase letters" do
+      let(:kafka) do
+        {
+          "bootstrap.servers": "kafka://kafka:9092",
+          "group.protocol": "CONSUMER"
         }
       end
 

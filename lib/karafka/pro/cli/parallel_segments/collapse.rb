@@ -102,6 +102,10 @@ module Karafka
 
               topics.each do |topic_name, partitions|
                 partitions.each do |partition_id, offset|
+                  # A segment with no committed offset reads as -1. Skip it so the lowest offset
+                  # that exists wins. When no segment has an offset, the partition is left alone.
+                  next if offset.negative?
+
                   current_lowest_offset = collapse[topic_name][partition_id]
 
                   next if current_lowest_offset && current_lowest_offset < offset
