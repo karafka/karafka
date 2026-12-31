@@ -183,56 +183,6 @@ describe_current do
       end
     end
 
-    context "when the oldest batch leaves before the minimum pause ends" do
-      let(:max_messages) { 5 }
-      let(:interval) { 1_000 }
-
-      before do
-        throttler.stubs(:monotonic_now).returns(0)
-        throttler.apply!(%w[a b c])
-        throttler.stubs(:monotonic_now).returns(975)
-        throttler.apply!(%w[d e f])
-      end
-
-      it "waits for the minimum pause, not until the oldest batch leaves" do
-        assert_equal 50, throttler.timeout
-      end
-
-      it "still pauses while the minimum pause is not over" do
-        throttler.stubs(:monotonic_now).returns(1_000)
-        assert_equal 25, throttler.timeout
-        assert_equal :pause, throttler.action
-      end
-
-      it "pauses one millisecond before the minimum pause ends" do
-        throttler.stubs(:monotonic_now).returns(1_024)
-        assert_equal 1, throttler.timeout
-        assert_equal :pause, throttler.action
-      end
-
-      it "seeks once the minimum pause is over" do
-        throttler.stubs(:monotonic_now).returns(1_025)
-        assert_equal 0, throttler.timeout
-        assert_equal :seek, throttler.action
-      end
-    end
-
-    context "when the oldest batch leaves just after the minimum pause ends" do
-      let(:max_messages) { 5 }
-      let(:interval) { 1_000 }
-
-      before do
-        throttler.stubs(:monotonic_now).returns(0)
-        throttler.apply!(%w[a b c])
-        throttler.stubs(:monotonic_now).returns(949)
-        throttler.apply!(%w[d e f])
-      end
-
-      it "waits until the oldest batch leaves, not just for the minimum pause" do
-        assert_equal 51, throttler.timeout
-      end
-    end
-
     context "when several batches are kept and only one message is refused" do
       let(:max_messages) { 5 }
       let(:interval) { 1_000 }
