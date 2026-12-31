@@ -1045,6 +1045,18 @@ describe_current do
         assert_equal({ cg_id => { topic_name => { 0 => 3 } } }, results)
         assert_includes list_calls, [cg_id, { require_stable_offsets: false }]
       end
+
+      it "keeps the isolation level for the lifetime of the instance" do
+        instance.read_committed_offsets(cg_id)
+
+        # A fresh read of the config would now ask for stable offsets; the cached level must not
+        # follow it.
+        described_class.stubs(:app_kafka).returns({ "isolation.level": "read_committed" })
+        instance.read_committed_offsets(cg_id)
+
+        assert_equal 2, list_calls.size
+        assert_equal 2, list_calls.count([cg_id, { require_stable_offsets: false }])
+      end
     end
 
     context "when fetching the committed offsets fails with a non-transient error" do
