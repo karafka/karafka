@@ -370,6 +370,35 @@ describe_current do
       end
     end
 
+    context "when a transaction marker is right before the last stable offset" do
+      before do
+        PRODUCERS.transactional.transaction do
+          PRODUCERS.transactional.produce_many_sync(
+            Array.new(3) { |i| { topic: dlq_topic_name, partition: 0, payload: "0-#{i}" } }
+          )
+        end
+
+        open_transaction_thread do
+          2.times do |i|
+            PRODUCERS.transactional.produce_sync(
+              topic: dlq_topic_name, partition: 0, payload: "open-#{i}"
+            )
+          end
+        end
+      end
+
+      after { close_open_transaction }
+
+      it "copies the committed messages and returns at once" do
+        # The commit marker lands at offset 3, so the last stable offset is 4 and the open
+        # transaction holds it there. The range ends at 4, just past the marker, so the copy reads
+        # the three committed messages and stops without waiting for the open transaction.
+        assert_equal 3, bounded_copy(target_topic_name: target_topic_name, partitions: [0])
+
+        assert_equal %w[0-0 0-1 0-2], target_messages.map(&:raw_payload)
+      end
+    end
+
     context "when the transaction around the start offset was aborted" do
       before do
         PRODUCERS.regular.produce_many_sync(
@@ -426,7 +455,6 @@ describe_current do
             target_topic_name: target_topic_name,
             partitions: [0],
             start_offset: 12,
-            end_offset: 20,
             producer: PRODUCERS.regular
           )
         end

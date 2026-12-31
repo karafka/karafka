@@ -90,8 +90,9 @@ module Karafka
         #   partition. Defaults to the first available message. An offset below the low watermark
         #   starts at the low watermark
         # @param end_offset [Integer, nil] offset (exclusive) until which to copy in each partition.
-        #   When nil, the high watermark offset at the time of the call is used, so messages
-        #   that land in the dead letter queue during the copy are not copied
+        #   When nil, or above it, the copy ends at the last stable offset at the time of the call.
+        #   That is the high watermark with `read_uncommitted` or without open transactions, so
+        #   messages that land in the dead letter queue during the copy are not copied
         # @param producer [WaterDrop::Producer, nil] producer to dispatch with. `Karafka.producer`
         #   when nil. Required when the admin uses a custom `kafka` configuration, as
         #   `Karafka.producer` dispatches to the app cluster
@@ -152,41 +153,25 @@ module Karafka
             Karafka::Errors::InvalidArgumentError
           )
 
-          watermarks = start_offsets = stable_offsets = nil
+          low_offsets = start_offsets = stable_offsets = nil
           producer ||= Karafka.producer
           with_admin do |admin|
             topics = Karafka::Admin::Topics.new(kafka: @custom_kafka, external_client: admin)
             partitions ||= topics.info(topic_name).fetch(:partitions).map { |p| p.fetch(:partition_id) }
 
-            watermarks = topics.read_watermark_offsets({ topic_name => partitions }).fetch(topic_name)
+            low_offsets = partition_offsets(topics, topic_name, partitions, :earliest)
             start_offsets = resolve_start_offsets(topics, topic_name, partitions, start_offset)
-            # Read the last stable offset after the high watermarks. On a busy topic the high
-            # watermark grows while the copy runs. Reading the last stable offset first and the high
-            # watermark after it could drop a range whose start is between the two: the messages from
-            # that start to the new high watermark are readable, but the older last stable offset
-            # would sit before them and look like an open transaction holds the start back.
-            latest_specs = partitions.map { |partition| { partition: partition, offset: :latest } }
-            stable_offsets = topics
-              .read_partition_offsets(
-                { topic_name => latest_specs },
-                isolation_level: isolation_level
-              )
-              .to_h { |result| [result.fetch(:partition), result.fetch(:offset)] }
+            stable_offsets = partition_offsets(topics, topic_name, partitions, :latest, level: isolation_level)
           end
           ranges = {}
 
           partitions.each do |partition|
-            low_offset, high_offset = watermarks.fetch(partition)
-            first_offset = [start_offsets.fetch(partition) || high_offset, low_offset].max
-            last_offset = end_offset ? [end_offset, high_offset].min : high_offset
+            low_offset = low_offsets.fetch(partition)
             stable_offset = stable_offsets.fetch(partition)
+            first_offset = [start_offsets.fetch(partition) || stable_offset, low_offset].max
+            last_offset = end_offset ? [end_offset, stable_offset].min : stable_offset
 
-            # Drop a range that starts at or past the last stable offset. A start past it would make
-            # the iterator wait for the open transaction that holds the last stable offset back, and
-            # a start at it has no committed message to read, so both copy 0 and return at once.
-            next unless first_offset < last_offset && first_offset < stable_offset
-
-            ranges[partition] = [first_offset, last_offset]
+            ranges[partition] = [first_offset, last_offset] if first_offset < last_offset
           end
 
           return 0 if ranges.empty?
@@ -206,11 +191,26 @@ module Karafka
           return partitions.to_h { |partition| [partition, start_offset] } if start_offset.is_a?(Integer)
 
           timestamp = (start_offset.to_f * 1_000).to_i
-          specs = partitions.map { |partition| { partition: partition, offset: timestamp } }
+
+          partition_offsets(topics, topic_name, partitions, timestamp)
+            .transform_values { |offset| offset.negative? ? nil : offset }
+        end
+
+        # Reads one offset for each of the given partitions in a single request
+        #
+        # @param topics [Karafka::Admin::Topics] topics admin to read with
+        # @param topic_name [String] topic name
+        # @param partitions [Array<Integer>] partitions to read
+        # @param offset [Integer, Symbol] offset to read for each partition: `:earliest`, `:latest`
+        #   or a timestamp in milliseconds
+        # @param level [Integer, nil] isolation level to read with. The reader's default when nil
+        # @return [Hash{Integer => Integer}] the read offset per partition
+        def partition_offsets(topics, topic_name, partitions, offset, level: nil)
+          specs = partitions.map { |partition| { partition: partition, offset: offset } }
 
           topics
-            .read_partition_offsets({ topic_name => specs })
-            .to_h { |result| [result.fetch(:partition), result.fetch(:offset).negative? ? nil : result.fetch(:offset)] }
+            .read_partition_offsets({ topic_name => specs }, isolation_level: level)
+            .to_h { |result| [result.fetch(:partition), result.fetch(:offset)] }
         end
 
         # Streams the given offset ranges with one iterator and dispatches them in batches
