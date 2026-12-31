@@ -316,7 +316,7 @@ describe_current do
           batch = (next_offset...(next_offset + size)).to_a
           throttler.stubs(:monotonic_now).returns(now)
           throttler.apply!(batch)
-          accepted = size - batch.size
+          accepted = batch.size
           next_offset += accepted
           log << [now, accepted]
           next unless throttler.applied?
