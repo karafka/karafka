@@ -155,10 +155,10 @@ module Karafka
             ObjectSpace
               .each_object(Class)
               .select { |klass| klass < self }
-              # Ensures, that Pro components are only loaded when we operate in Pro mode. Since
-              # outside of specs Zeitwerk does not require them at all, they will not be loaded
-              # anyhow, but for specs this needs to be done as RSpec requires all files to be
-              # present
+              # Ensures that Pro components are only used when we operate in Pro mode. The list
+              # is built from every loaded subclass, so it would pick up Pro features whenever they
+              # happen to be loaded; Pro features subclass a Pro base, so outside of Pro mode we
+              # keep only the direct subclasses. Zeitwerk does not load them unless Pro is on.
               .reject { |klass| Karafka.pro? ? false : klass.superclass != self }
               .sort_by(&:to_s)
           end
