@@ -63,6 +63,7 @@ module Karafka
       @external_client = nil
       @external_admin = false
       @external_consumer = false
+      @isolation_level = nil
 
       return unless external_client
 
@@ -607,9 +608,14 @@ module Karafka
     # @return [Integer] isolation level a consumer of this admin instance would use. When not
     #   configured, librdkafka reads committed, so we mirror that default here.
     def isolation_level
+      return @isolation_level if @isolation_level
+
+      # Resolved on first use, not in `#initialize`: reading the config there would run on every
+      # `Admin.new`, and `app_kafka` memoizes the kafka hash it reads first, so an instance built
+      # before setup would freeze a config that setup later replaces.
       kafka = self.class.app_kafka.merge(self.class.admin_kafka, @custom_kafka)
 
-      case kafka.fetch(:"isolation.level", "read_committed").to_s
+      @isolation_level = case kafka.fetch(:"isolation.level", "read_committed").to_s
       when "read_uncommitted" then IsolationLevels::READ_UNCOMMITTED
       else IsolationLevels::READ_COMMITTED
       end
