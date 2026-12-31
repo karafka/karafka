@@ -130,7 +130,7 @@
 - [Fix] [Pro] Stop recurring task executions from being logged twice to the recurring tasks log when the app runs its setup more than once.
 - [Fix] [Pro] `Karafka::Pro::ScheduledMessages.schedule` and `.cancel` now refuse the states topic as the envelope topic with a validation error. Messages scheduled to it were never dispatched.
 - [Fix] [Pro] Stop querying Kafka twice per interval for the lags of long-paused partitions when the app runs its setup more than once with lag compensation enabled.
-- [Fix] [Pro] When a later setup turns off lag compensation, Karafka no longer queries Kafka per interval for the lags of long-paused partitions; when it turns off recurring tasks executions logging, it no longer keeps writing task runs to the logs topic.
+- [Fix] [Pro] When a later setup turns off lag compensation, Karafka no longer queries Kafka on every poll for the lags of long-paused partitions; when it turns off recurring tasks executions logging, it no longer keeps writing task runs to the logs topic.
 - [Fix] [Pro] Stop a repeated setup from dropping listeners users subscribed to the `recurring_tasks.task.executed` event when recurring tasks executions logging is off.
 - [Fix] [Pro] Match routing patterns against topic names from their beginning, the same way the subscription does. A topic that matched a pattern only in the middle of its name can now go to another consumer.
 - [Fix] Retry OAUTHBEARER token refreshes about 10 seconds after the token provider listener raises, instead of stopping for good. A raise after a set token keeps it but repeats refreshes and authentication errors. Reporting errors are published as `callbacks.oauthbearer_set_token_failure.error`.
