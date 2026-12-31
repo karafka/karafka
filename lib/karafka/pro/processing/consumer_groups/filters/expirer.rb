@@ -64,8 +64,10 @@ module Karafka
               last = nil
 
               # Time on message is in seconds with ms precision, so we need to convert the ttl that
-              # is in ms to this format
-              border = Time.now.utc - (@ttl / 1_000.to_f)
+              # is in ms to this format. An unrounded border holds a Rational subsecond and every
+              # comparison against it allocates. Round it up to ms: that keeps the result for any
+              # ms-precise timestamp, while rounding down could move before one.
+              border = (Time.now.utc - (@ttl / 1_000.to_f)).ceil(3)
 
               messages.delete_if do |message|
                 too_old = message.timestamp < border

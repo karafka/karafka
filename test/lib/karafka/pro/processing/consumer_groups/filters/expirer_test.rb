@@ -133,4 +133,89 @@ describe_current do
       assert_same false, expirer.applied?
     end
   end
+
+  context "when the ttl is not an exact fraction of a second" do
+    let(:expirer) { described_class.new(1_100, topic, 0) }
+
+    # Sub-ms part on the clock, so the border is not ms-aligned on its own
+    let(:now) { Time.at(1_753_910_400, 123_456).utc }
+
+    # The 1_100 ms border, rounded up to ms
+    let(:border) { Time.at(1_753_910_399, 24_000).utc }
+
+    before { Time.stubs(:now).returns(now) }
+
+    context "when there is a message exactly on the border" do
+      let(:messages) { [build(:messages_message, timestamp: border)] }
+
+      it "expect not to filter" do
+        expirer.apply!(messages)
+
+        assert_equal 1, messages.size
+      end
+
+      it "expect not to apply" do
+        expirer.apply!(messages)
+
+        assert_same false, expirer.applied?
+      end
+    end
+
+    context "when there is a message 1 ms before the border" do
+      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 23_000).utc)] }
+
+      it "expect to filter" do
+        expirer.apply!(messages)
+
+        assert_empty messages
+      end
+
+      it "expect to apply" do
+        expirer.apply!(messages)
+
+        assert_same true, expirer.applied?
+      end
+    end
+
+    context "when there is a message 1 ms after the border" do
+      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 25_000).utc)] }
+
+      it "expect not to filter" do
+        expirer.apply!(messages)
+
+        assert_equal 1, messages.size
+      end
+
+      it "expect not to apply" do
+        expirer.apply!(messages)
+
+        assert_same false, expirer.applied?
+      end
+    end
+
+    context "when a whole batch is fresh" do
+      let(:messages) do
+        (0...1_000).map do |i|
+          build(:messages_message, timestamp: Time.at(1_753_910_400, i * 1_000).utc)
+        end
+      end
+
+      let(:allocated) do
+        # Warm up, so one-time allocations are not counted
+        expirer.apply!(messages.dup)
+
+        before = GC.stat(:total_allocated_objects)
+        expirer.apply!(messages.dup)
+        GC.stat(:total_allocated_objects) - before
+      end
+
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+      end
+
+      it "expect not to allocate per message" do
+        assert_operator allocated, :<, 500
+      end
+    end
+  end
 end
