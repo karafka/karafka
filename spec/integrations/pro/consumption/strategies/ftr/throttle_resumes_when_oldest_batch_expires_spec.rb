@@ -68,5 +68,5 @@ end
 
 assert_equal (0..7).to_a, DT[:consumed]
 assert DT[:timeouts].any?
-# The oldest batch frees slots after about 12s; a full interval (20s) pause is the old behaviour.
+# The oldest batch frees slots about 12s into the 20s interval.
 assert DT[:timeouts].first <= 12_000
