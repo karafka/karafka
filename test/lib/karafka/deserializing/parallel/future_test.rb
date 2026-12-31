@@ -11,7 +11,7 @@ describe_current do
   let(:future) { described_class.new(result_port, batch_count, total) }
 
   let(:receives) { [] }
-  let(:result_port) { stub.responds_like_instance_of(Ractor::Port) }
+  let(:result_port) { stub.responds_like(Ractor::Port.new) }
   let(:batch_count) { 2 }
   let(:total) { 3 }
 
