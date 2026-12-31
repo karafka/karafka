@@ -133,15 +133,14 @@ describe_current do
         GC.stat(:total_allocated_objects) - before
       end
 
-      # A whole-second delay has a border with no subsecond, so apply! then costs only what reading
-      # each message's timestamp and iterating cost on this Ruby. The rounded fractional border must
-      # not add a per-message allocation on top of that.
-      let(:whole_second_allocated) do
-        whole = described_class.new(1_000)
-        whole.apply!(messages.dup)
+      # Reading a message's timestamp is a `Forwardable` delegation that allocates one object per
+      # call on Ruby 3.3 and 3.4 and none on 4.0+. That read is the floor of what apply! costs per
+      # message on this Ruby; the filter loop must add less than one object per message on top.
+      let(:timestamp_reads) do
+        messages.each { |message| message.timestamp }
 
         before = GC.stat(:total_allocated_objects)
-        whole.apply!(messages.dup)
+        messages.each { |message| message.timestamp }
         GC.stat(:total_allocated_objects) - before
       end
 
@@ -150,7 +149,7 @@ describe_current do
       end
 
       it "expect not to allocate per message" do
-        assert_operator allocated, :<, whole_second_allocated + 500
+        assert_operator allocated, :<, timestamp_reads + 500
       end
     end
   end
