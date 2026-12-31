@@ -78,8 +78,8 @@ Karafka::Pro::Iterator.prepend(
       DT[:done] = true
 
       # Wait until the commit marker lands and the last stable offset reaches the high watermark.
-      # The marker is written after the high watermark read here, so the last stable offset ends up
-      # past it: compare with >=, an equality would wait out the loop when the marker is late.
+      # The marker can land after the high watermark read here, and the last stable offset then
+      # ends up past it: compare with >=, an equality would wait out the loop when it does.
       high = Karafka::Admin.read_watermark_offsets(DT.topics[0], 1).last
       DT[:committed] = false
       50.times do
