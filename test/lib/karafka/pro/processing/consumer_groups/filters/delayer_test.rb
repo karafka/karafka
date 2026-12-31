@@ -77,4 +77,80 @@ describe_current do
     it { assert_equal young, delayer.cursor }
     it { assert_equal [old], messages }
   end
+
+  context "when the delay is not an exact fraction of a second" do
+    let(:delayer) { described_class.new(1_100) }
+
+    # A sub-ms part over half a ms: the border is then not ms-aligned, and `round(3)` would give a
+    # different border than the `floor(3)` we use
+    let(:now) { Time.at(1_753_910_400, 123_789).utc }
+
+    # The 1_100 ms border, rounded down to ms
+    let(:border) { Time.at(1_753_910_399, 23_000).utc }
+
+    before { Time.stubs(:now).returns(now) }
+
+    context "when a message is exactly on the border" do
+      let(:messages) { [build(:messages_message, timestamp: border)] }
+
+      before { delayer.apply!(messages) }
+
+      it { assert_equal 1, messages.size }
+      it { assert_same false, delayer.applied? }
+    end
+
+    context "when a message is 1 ms before the border" do
+      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 22_000).utc)] }
+
+      before { delayer.apply!(messages) }
+
+      it { assert_equal 1, messages.size }
+      it { assert_same false, delayer.applied? }
+    end
+
+    context "when a message is 1 ms after the border" do
+      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 24_000).utc)] }
+
+      before { delayer.apply!(messages) }
+
+      it { assert_equal 0, messages.size }
+      it { assert_same true, delayer.applied? }
+    end
+
+    context "when a whole batch is old enough" do
+      let(:messages) do
+        (0...1_000).map do |i|
+          build(:messages_message, timestamp: Time.at(1_753_910_300, i * 1_000).utc)
+        end
+      end
+
+      let(:allocated) do
+        # Warm up, so one-time allocations are not counted
+        delayer.apply!(messages.dup)
+
+        before = GC.stat(:total_allocated_objects)
+        delayer.apply!(messages.dup)
+        GC.stat(:total_allocated_objects) - before
+      end
+
+      # Reading a message's timestamp is a `Forwardable` delegation that allocates one object per
+      # call on Ruby 3.3 and 3.4 and none on 4.0+. That read is the floor of what apply! costs per
+      # message on this Ruby; the filter loop must add less than one object per message on top.
+      let(:timestamp_reads) do
+        messages.each { |message| message.timestamp }
+
+        before = GC.stat(:total_allocated_objects)
+        messages.each { |message| message.timestamp }
+        GC.stat(:total_allocated_objects) - before
+      end
+
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+      end
+
+      it "expect not to allocate per message" do
+        assert_operator allocated, :<, timestamp_reads + 500
+      end
+    end
+  end
 end
