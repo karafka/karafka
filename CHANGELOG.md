@@ -130,17 +130,18 @@
 - [Fix] [Pro] Stop recurring task executions from being logged twice to the recurring tasks log when the app runs its setup more than once.
 - [Fix] [Pro] `Karafka::Pro::ScheduledMessages.schedule` and `.cancel` now refuse the states topic as the envelope topic with a validation error. Messages scheduled to it were never dispatched.
 - [Fix] [Pro] Stop querying Kafka twice per interval for the lags of long-paused partitions when the app runs its setup more than once with lag compensation enabled.
-- [Fix] [Pro] A later setup that disables lag compensation or recurring tasks executions logging now unsubscribes the refresher and the logging listener an earlier setup had subscribed, so a disabled feature no longer queries Kafka on every poll or keeps writing task runs to the logs topic.
+- [Fix] [Pro] When a later setup turns off lag compensation, Karafka no longer queries Kafka on every poll for the lags of long-paused partitions. When a later setup turns off recurring tasks executions logging, Karafka no longer keeps writing task runs to the logs topic.
 - [Fix] [Pro] Stop a repeated setup from dropping listeners users subscribed to the `recurring_tasks.task.executed` event when recurring tasks executions logging is off.
 - [Fix] [Pro] Match routing patterns against topic names from their beginning, the same way the subscription does. A topic that matched a pattern only in the middle of its name can now go to another consumer.
 - [Fix] Retry OAUTHBEARER token refreshes about 10 seconds after the token provider listener raises, instead of stopping for good. A raise after a set token keeps it but repeats refreshes and authentication errors. Reporting errors are published as `callbacks.oauthbearer_set_token_failure.error`.
 - [Fix] [Pro] Make a consumer's `each(clean: true)` work while the adaptive iterator is active. It raised `ArgumentError` on every batch, so such a consumer made no progress.
-- [Fix] A user subscriber that raises on a rebalance notification no longer stops Karafka's own rebalance handling. Revocation tracking, buffer cleanup and consumer `#revoked` execution now always run. The error is still reported once.
+- [Fix] A user subscriber that raises on a rebalance notification no longer makes Karafka skip `#revoked`, reuse the old consumer instance, or keep buffered messages of the revoked partitions. The error is still reported once.
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.
 - [Fix] When librdkafka assigns an eager consumer's partitions again without revoking them first, publish `rebalance.partitions_revoked` and run `#revoked` for all previously owned partitions, not only those taken away. `Karafka::App.assignments` then lists only the new assignment.
 - [Fix] [Pro] Apply `throttle` after `expire_in`, `delay_by` and `inline_insights(required: true)` in any routing order, so messages they drop or hold do not use its limit. A custom `filter` declared after `throttle` still runs after it.
+- [Fix] Retry `destroy_broker` in watermark and offset queries, so they no longer fail at once when the only reachable broker dies mid-request during a cluster outage (e.g. `Admin.read_topic`, the Web UI topic explorer).
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
