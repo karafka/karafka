@@ -53,7 +53,7 @@ module Karafka
 
                   if config.active?
                     factory = ->(*) { Pro::Processing::ConsumerGroups::Filters::Delayer.new(delay) }
-                    filter(factory)
+                    filtering.register(factory, :eligibility)
                   end
 
                   config

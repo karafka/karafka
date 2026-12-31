@@ -12,8 +12,7 @@ $VERBOSE = true
 Warning.process do |warning|
   next unless warning.include?(Dir.pwd)
   # Allow OpenStruct usage only in tests
-  next if warning.include?("OpenStruct use") &&
-    (warning.include?("/test/") || warning.include?("/spec/"))
+  next if warning.include?("OpenStruct use") && warning.include?("/test/")
   next if warning.include?("vendor/")
   # Mocha keeps its mock in `@mocha` on each object it stubs, so the stubbed clients get instance
   # variable layouts that the code itself never creates
@@ -46,7 +45,6 @@ SimpleCov.start do
   skip "/gems/"
   skip "/.bundle/"
   skip "/doc/"
-  skip "/spec/"
   skip "/test/"
   skip "/config/"
   skip "/lib/karafka/railtie"
@@ -62,7 +60,7 @@ SimpleCov.start do
   skip "/cli/topics.rb"
   skip "/vendors/"
 
-  # Distinct from the spec runs, so the results of all runs merge into one report
+  # Distinct per run, so bin/check_coverage can merge the results of all the runs
   command_name "minitest-#{SPECS_TYPE}"
   merge_timeout 3600
 end
@@ -71,12 +69,7 @@ require "minitest/autorun"
 require "minitest/spec"
 require "mocha/minitest"
 
-# Shared with spec/ until all of its specs move here. The locator is replaced below
-Dir["#{File.expand_path("../spec/support", __dir__)}/**/*.rb"].each do |f|
-  next if f.end_with?("rspec_locator.rb")
-
-  require f
-end
+Dir["#{__dir__}/support/**/*.rb"].each { |f| require f }
 
 # Provides described_class by walking the describe hierarchy
 module MinitestDescribedClass

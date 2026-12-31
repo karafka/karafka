@@ -12,13 +12,11 @@ module Karafka
         #   the new assignment. Cleaning after the poll could remove it and it would not be fetched
         #   again.
         #
-        # @note It does not subscribe itself to the instrumentation pipeline. The rebalance callback
-        #   of the client that creates it calls it directly, before the rebalance events reach user
-        #   subscribers
+        # @note It does not subscribe itself to the instrumentation pipeline. The client that
+        #   creates it does that
         #
-        # @note We have to have the subscription group id because each rebalance event payload
-        #   carries the subscription group it belongs to and we clean only upon rebalances of the
-        #   subscription group of the client that created this cleaner
+        # @note We have to have the subscription group id because we have a global pipeline for
+        #   notifications and we need to clean only upon rebalances of our subscription group
         class BufferCleaner
           # @param subscription_group [Karafka::Routing::SubscriptionGroup] subscription group
           # @param buffer [Karafka::Connection::RawMessagesBuffer]
@@ -37,6 +35,10 @@ module Karafka
           # each partition fetch from its committed offset (`rd_kafka_cgrp_assign`, rdkafka_cgrp.c),
           # so what was taken under the previous assignment would be handed over again, going back
           # in offsets.
+          #
+          # The revocation published before such an assign (`Callbacks::ConsumerGroups::Rebalance`)
+          # removes these messages already, but it is not published when the assignments tracker
+          # forgot the previous assignment as lost.
           #
           # Incremental assigns (cooperative-sticky, KIP-848) never list partitions the member
           # already owns (`rd_kafka_cgrp_handle_assignment_cooperative`, rdkafka_cgrp.c), so there

@@ -180,6 +180,17 @@ describe_current do
         end
 
         PRODUCERS.regular.produce_sync(topic: dlq_topic_name, partition: 0, payload: "last")
+
+        # The abort marker can land after the transaction call returns. Until it does, a
+        # read_committed read stops at the LSO and never reaches `last`, so the copy below would
+        # copy only `first`. Wait until a read of the whole partition returns `last`.
+        high = Karafka::Admin.read_watermark_offsets(dlq_topic_name, 0).last
+        50.times do
+          payloads = Karafka::Admin.read_topic(dlq_topic_name, 0, high, 0).map(&:raw_payload)
+          break if payloads.include?("last")
+
+          sleep(0.1)
+        end
       end
 
       it "copies the messages after the gap" do
@@ -405,7 +416,19 @@ describe_current do
 
         assert_equal 1, producer_produce_many_sync_calls.size
         assert_equal [], karafka_producer_produce_many_sync_calls
-        assert_equal %w[0], target_messages.map(&:raw_payload)
+
+        # The admin reads with `read_committed` and the commit can return before its marker is
+        # written, so the copied message may not be visible yet. Poll until it is; the assertion
+        # below still fails if it never arrives.
+        payloads = []
+        50.times do
+          payloads = Karafka::Admin.read_topic(target_topic_name, 0, 100, 0).map(&:raw_payload)
+          break if payloads == %w[0]
+
+          sleep(0.1)
+        end
+
+        assert_equal %w[0], payloads
       end
     end
   end
