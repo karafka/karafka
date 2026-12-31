@@ -60,8 +60,20 @@ module Karafka
               @applied = false
               @cursor = nil
               @time = monotonic_now
-              @requests.delete_if { |timestamp, _| timestamp <= (@time - @interval) }
-              values = @requests.values.sum
+              cutoff = @time - @interval
+              oldest = nil
+              values = 0
+
+              @requests.delete_if do |timestamp, count|
+                next true if timestamp <= cutoff
+
+                oldest ||= timestamp
+                values += count
+
+                false
+              end
+
+              @oldest = oldest || @time
               accepted = 0
 
               messages.delete_if do |message|
@@ -94,8 +106,7 @@ module Karafka
             # @return [Integer] minimum number of milliseconds to wait before getting more messages
             #   so we are no longer throttled and so we can process at least one message
             def timeout
-              oldest = @requests.keys.first || @time
-              timeout = oldest + @interval - monotonic_now
+              timeout = @oldest + @interval - monotonic_now
               [timeout, 0].max
             end
           end
