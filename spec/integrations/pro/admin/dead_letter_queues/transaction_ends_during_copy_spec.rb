@@ -77,16 +77,21 @@ Karafka::Pro::Iterator.prepend(
       DT[:hook_ran] = true
       DT[:done] = true
 
-      # A commit can return before its marker is written, so wait until a read_committed read of
-      # partition 1 reaches the high watermark before the iterator reads.
+      # Wait until the commit marker lands and the last stable offset reaches the high watermark.
+      # The marker is written after the high watermark read here, so the last stable offset ends up
+      # past it: compare with >=, an equality would wait out the loop when the marker is late.
       high = Karafka::Admin.read_watermark_offsets(DT.topics[0], 1).last
+      DT[:committed] = false
       50.times do
         lso = Karafka::Admin.read_partition_offsets(
           { DT.topics[0] => [{ partition: 1, offset: :latest }] },
           isolation_level: Karafka::Admin::IsolationLevels::READ_COMMITTED
         ).first.fetch(:offset)
 
-        break if lso == high
+        if lso >= high
+          DT[:committed] = true
+          break
+        end
 
         sleep(0.1)
       end
@@ -108,5 +113,6 @@ transaction.join
 transactional_producer.close
 
 assert_equal true, DT[:hook_ran]
+assert_equal true, DT[:committed]
 assert_equal 7, copied
 assert_equal %w[3 4 5 6 7 8 9], Karafka::Admin.read_topic(target, 0, 100, 0).map(&:raw_payload)

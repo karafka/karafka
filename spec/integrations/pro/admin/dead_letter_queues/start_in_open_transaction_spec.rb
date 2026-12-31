@@ -94,7 +94,8 @@ transaction.join
 transactional_producer.close
 
 # A commit can return before its marker is written, so wait until a read_committed read of partition
-# 0 reaches the high watermark before copying the now-stable range.
+# 0 reaches the high watermark before copying the now-stable range. The marker is written after the
+# high watermark read here, so the last stable offset ends up past it: compare with >=.
 high = Karafka::Admin.read_watermark_offsets(dlq, 0).last
 50.times do
   lso = Karafka::Admin.read_partition_offsets(
@@ -102,7 +103,7 @@ high = Karafka::Admin.read_watermark_offsets(dlq, 0).last
     isolation_level: Karafka::Admin::IsolationLevels::READ_COMMITTED
   ).first.fetch(:offset)
 
-  break if lso == high
+  break if lso >= high
 
   sleep(0.1)
 end
