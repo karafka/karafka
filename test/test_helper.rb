@@ -12,9 +12,9 @@ $VERBOSE = true
 Warning.process do |warning|
   next unless warning.include?(Dir.pwd)
   # Allow OpenStruct usage only in tests
-  next if warning.include?("OpenStruct use") &&
-    (warning.include?("/test/") || warning.include?("/spec/"))
+  next if warning.include?("OpenStruct use") && warning.include?("/test/")
   next if warning.include?("vendor/")
+  next if warning.include?("Ractor") && warning.include?("experimental")
   # Mocha keeps its mock in `@mocha` on each object it stubs, so the stubbed clients get instance
   # variable layouts that the code itself never creates
   next if warning.include?("class Karafka::Connection::ConsumerGroups::Client reached")
@@ -46,7 +46,6 @@ SimpleCov.start do
   skip "/gems/"
   skip "/.bundle/"
   skip "/doc/"
-  skip "/spec/"
   skip "/test/"
   skip "/config/"
   skip "/lib/karafka/railtie"
@@ -62,7 +61,14 @@ SimpleCov.start do
   skip "/cli/topics.rb"
   skip "/vendors/"
 
-  # Distinct from the spec runs, so the results of all runs merge into one report
+  # Ractor-based parallel deserialization requires Ruby 4.0+ APIs
+  # These files are fully covered on the Ruby 4.0 CI run and integration tests
+  if RUBY_VERSION < "4.0"
+    skip "/lib/karafka/deserializing/parallel/pool.rb"
+    skip "/lib/karafka/deserializing/parallel/future.rb"
+  end
+
+  # Distinct per run, so bin/check_coverage can merge the results of all the runs
   command_name "minitest-#{SPECS_TYPE}"
   merge_timeout 3600
 end
@@ -71,12 +77,7 @@ require "minitest/autorun"
 require "minitest/spec"
 require "mocha/minitest"
 
-# Shared with spec/ until all of its specs move here. The locator is replaced below
-Dir["#{File.expand_path("../spec/support", __dir__)}/**/*.rb"].each do |f|
-  next if f.end_with?("rspec_locator.rb")
-
-  require f
-end
+Dir["#{__dir__}/support/**/*.rb"].each { |f| require f }
 
 # Provides described_class by walking the describe hierarchy
 module MinitestDescribedClass
@@ -85,8 +86,39 @@ module MinitestDescribedClass
   end
 end
 
+# Replaces constants for the time of one test
+module MinitestOverrideConst
+  # @param path [String] full name of the constant
+  # @param value [Object] value to use until the end of the test
+  def override_const(path, value)
+    *namespace, name = path.split("::")
+    owner = namespace.empty? ? Object : Object.const_get(namespace.join("::"))
+
+    replaced_constants << [owner, name, owner.const_get(name)]
+    replace_constant(owner, name, value)
+  end
+
+  # Brings back the original values of all the constants that the test replaced
+  def restore_constants
+    replace_constant(*replaced_constants.pop) until replaced_constants.empty?
+  end
+
+  private
+
+  def replaced_constants
+    @replaced_constants ||= []
+  end
+
+  # Removing the constant first avoids the constant reinitialization warning
+  def replace_constant(owner, name, value)
+    owner.class_eval { remove_const(name) }
+    owner.const_set(name, value)
+  end
+end
+
 class Minitest::Spec
   include MinitestDescribedClass
+  include MinitestOverrideConst
   include FactoryBot::Syntax::Methods
 
   class << self
@@ -119,6 +151,7 @@ Minitest::Spec.class_eval do
   # Minitest::Spec defines `after` as a `teardown` method, so a second global `after` would
   # replace this one: all global cleanup has to stay here
   after do
+    restore_constants
     Karafka::App.routes.clear
     Karafka::App.declaratives.repository.clear
     Karafka.monitor.notifications_bus.clear

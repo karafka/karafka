@@ -47,8 +47,6 @@ class Consumer < Karafka::BaseConsumer
   end
 
   def consume
-    DT[:running] = true
-
     transaction do
       messages.each do |message|
         DT[:all][partition] ||= []

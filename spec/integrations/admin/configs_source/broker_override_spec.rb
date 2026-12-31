@@ -20,17 +20,22 @@ Karafka::Admin::Configs.alter(broker)
 
 begin
   config = nil
+  reached = false
 
-  # The broker override reaches the topic config with a short delay
-  20.times do
+  # A broker override reaches the topic config with a delay that a loaded broker can make long;
+  # wait past it and fail here so the assertions below never run on stale values.
+  600.times do
     config = Karafka::Admin::Configs.describe(topic).first.configs.find do |topic_config|
       topic_config.name == "file.delete.delay.ms"
     end
 
-    break if config.value == VALUE
+    reached = config.value == VALUE
+    break if reached
 
-    sleep(0.5)
+    sleep(0.1)
   end
+
+  assert reached, "timed out waiting for file.delete.delay.ms to reach #{VALUE}"
 
   assert_equal VALUE, config.value
   assert_equal :dynamic_broker_config, config.source

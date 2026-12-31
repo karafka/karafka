@@ -53,6 +53,41 @@ describe_current do
     end
   end
 
+  context "when an eager assign replaces the previous one without a revoke" do
+    let(:callback) do
+      Karafka::Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
+        subscription_group1,
+        SecureRandom.hex(6)
+      )
+    end
+
+    let(:replacing_tpl) do
+      tpl = Rdkafka::Consumer::TopicPartitionList.new
+      tpl.add_topic(topic1.name, [3, 4, 5])
+      tpl
+    end
+
+    before do
+      Karafka.monitor.subscribe(tracker)
+
+      tpl = Rdkafka::Consumer::TopicPartitionList.new
+      tpl.add_topic(topic1.name, [2, 3])
+
+      [tpl, replacing_tpl].each do |list|
+        callback.on_partitions_assign(list)
+        callback.on_partitions_assigned(list)
+      end
+    end
+
+    it { assert_equal({ topic1 => [3, 4, 5] }, tracker.current) }
+
+    context "when a regular revoke follows" do
+      before { callback.on_partitions_revoked(replacing_tpl) }
+
+      it { assert_equal({}, tracker.current) }
+    end
+  end
+
   context "when we got and lost assignment" do
     before do
       tracker.on_rebalance_partitions_assigned(assign_event)

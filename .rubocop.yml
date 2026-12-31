@@ -1,47 +1,24 @@
 # frozen_string_literal: true
 
 plugins:
-  - rubocop-capybara
-  - rubocop-factory_bot
   - rubocop-performance
-  - rubocop-rspec
-  - rubocop-rspec_rails
   - rubocop-thread_safety
 
 inherit_gem:
   standard: config/base.yml
   standard-performance: config/base.yml
-  standard-rspec: config/base.yml
 
 AllCops:
   NewCops: enable
   TargetRubyVersion: 3.3
   Exclude:
     - bin/**/*
-    - db/schema.rb
-    - .gemspec/**/*
-    - .bundle/**/*
     - vendor/**/*
-    - db/migrate/**/*
-    - "**/dummy**/*"
-    - !ruby/regexp /old_and_unused\.rb$/
-
-# Disabled departments - not a Rails project, no Capybara/FactoryBot
-Capybara:
-  Enabled: false
-
-FactoryBot:
-  Enabled: false
-
-RSpecRails:
-  Enabled: false
 
 # Naming
 Naming/MemoizedInstanceVariableName:
   Exclude:
-    - lib/karafka/routing/features/declaratives/topic.rb
     - lib/karafka/processing/coordinator.rb
-    - lib/karafka/pro/routing/features/periodics/topic.rb
 
 Naming/PredicateMethod:
   Enabled: false
@@ -94,18 +71,6 @@ Layout/LineLength:
 Layout/SpaceInsideHashLiteralBraces:
   EnforcedStyle: space
 
-Layout/IndentationWidth:
-  Exclude:
-    - lib/karafka/pro/routing/features/direct_assignments/topic.rb
-
-Layout/ElseAlignment:
-  Exclude:
-    - lib/karafka/pro/routing/features/direct_assignments/topic.rb
-
-Layout/EndAlignment:
-  Exclude:
-    - lib/karafka/pro/routing/features/direct_assignments/topic.rb
-
 Layout/FirstParameterIndentation:
   EnforcedStyle: consistent
 
@@ -146,18 +111,10 @@ Lint/RescueException:
     - lib/karafka/processing/consumer_groups/strategies/default.rb
     - lib/karafka/pro/processing/consumer_groups/strategies/default.rb
 
-Lint/SuppressedException:
-  Exclude:
-    - spec/lib/karafka/pro/routing/features/patterns/detector_spec.rb
-
 Lint/UnreachableLoop:
   Exclude:
     - "spec/integrations/**/*"
     - spec/integrations_helper.rb
-
-Lint/MissingSuper:
-  Exclude:
-    - "spec/support/rspec_locator.rb"
 
 Lint/HashCompareByIdentity:
   Exclude:
@@ -235,11 +192,6 @@ Style/HashSlice:
     - spec/integrations/pro/consumption/parallel_segments/with_nil_key_handling_spec.rb
     - spec/integrations/pro/consumption/strategies/dlq/complex_error_classification_spec.rb
 
-# Security
-Security/Open:
-  Exclude:
-    - lib/karafka/swarm/pidfd.rb
-
 # Performance
 Performance/RedundantBlockCall:
   Exclude:
@@ -248,78 +200,6 @@ Performance/RedundantBlockCall:
 # Gemspec
 Gemspec/RequiredRubyVersion:
   Enabled: false
-
-# RSpec
-RSpec/SpecFilePathFormat:
-  CustomTransform:
-    RuboCop: rubo_cop
-    Rspec: r_spec
-
-  Exclude:
-    - spec/integrations/**/*
-    - spec/lib/karafka/pro/base_consumer_spec.rb
-
-RSpec/MultipleExpectations:
-  Enabled: false
-
-RSpec/NestedGroups:
-  Enabled: true
-  Max: 5
-
-RSpec/MessageSpies:
-  EnforcedStyle: have_received
-
-RSpec/MultipleMemoizedHelpers:
-  Enabled: true
-  Max: 20
-
-RSpec/SubjectStub:
-  Enabled: false
-
-RSpec/ExampleLength:
-  Enabled: false
-
-RSpec/IndexedLet:
-  Enabled: false
-
-RSpec/NoExpectationExample:
-  Enabled: false
-
-RSpec/DescribeClass:
-  Enabled: false
-
-RSpec/VerifiedDoubles:
-  Enabled: false
-
-RSpec/VerifiedDoubleReference:
-  Enabled: false
-
-RSpec/AnyInstance:
-  Enabled: false
-
-RSpec/MessageSpies:
-  Enabled: false
-
-RSpec/LeakyLocalVariable:
-  Enabled: false
-
-RSpec/ExpectOutput:
-  Enabled: false
-
-RSpec/SpecFilePathSuffix:
-  Enabled: false
-
-RSpec/Output:
-  Exclude:
-    - spec/benchmarks_helper.rb
-
-# Integration specs are plain scripts (not RSpec), so stub_const is not available there
-RSpec/RemoveConst:
-  Exclude:
-    - spec/integrations/pro/scheduled_messages/older_multi_digit_schema_version_spec.rb
-    - spec/integrations/pro/consumption/patterns/generations_tracker_bounded_spec.rb
-    - spec/integrations/pro/encryption/setup/envelope_on_jruby_spec.rb
-    - spec/integrations/pro/encryption/setup/envelope_openssl_constraint_spec.rb
 
 # ThreadSafety
 ThreadSafety/ClassAndModuleAttributes:
