@@ -997,17 +997,6 @@ module Karafka
         end
       end
 
-      # @return [Integer] isolation level a consumer of this admin instance would use. When not
-      #   configured, librdkafka reads committed, so we mirror that default here.
-      def isolation_level
-        kafka = self.class.app_kafka.merge(self.class.admin_kafka, @custom_kafka)
-
-        case kafka.fetch(:"isolation.level", "read_committed").to_s
-        when "read_uncommitted" then IsolationLevels::READ_UNCOMMITTED
-        else IsolationLevels::READ_COMMITTED
-        end
-      end
-
       # @param group [Hash] consumer group description from `DescribeConsumerGroupsReport`
       # @return [Hash] consumer group description with the state and type as symbols
       def build_group(group)

@@ -90,8 +90,9 @@ module Karafka
         #   partition. Defaults to the first available message. An offset below the low watermark
         #   starts at the low watermark
         # @param end_offset [Integer, nil] offset (exclusive) until which to copy in each partition.
-        #   When nil, the high watermark offset at the time of the call is used, so messages
-        #   that land in the dead letter queue during the copy are not copied
+        #   When nil, or above it, the copy ends at the last stable offset at the time of the call.
+        #   That is the high watermark with `read_uncommitted` or without open transactions, so
+        #   messages that land in the dead letter queue during the copy are not copied
         # @param producer [WaterDrop::Producer, nil] producer to dispatch with. `Karafka.producer`
         #   when nil. Required when the admin uses a custom `kafka` configuration, as
         #   `Karafka.producer` dispatches to the app cluster
@@ -113,10 +114,12 @@ module Karafka
         #
         # @note Unless the `kafka` configuration sets `isolation.level` to `read_uncommitted`,
         #   the copy reads with `read_committed` (librdkafka's default), so an open transaction
-        #   stops it at the last stable offset: messages from the first open transaction on are
-        #   not copied and the returned count is then lower. To copy them, run the copy again
-        #   when the transaction has ended, once per partition: `partitions` set to one
-        #   partition and a `start_offset` past the messages already copied from it.
+        #   limits it to the last stable offset. A range that goes past the first open
+        #   transaction copies only the messages before it, so the returned count is lower. A
+        #   partition whose start offset is at or past the last stable offset copies 0 and the
+        #   copy does not wait for the transaction to end. To copy the messages held back, run
+        #   the copy again when the transaction has ended, once per partition: `partitions` set
+        #   to one partition and a `start_offset` past the messages already copied from it.
         #
         # @example Copy all messages of a Pro DLQ topic back to their source topics
         #   Karafka::Pro::Admin::DeadLetterQueues.copy('events_dlq')
@@ -150,18 +153,23 @@ module Karafka
             Karafka::Errors::InvalidArgumentError
           )
 
-          topics = Karafka::Admin::Topics.new(kafka: @custom_kafka, external_client: @external_client)
+          low_offsets = start_offsets = stable_offsets = nil
           producer ||= Karafka.producer
-          partitions ||= topics.info(topic_name).fetch(:partitions).map { |p| p.fetch(:partition_id) }
+          with_admin do |admin|
+            topics = Karafka::Admin::Topics.new(kafka: @custom_kafka, external_client: admin)
+            partitions ||= topics.info(topic_name).fetch(:partitions).map { |p| p.fetch(:partition_id) }
 
-          watermarks = topics.read_watermark_offsets({ topic_name => partitions }).fetch(topic_name)
-          start_offsets = resolve_start_offsets(topics, topic_name, partitions, start_offset)
+            low_offsets = partition_offsets(topics, topic_name, partitions, :earliest)
+            start_offsets = resolve_start_offsets(topics, topic_name, partitions, start_offset)
+            stable_offsets = partition_offsets(topics, topic_name, partitions, :latest, level: isolation_level)
+          end
           ranges = {}
 
           partitions.each do |partition|
-            low_offset, high_offset = watermarks.fetch(partition)
-            first_offset = [start_offsets.fetch(partition) || high_offset, low_offset].max
-            last_offset = end_offset ? [end_offset, high_offset].min : high_offset
+            low_offset = low_offsets.fetch(partition)
+            stable_offset = stable_offsets.fetch(partition)
+            first_offset = [start_offsets.fetch(partition) || stable_offset, low_offset].max
+            last_offset = end_offset ? [end_offset, stable_offset].min : stable_offset
 
             ranges[partition] = [first_offset, last_offset] if first_offset < last_offset
           end
@@ -183,11 +191,26 @@ module Karafka
           return partitions.to_h { |partition| [partition, start_offset] } if start_offset.is_a?(Integer)
 
           timestamp = (start_offset.to_f * 1_000).to_i
-          specs = partitions.map { |partition| { partition: partition, offset: timestamp } }
+
+          partition_offsets(topics, topic_name, partitions, timestamp)
+            .transform_values { |offset| offset.negative? ? nil : offset }
+        end
+
+        # Reads one offset for each of the given partitions in a single request
+        #
+        # @param topics [Karafka::Admin::Topics] topics admin to read with
+        # @param topic_name [String] topic name
+        # @param partitions [Array<Integer>] partitions to read
+        # @param offset [Integer, Symbol] offset to read for each partition: `:earliest`, `:latest`
+        #   or a timestamp in milliseconds
+        # @param level [Integer, nil] isolation level to read with. The reader's default when nil
+        # @return [Hash{Integer => Integer}] the read offset per partition
+        def partition_offsets(topics, topic_name, partitions, offset, level: nil)
+          specs = partitions.map { |partition| { partition: partition, offset: offset } }
 
           topics
-            .read_partition_offsets({ topic_name => specs })
-            .to_h { |result| [result.fetch(:partition), result.fetch(:offset).negative? ? nil : result.fetch(:offset)] }
+            .read_partition_offsets({ topic_name => specs }, isolation_level: level)
+            .to_h { |result| [result.fetch(:partition), result.fetch(:offset)] }
         end
 
         # Streams the given offset ranges with one iterator and dispatches them in batches

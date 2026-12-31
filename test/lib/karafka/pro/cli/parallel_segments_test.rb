@@ -87,6 +87,16 @@ describe_current do
       end
     end
 
+    context 'when action is "help"' do
+      it "prints the available actions without running any operation" do
+        output, = capture_io { command.call("help") }
+
+        assert_match(/^ +distribute +#.*\n +collapse +#.*\n +reset +#.*\n +help +#/, output)
+        assert_empty distribute_cmd_new_calls
+        assert_empty collapse_cmd_new_calls
+      end
+    end
+
     context "when action is invalid" do
       it "raises UnrecognizedCommandError with the action as the message" do
         error = assert_raises(Karafka::Errors::UnrecognizedCommandError) { command.call("invalid_action") }
