@@ -177,9 +177,11 @@ module Karafka
 
             @assignments[topic] -= partitions.map(&:partition)
             @assignments[topic].sort!
-            # Remove completely topics for which we do not have any assignments left
-            @assignments.delete_if { |_topic, cur_partitions| cur_partitions.empty? }
           end
+
+          # Remove topics for which we do not have any assignments left. Once after the loop, so a
+          # revoke does not scan all assignments for each revoked topic.
+          @assignments.delete_if { |_topic, cur_partitions| cur_partitions.empty? }
         end
       end
 
