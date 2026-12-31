@@ -178,14 +178,16 @@ describe_current do
 
     context "when a full revoke of one subscription group runs while another holds partitions" do
       before do
+        # Both groups hold the same topic name and the same partition numbers: the tracker keys
+        # assignments by the routing topic object, so revoking one group must not touch the other.
         tracker.on_rebalance_partitions_assigned(assign_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
-        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group2, tpl_for(topic2.name, [3, 4])))
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group2, tpl_for(topic2.name, [1, 2])))
         tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
       end
 
       it "expect to drop the revoked topic and keep the other subscription group partitions" do
         assert_same false, tracker.current.key?(topic1)
-        assert_equal [3, 4], tracker.current[topic2]
+        assert_equal [1, 2], tracker.current[topic2]
       end
     end
   end
