@@ -191,7 +191,7 @@ module Karafka
 
       # Isolation level of consumer group lag and committed offset reads
       #
-      # @see ConsumerGroups.isolation_level
+      # @see #isolation_level
       def isolation_level = new.isolation_level
 
       # Plans a replication factor increase for a topic that can be used with Kafka's
@@ -356,10 +356,20 @@ module Karafka
       consumer_groups_admin.read_committed_offsets(*group_ids)
     end
 
-    # @return [Integer] isolation level of consumer group lag and committed offset reads
-    # @see ConsumerGroups#isolation_level
+    # @return [Integer] isolation level a consumer of this admin instance would use. When not
+    #   configured, librdkafka reads committed, so we mirror that default here.
     def isolation_level
-      consumer_groups_admin.isolation_level
+      return @isolation_level if @isolation_level
+
+      # Resolved on first use, not in `#initialize`: reading the config there would run on every
+      # `Admin.new`, and `app_kafka` memoizes the kafka hash it reads first, so an instance built
+      # before setup would freeze a config that setup later replaces.
+      kafka = self.class.app_kafka.merge(self.class.admin_kafka, @custom_kafka)
+
+      @isolation_level = case kafka.fetch(:"isolation.level", "read_committed").to_s
+      when "read_uncommitted" then IsolationLevels::READ_UNCOMMITTED
+      else IsolationLevels::READ_COMMITTED
+      end
     end
 
     # @param topic [String] topic name to plan replication for
@@ -614,22 +624,6 @@ module Karafka
       mapped_config = Karafka::Setup::AttributesMap.public_send(type, kafka_config)
 
       Rdkafka::Config.new(mapped_config)
-    end
-
-    # @return [Integer] isolation level a consumer of this admin instance would use. When not
-    #   configured, librdkafka reads committed, so we mirror that default here.
-    def isolation_level
-      return @isolation_level if @isolation_level
-
-      # Resolved on first use, not in `#initialize`: reading the config there would run on every
-      # `Admin.new`, and `app_kafka` memoizes the kafka hash it reads first, so an instance built
-      # before setup would freeze a config that setup later replaces.
-      kafka = self.class.app_kafka.merge(self.class.admin_kafka, @custom_kafka)
-
-      @isolation_level = case kafka.fetch(:"isolation.level", "read_committed").to_s
-      when "read_uncommitted" then IsolationLevels::READ_UNCOMMITTED
-      else IsolationLevels::READ_COMMITTED
-      end
     end
   end
 end

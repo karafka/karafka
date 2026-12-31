@@ -196,27 +196,16 @@ describe_current do
   end
 
   describe "#isolation_level" do
-    let(:level) { Karafka::Admin::IsolationLevels::READ_UNCOMMITTED }
+    let(:levels) { Karafka::Admin::IsolationLevels }
     let(:custom_kafka) { { "isolation.level": "read_uncommitted" } }
-    let(:new_calls) { [] }
-    let(:consumer_groups) do
-      stub(isolation_level: level).responds_like_instance_of(Karafka::Admin::ConsumerGroups)
+
+    it "expect to read committed by default" do
+      assert_equal levels::READ_COMMITTED, described_class.isolation_level
+      assert_equal levels::READ_COMMITTED, described_class.new.isolation_level
     end
 
-    before do
-      Karafka::Admin::ConsumerGroups
-        .stubs(:new)
-        .with { |*args| new_calls << args }
-        .returns(consumer_groups)
-    end
-
-    it "delegates to Admin::ConsumerGroups#isolation_level" do
-      assert_equal level, described_class.isolation_level
-    end
-
-    it "expect an instance to pass its custom kafka to Admin::ConsumerGroups" do
-      assert_equal level, described_class.new(kafka: custom_kafka).isolation_level
-      assert_equal [[{ kafka: custom_kafka, external_client: nil }]], new_calls
+    it "expect an instance to follow its custom kafka" do
+      assert_equal levels::READ_UNCOMMITTED, described_class.new(kafka: custom_kafka).isolation_level
     end
   end
 
