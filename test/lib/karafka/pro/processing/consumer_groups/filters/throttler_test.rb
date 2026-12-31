@@ -183,6 +183,24 @@ describe_current do
       end
     end
 
+    context "when several batches are kept and only one message is refused" do
+      let(:max_messages) { 5 }
+      let(:interval) { 1_000 }
+
+      before do
+        throttler.stubs(:monotonic_now).returns(0)
+        throttler.apply!(%w[a b])
+        throttler.stubs(:monotonic_now).returns(300)
+        throttler.apply!(%w[c d])
+        throttler.stubs(:monotonic_now).returns(900)
+        throttler.apply!(%w[e f])
+      end
+
+      it "waits until the oldest of the kept batches leaves, not the newest" do
+        assert_equal 100, throttler.timeout
+      end
+    end
+
     context "when a later batch is refused in full" do
       let(:max_messages) { 5 }
       let(:interval) { 1_000 }
