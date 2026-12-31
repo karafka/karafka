@@ -9,7 +9,7 @@ Karafka has also commercial-friendly license, commercial support and commercial 
 All of the commercial components are present in the:
 
 - `lib/karafka/pro`
-- `spec/lib/karafka/pro`
+- `test/lib/karafka/pro`
 - `spec/integrations/pro`
 
 directories of this repository and their usage requires commercial license agreement.

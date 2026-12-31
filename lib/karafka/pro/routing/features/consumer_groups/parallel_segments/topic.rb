@@ -59,7 +59,7 @@ module Karafka
                   )
                 end
 
-                filter(builder)
+                filtering.register(builder, :segment)
               end
             end
           end

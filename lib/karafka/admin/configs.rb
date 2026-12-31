@@ -37,7 +37,8 @@ module Karafka
       #
       # @return [Array<Resource>] array with resources containing their configuration details
       #
-      # @raise [Karafka::Errors::InvalidArgumentError] when a resource name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when a resource name has a null byte or when
+      #   the same resource (type and name) is given more than once
       #
       # @note Even if you request one resource, result will always be an array with resources
       #
@@ -62,7 +63,8 @@ module Karafka
       # @param validate_only [Boolean] when true, the broker only validates the alterations (value
       #   bounds included) and applies nothing. Requires karafka-rdkafka `>= 0.32.4`.
       #
-      # @raise [Karafka::Errors::InvalidArgumentError] when a resource name has a null byte
+      # @raise [Karafka::Errors::InvalidArgumentError] when a resource name has a null byte or when
+      #   the same resource (type and name) is given more than once
       #
       # @note This operation is not transactional and can work only partially if some config
       #   options are not valid. Always make sure, your alterations are correct.
@@ -92,6 +94,7 @@ module Karafka
         resources = Array(resources).flatten
 
         validate_resource_names!(resources.map(&:name))
+        validate_resources!(resources)
 
         result = with_admin_wait do |admin|
           admin.public_send(
@@ -132,6 +135,16 @@ module Karafka
       def validate_resource_names!(resource_names)
         Contracts::ResourceNames.new.validate!(
           { resource_names: resource_names },
+          Errors::InvalidArgumentError
+        )
+      end
+
+      # @param resources [Array<Resource>] resources to validate
+      # @raise [Karafka::Errors::InvalidArgumentError] when the same resource (type and name) is
+      #   given more than once
+      def validate_resources!(resources)
+        Contracts::ResourcesConstraints.new.validate!(
+          { resources: resources.map { |resource| [resource.type, resource.name] } },
           Errors::InvalidArgumentError
         )
       end
