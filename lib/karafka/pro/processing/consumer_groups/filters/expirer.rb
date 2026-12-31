@@ -64,10 +64,11 @@ module Karafka
               last = nil
 
               # Time on message is in seconds with ms precision, so we need to convert the ttl that
-              # is in ms to this format. An unrounded border holds a Rational subsecond and every
-              # comparison against it allocates. Round it up to ms: that keeps the result for any
-              # ms-precise timestamp, while rounding down could move before one.
-              border = (Time.now.utc - (@ttl / 1_000.to_f)).ceil(3)
+              # is in ms to this format. A ttl that is not an exact binary fraction of a second
+              # leaves a Rational subsecond on the border and every comparison against it allocates.
+              # Round to ns to drop that subsecond, not to ms: JRuby adds a ms to an already
+              # ms-aligned time in `Time#ceil`, so it would expire a message exactly ttl old.
+              border = (Time.now.utc - (@ttl / 1_000.to_f)).round(9)
 
               messages.delete_if do |message|
                 too_old = message.timestamp < border

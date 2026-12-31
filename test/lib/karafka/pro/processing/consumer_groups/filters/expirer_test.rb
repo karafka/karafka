@@ -137,31 +137,13 @@ describe_current do
   context "when the ttl is not an exact fraction of a second" do
     let(:expirer) { described_class.new(1_100, topic, 0) }
 
-    # Sub-ms part on the clock, so the border is not ms-aligned on its own
+    # A sub-ms part under half a ms, so `round(3)` would give a different border than the
+    # `round(9)` we use
     let(:now) { Time.at(1_753_910_400, 123_456).utc }
-
-    # The 1_100 ms border, rounded up to ms
-    let(:border) { Time.at(1_753_910_399, 24_000).utc }
 
     before { Time.stubs(:now).returns(now) }
 
-    context "when there is a message exactly on the border" do
-      let(:messages) { [build(:messages_message, timestamp: border)] }
-
-      it "expect not to filter" do
-        expirer.apply!(messages)
-
-        assert_equal 1, messages.size
-      end
-
-      it "expect not to apply" do
-        expirer.apply!(messages)
-
-        assert_same false, expirer.applied?
-      end
-    end
-
-    context "when there is a message 1 ms before the border" do
+    context "when there is a message just before the border" do
       let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 23_000).utc)] }
 
       it "expect to filter" do
@@ -177,8 +159,8 @@ describe_current do
       end
     end
 
-    context "when there is a message 1 ms after the border" do
-      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 25_000).utc)] }
+    context "when there is a message just after the border" do
+      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_399, 24_000).utc)] }
 
       it "expect not to filter" do
         expirer.apply!(messages)
@@ -215,6 +197,48 @@ describe_current do
 
       it "expect not to allocate per message" do
         assert_operator allocated, :<, 500
+      end
+    end
+  end
+
+  context "when the clock is ms-aligned and a message is exactly ttl old" do
+    # Rounding to ns keeps a ms-aligned border where it is. `ceil(3)` would move it up a ms on
+    # JRuby and expire the message. For a ttl that is not an exact binary fraction, ns rounding
+    # also drops the Float error of `ttl / 1_000.to_f`, so the message stays where the unrounded
+    # border dropped it.
+    before { Time.stubs(:now).returns(Time.at(1_753_910_400, 905_000).utc) }
+
+    context "when the ttl is an exact fraction of a second" do
+      let(:expirer) { described_class.new(500, topic, 0) }
+      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_400, 405_000).utc)] }
+
+      it "expect not to filter" do
+        expirer.apply!(messages)
+
+        assert_equal 1, messages.size
+      end
+
+      it "expect not to apply" do
+        expirer.apply!(messages)
+
+        assert_same false, expirer.applied?
+      end
+    end
+
+    context "when the ttl is not an exact binary fraction of a second" do
+      let(:expirer) { described_class.new(300, topic, 0) }
+      let(:messages) { [build(:messages_message, timestamp: Time.at(1_753_910_400, 605_000).utc)] }
+
+      it "expect not to filter" do
+        expirer.apply!(messages)
+
+        assert_equal 1, messages.size
+      end
+
+      it "expect not to apply" do
+        expirer.apply!(messages)
+
+        assert_same false, expirer.applied?
       end
     end
   end

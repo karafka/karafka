@@ -81,8 +81,9 @@ describe_current do
   context "when the delay is not an exact fraction of a second" do
     let(:delayer) { described_class.new(1_100) }
 
-    # Sub-ms part on the clock, so the border is not ms-aligned on its own
-    let(:now) { Time.at(1_753_910_400, 123_456).utc }
+    # A sub-ms part over half a ms: the border is then not ms-aligned, and `round(3)` would give a
+    # different border than the `floor(3)` we use
+    let(:now) { Time.at(1_753_910_400, 123_789).utc }
 
     # The 1_100 ms border, rounded down to ms
     let(:border) { Time.at(1_753_910_399, 23_000).utc }
