@@ -203,6 +203,20 @@ module Karafka
           kafka.assignment_lost?
         end
 
+        # @param topic_name [String] topic name
+        # @param partition [Integer] partition number
+        # @return [Boolean] true if the given partition is in our current, not lost assignment and
+        #   we can keep it when the consumer group rebalances
+        # @note It asks librdkafka, so it is up to date also before the listener handles a rebalance
+        # @note Always false for eager rebalancing. An eager member has to give up its partitions to
+        #   join the next generation, even when librdkafka still reports them as assigned
+        def cooperatively_assigned?(topic_name, partition)
+          return false if @subscription_group.eager_rebalance?
+          return false if assignment_lost?
+
+          assignment.to_h.fetch(topic_name, []).any? { |details| details.partition == partition }
+        end
+
         # @return [Rdkafka::Consumer::TopicPartitionList] current active assignment
         def assignment
           kafka.assignment
@@ -211,8 +225,12 @@ module Karafka
         # Commits the offset on a current consumer in a non-blocking or blocking way.
         #
         # @param async [Boolean] should the commit happen async or sync (async by default)
+        # @param topic [String, nil] name of the topic for which we commit or nil to commit without
+        #   the ownership check
+        # @param partition [Integer, nil] partition for which we commit, required with the topic
         # @return [Boolean] did committing was successful. It may be not, when we no longer own
         #   given partition.
+        # @see `Connection::Proxy#commit_offsets` for the ownership check details
         #
         # @note This will commit all the offsets for the whole consumer. In order to achieve
         #   granular control over where the offset should be for particular topic partitions, the
@@ -221,15 +239,20 @@ module Karafka
         # @note This method for async may return `true` despite involuntary partition revocation as
         #   it does **not** resolve to `lost_assignment?`. It returns only the commit state
         #   operation result.
-        def commit_offsets(async: true)
-          internal_commit_offsets(async: async)
+        def commit_offsets(async: true, topic: nil, partition: nil)
+          return internal_commit_offsets(async: async) unless topic
+
+          @wrapped_kafka.commit_offsets(async: async) { cooperatively_assigned?(topic, partition) }
         end
 
         # Commits offset in a synchronous way.
         #
-        # @see `#commit_offset` for more details
-        def commit_offsets!
-          commit_offsets(async: false)
+        # @param topic [String, nil] name of the topic for which we commit
+        # @param partition [Integer, nil] partition for which we commit
+        # @return [Boolean] true if the commit worked, false if we lost the given partition
+        # @see `#commit_offsets` for more details
+        def commit_offsets!(topic: nil, partition: nil)
+          commit_offsets(async: false, topic: topic, partition: partition)
         end
 
         # Seek to a particular message. The next poll on the topic/partition will return the
@@ -388,7 +411,7 @@ module Karafka
         def mark_as_consumed!(message, metadata = nil)
           return false unless mark_as_consumed(message, metadata)
 
-          commit_offsets!
+          commit_offsets!(topic: message.topic, partition: message.partition)
         end
 
         # Closes and resets the client completely.

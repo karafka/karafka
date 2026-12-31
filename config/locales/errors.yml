@@ -79,6 +79,8 @@ en:
         internal.connection.proxy.committed.wait_time_format: must be an integer bigger than 0
         internal.connection.proxy.commit.max_attempts_format: must be an integer bigger than 0
         internal.connection.proxy.commit.wait_time_format: must be an integer bigger than 0
+        internal.connection.proxy.commit.generation.max_wait_time_format: must be an integer bigger than 0
+        internal.connection.proxy.commit.generation.retryable_errors_format: must be an array of symbols
         internal.connection.proxy.metadata.timeout_format: must be an integer bigger than 0
         internal.connection.proxy.metadata.max_attempts_format: must be an integer bigger than 0
         internal.connection.proxy.metadata.wait_time_format: must be an integer bigger than 0
