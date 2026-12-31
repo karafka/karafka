@@ -172,16 +172,20 @@ module Karafka
         sg = event[:subscription_group]
 
         @mutex.synchronize do
-          event[:tpl].to_h.each do |topic, partitions|
-            topic = sg.topics.find(topic)
+          # Map topic names to topics once per event, so a revoke does not scan the group's
+          # topics for each revoked topic. On a miss fall back to the lookup, which still
+          # raises for a name the group does not have.
+          topics = sg.topics.to_h { |topic| [topic.name, topic] }
+
+          event[:tpl].to_h.each do |name, partitions|
+            topic = topics[name] || sg.topics.find(name)
 
             @assignments[topic] -= partitions.map(&:partition)
             @assignments[topic].sort!
+            # Drop an emptied topic here, not after the loop: a later lookup can raise and
+            # skip an after-loop cleanup, leaving the empty entry behind.
+            @assignments.delete(topic) if @assignments[topic].empty?
           end
-
-          # Remove topics for which we do not have any assignments left. Once after the loop, so a
-          # revoke does not scan all assignments for each revoked topic.
-          @assignments.delete_if { |_topic, cur_partitions| cur_partitions.empty? }
         end
       end
 
