@@ -57,8 +57,7 @@ describe_current do
     let(:callback) do
       Karafka::Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
         subscription_group1,
-        SecureRandom.hex(6),
-        []
+        SecureRandom.hex(6)
       )
     end
 
