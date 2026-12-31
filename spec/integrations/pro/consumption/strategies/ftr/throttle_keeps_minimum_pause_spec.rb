@@ -28,7 +28,7 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# A throttled partition never resumes earlier than a tenth of the interval after the last
+# A throttled partition never resumes earlier than a twentieth of the interval after the last
 # filtering run. The window here holds one-message batches about 0.3s apart: once the oldest
 # ages out, the next entries free slots one by one, but each wake-up makes librdkafka fetch the
 # partition again, so the pauses settle at the minimum, not at the gaps between entries.
@@ -54,7 +54,7 @@ end
 draw_routes do
   topic DT.topic do
     consumer Consumer
-    throttle(limit: 10, interval: 10_000)
+    throttle(limit: 10, interval: 20_000)
   end
 end
 
@@ -65,6 +65,6 @@ start_karafka_and_wait_until do
 end
 
 assert_equal (0...DT[:consumed].size).to_a, DT[:consumed]
-# The first pause waits for the oldest batch (~7s); the later ones wait for the minimum (1s)
+# The first pause waits for the oldest batch (~17s); the later ones wait for the minimum (1s)
 assert DT[:timeouts].min >= 500, "pauses shorter than the minimum: #{DT[:timeouts]}"
 assert DT[:timeouts].min <= 1_000, "no pause at the minimum: #{DT[:timeouts]}"
