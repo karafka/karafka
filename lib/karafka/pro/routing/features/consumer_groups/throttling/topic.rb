@@ -47,6 +47,9 @@ module Karafka
 
               # @param limit [Integer] max messages to process in an time interval
               # @param interval [Integer] time interval for processing
+              # @note The Throttler runs after the built-in filters that drop or hold messages
+              #   (`expire_in`, `delay_by`, required inline insights) whatever the routing order,
+              #   so messages those filters filter out do not use the throttle limit
               def throttling(
                 limit: Float::INFINITY,
                 interval: 60_000
@@ -63,7 +66,7 @@ module Karafka
                   # and inject it via filtering feature
                   if config.active?
                     factory = ->(*) { Pro::Processing::ConsumerGroups::Filters::Throttler.new(limit, interval) }
-                    filter(factory)
+                    filtering.register(factory, :limit)
                   end
 
                   config

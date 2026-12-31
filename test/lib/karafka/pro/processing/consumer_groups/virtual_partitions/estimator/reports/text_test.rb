@@ -179,6 +179,13 @@ describe_current do
 
         it { assert_includes text, "verdict: not_recommended" }
         it { assert_includes text, "Try the :balanced distribution" }
+
+        context "without the balanced comparison" do
+          let(:estimator) { estimator_class.new(concurrency: 5, balanced_comparison: false) }
+
+          it { assert_includes text, "verdict: not_recommended" }
+          it { refute_includes text, ":balanced" }
+        end
       end
     end
 

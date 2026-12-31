@@ -28,6 +28,8 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
+require "weakref"
+
 describe_current do
   let(:write_calls) { [] }
   let(:new_calls) { [] }
@@ -66,6 +68,17 @@ describe_current do
 
       it do
         assert_raises(Karafka::Errors::InvalidConfigurationError) { estimator }
+      end
+    end
+
+    [nil, "false", 0].each do |value|
+      context "when balanced_comparison is #{value.inspect}" do
+        let(:settings) { { balanced_comparison: value } }
+
+        it do
+          error = assert_raises(Karafka::Errors::InvalidConfigurationError) { estimator }
+          assert_match(/balanced_comparison.*must be true or false/, error.message)
+        end
       end
     end
   end
@@ -197,6 +210,14 @@ describe_current do
       it { assert_equal({ min: 1, median: 1, max: 1 }, result[:summary][:active_vps]) }
       it { assert_equal 0, result[:summary][:collapsed_batches] }
       it { assert_equal({ score: nil, verdict: :not_recommended }, result[:summary].slice(:score, :verdict)) }
+
+      context "when reducer raises" do
+        let(:settings) { { concurrency: 1, reducer: ->(_) { raise StandardError } } }
+
+        it "does not run it" do
+          assert_equal({ avg_unique_keys: 20.0 }, result[:summary].slice(:avg_unique_keys))
+        end
+      end
     end
 
     context "when partitioner raises" do
@@ -211,6 +232,10 @@ describe_current do
     context "when partitioner raises for one batch only" do
       let(:settings) do
         { partitioner: ->(message) { (message.offset == 150) ? raise(StandardError) : message.offset } }
+      end
+
+      it "counts no keys in the collapsed batch" do
+        assert_equal({ avg_unique_keys: 50.0, avg_null_keys: 0.0 }, result[:summary].slice(:avg_unique_keys, :avg_null_keys))
       end
 
       it { assert_equal 1, result[:summary][:collapsed_batches] }
@@ -413,6 +438,40 @@ describe_current do
         let(:settings) { { partitioner: ->(_) { raise StandardError } } }
 
         it { assert_equal({ avg_balanced_speedup: nil }, result[:summary].slice(:avg_balanced_speedup)) }
+      end
+
+      context "when balanced_comparison is true" do
+        let(:default_result) { described_class.new(concurrency: 5, details: true).analyze(messages) }
+        let(:settings) { { details: true, balanced_comparison: true } }
+
+        it { assert_equal default_result, result }
+      end
+
+      context "when balanced_comparison is false" do
+        let(:default_result) { described_class.new(concurrency: 5, details: true).analyze(messages) }
+        let(:settings) { { details: true, balanced_comparison: false } }
+
+        it "does not run the balanced distributor" do
+          distributors::Balanced.expects(:new).never
+
+          result
+        end
+
+        it "has nil balanced speedups and all the other stats" do
+          details = default_result[:partitions][0][:batches_details]
+
+          assert_equal(default_result[:summary].merge(avg_balanced_speedup: nil), result[:summary])
+          assert_equal(
+            details.map { |batch| batch.merge(balanced_speedup: nil) },
+            result[:partitions][0][:batches_details]
+          )
+        end
+
+        context "with the balanced distribution" do
+          let(:settings) { { distribution: :balanced, balanced_comparison: false } }
+
+          it { assert_equal({ avg_speedup: 2.0, avg_balanced_speedup: nil }, result[:summary].slice(:avg_speedup, :avg_balanced_speedup)) }
+        end
       end
     end
 
@@ -617,17 +676,19 @@ describe_current do
 
     context "when iterating" do
       let(:calls) { [] }
-      let(:settings) { { sample_size: 50, batch_size: 10, partitioner: ->(_) { calls << 1 } } }
+      let(:settings) do
+        { batch_size: 10, balanced_comparison: false, reducer: ->(key) { (calls << key).size } }
+      end
       let(:calls_seen) { [] }
 
       before do
         batch = messages
-        partitioned = calls
+        reduced = calls
         seen = calls_seen
         iterator.singleton_class.remove_method(:each)
         iterator.define_singleton_method(:each) do |&block|
           batch.each do |message|
-            seen << partitioned.size
+            seen << reduced.size
             block.call(message)
           end
         end
@@ -637,6 +698,85 @@ describe_current do
         estimator.call(topic_name)
 
         assert_equal [0, 10, 20], calls_seen.values_at(9, 10, 20)
+      end
+    end
+
+    context "when partitioner raises for one message of interleaved partitions" do
+      let(:partitioned) { [] }
+
+      let(:settings) do
+        {
+          batch_size: 10,
+          partitioner: lambda do |message|
+            partitioned << [message.partition, message.offset]
+            (partitioned.last == [1, 13]) ? raise(StandardError) : message.raw_key
+          end
+        }
+      end
+
+      let(:messages) do
+        build_messages(Array.new(25) { |i| "a-#{i % 7}" }, partition: 0)
+          .zip(build_messages(Array.new(25) { |i| "b-#{i % 3}" }, partition: 1))
+          .flatten
+      end
+
+      it "collapses only the batch of that message" do
+        partitions = estimator.call(topic_name)[:partitions]
+
+        assert_equal({ batches: 3, collapsed_batches: 0 }, partitions[0].slice(:batches, :collapsed_batches))
+        assert_equal({ batches: 3, collapsed_batches: 1 }, partitions[1].slice(:batches, :collapsed_batches))
+      end
+
+      it "does not run the partitioner for the rest of that batch" do
+        estimator.call(topic_name)
+
+        assert_equal [*0..13, *20..24], partitioned.select { |partition, _| partition == 1 }.map(&:last)
+      end
+    end
+
+    context "when partitioner returns a slice of the payload" do
+      let(:settings) do
+        { batch_size: 1_000, partitioner: ->(message) { message.raw_payload[-1_000..] } }
+      end
+
+      let(:references) { [] }
+      let(:alive) { [] }
+
+      before do
+        probes = Array.new(200) { WeakRef.new(Object.new) }
+        GC.start
+        skip("GC.start does not clear weak references") unless probes.count(&:weakref_alive?) < 20
+
+        refs = references
+        live = alive
+        test = self
+        iterator.singleton_class.remove_method(:each)
+        iterator.define_singleton_method(:each) do |&block|
+          200.times do |offset|
+            # Slices of a frozen string reference that string itself
+            message = test.build(
+              :messages_message,
+              raw_payload: offset.to_s.ljust(4_096, "x").freeze,
+              offset: offset,
+              partition: 0
+            )
+            refs << [WeakRef.new(message), WeakRef.new(message.raw_payload)]
+            block.call(message)
+          end
+
+          GC.start
+
+          live.replace(refs.transpose.map { |ws| ws.count(&:weakref_alive?) })
+        end
+      end
+
+      it "keeps neither the messages nor their payloads while the batch fills" do
+        result = estimator.call(topic_name)
+
+        assert_equal({ messages: 200, batches: 1 }, result[:summary].slice(:messages, :batches))
+        # A few can stay referenced from the stack
+        assert_equal 2, alive.size
+        assert alive.all? { |count| count < 20 }
       end
     end
 
