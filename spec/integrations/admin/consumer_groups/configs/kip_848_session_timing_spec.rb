@@ -34,12 +34,19 @@ def timing_configs
   described.configs.select { |config| TIMING.key?(config.name) }
 end
 
+# A group config change reaches the describe result with a delay that a loaded broker can make
+# long; wait past it and fail here so the assertions below never run on stale values.
 def wait_for_timing(expected)
-  50.times do
-    break if timing_configs.to_h { |config| [config.name, config.value] } == expected
+  reached = false
+
+  600.times do
+    reached = timing_configs.to_h { |config| [config.name, config.value] } == expected
+    break if reached
 
     sleep(0.1)
   end
+
+  assert reached, "timed out waiting for group configs to reach #{expected.inspect}"
 end
 
 defaults = timing_configs

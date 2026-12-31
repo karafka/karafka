@@ -5,7 +5,12 @@ describe_current do
 
   describe "#initialize" do
     context "when we dont have any ENVs that we can use" do
-      before { ENV.stubs(:fetch).returns(nil) }
+      # Real ENV changes, as Ruby 4.1 does not let Mocha stub ENV
+      let(:original_envs) { ENV.to_h.slice("KARAFKA_ENV", "RACK_ENV", "RAILS_ENV") }
+
+      before { original_envs.each_key { |key| ENV.delete(key) } }
+
+      after { ENV.update(original_envs) }
 
       it "expect to use default" do
         assert_equal "development", karafka_env

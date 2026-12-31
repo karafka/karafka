@@ -16,7 +16,7 @@ Any code change should be submitted as a pull request. The description should ex
 
 ### Code review process
 
-Each pull request must pass all the rspec specs and meet our quality requirements. Once you're done with your changes, submit a pull request.
+Each pull request must pass all the tests and meet our quality requirements. Once you're done with your changes, submit a pull request.
 
 ### Contributing to Pro components
 
