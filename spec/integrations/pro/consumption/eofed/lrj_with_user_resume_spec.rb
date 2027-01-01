@@ -28,8 +28,9 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# When user resumes in `#eofed` of an LRJ topic, `#consume` can start next to it. The end of `#eofed`
-# should not resume the partition that this `#consume` paused.
+# `#resume` in `#eofed` of an LRJ topic should not end the pause made for this `#eofed`, as user did
+# not pause anything. New data should wait until it is done and `#eofed` should not run again for the
+# same end of partition.
 
 setup_karafka do |config|
   config.kafka[:"enable.partition.eof"] = true
@@ -38,20 +39,18 @@ end
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    DT[:started] << messages.first.offset
-    # Still runs when `#eofed` ends
-    sleep(8) if DT[:started].size == 2
-    DT[:finished] << messages.first.offset
+    messages.each { |message| DT[:events] << message.offset }
   end
 
   def eofed
-    return if DT[:eofed].any?
-
-    DT[:eofed] << true
+    DT[:events] << :eofed_started
     resume
+    # Enough for the listener to poll a few times
     sleep(5)
-    DT[:eofed_during_consume] << (DT[:started].size > DT[:finished].size)
-    DT[:eofed_done] << true
+    produce_sync(topic: topic.name, payload: "1") if DT[:produced].empty?
+    DT[:produced] << true
+    sleep(3)
+    DT[:events] << :eofed_done
   end
 end
 
@@ -65,21 +64,11 @@ end
 
 produce(DT.topic, "1")
 
-producer = Thread.new do
-  sleep(0.1) while DT[:eofed].empty?
-  produce(DT.topic, "1")
-  sleep(0.1) while DT[:eofed_done].empty?
-
-  # Without the pause of the running `#consume` they would start another one next to it
-  produce(DT.topic, "1")
-end
-
 start_karafka_and_wait_until do
-  DT[:finished].size >= 3
+  DT[:events].count(:eofed_done) >= 2
 end
 
-producer.join
-
-assert_equal [true], DT[:eofed_during_consume]
-assert_equal [0, 1, 2], DT[:started]
-assert_equal [0, 1, 2], DT[:finished]
+assert_equal(
+  [0, :eofed_started, :eofed_done, 1, :eofed_started, :eofed_done],
+  DT[:events]
+)

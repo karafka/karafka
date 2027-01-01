@@ -317,12 +317,33 @@ describe_current do
           context "when user resumes in it" do
             let(:eofed_action) { -> { resume } }
 
-            it "expect to resume only once when the listener did not do it yet" do
+            it "expect to keep the pause until the job is released" do
               consumer.on_before_schedule_eofed
-              run_eofed
+              consumer.on_eofed
+
+              assert_same false, pause_tracker.expired?
+              assert_empty client_resume_calls
+
+              consumer.handle_after_eofed
 
               assert_equal [[topic.name, 0]], client_resume_calls
               assert_same false, pause_tracker.paused?
+            end
+          end
+
+          context "when user pauses and resumes in it" do
+            let(:eofed_action) do
+              lambda do
+                pause(:consecutive, 50_000)
+                resume
+              end
+            end
+
+            it "expect to end the user pause" do
+              consumer.on_before_schedule_eofed
+              run_eofed
+
+              assert_same true, pause_tracker.expired?
             end
           end
 

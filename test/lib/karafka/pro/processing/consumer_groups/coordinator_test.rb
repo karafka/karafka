@@ -81,6 +81,31 @@ describe_current do
     it { assert_same true, coordinator.manual_seek? }
   end
 
+  describe "#eofed_pause?" do
+    it { assert_same false, coordinator.eofed_pause? }
+
+    context "when paused for #eofed" do
+      before do
+        pause_tracker.pause(50_000)
+        coordinator.start_eofed
+      end
+
+      it { assert_same true, coordinator.eofed_pause? }
+
+      it "expect not to be for any other pause" do
+        pause_tracker.pause(60_000)
+
+        assert_same false, coordinator.eofed_pause?
+      end
+
+      it "expect not to be after the pause ended" do
+        pause_tracker.resume
+
+        assert_same false, coordinator.eofed_pause?
+      end
+    end
+  end
+
   describe "#finish_eofed" do
     let(:yielded) { [] }
 

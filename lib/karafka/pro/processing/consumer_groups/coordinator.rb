@@ -116,10 +116,15 @@ module Karafka
             @manual_pause = false
           end
 
+          # @return [Boolean] is the active pause the one made for `#eofed`
+          def eofed_pause?
+            paused? && pause_tracker.started_at == @eofed_paused_at
+          end
+
           # Releases one eofed job and after the last one ends the pause that was made for them
           #
-          # @note Any other pause stays. User can pause or resume in `#eofed` and then `#consume`
-          #   can start next to it and pause as well
+          # @note Any other pause stays. User can pause in `#eofed` and when this pause ends before
+          #   `#eofed` does, `#consume` can start next to it and pause as well
           # @note Needs to run also when `#eofed` did not, as otherwise the pause would never end
           def finish_eofed
             return unless decrement(:eofed).zero?

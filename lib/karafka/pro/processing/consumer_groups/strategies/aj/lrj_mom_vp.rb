@@ -125,6 +125,14 @@ module Karafka
 
               private
 
+              # Resumes processing of the current topic partition
+              #
+              # @note The pause made for `#eofed` is not a user one. Resuming it would make
+              #   librdkafka report the eof again and start another `#eofed` next to the running one
+              def resume
+                super unless coordinator.eofed_pause?
+              end
+
               # Pauses the current topic partition and holds the pause tracker until the client
               # pause lands
               #
