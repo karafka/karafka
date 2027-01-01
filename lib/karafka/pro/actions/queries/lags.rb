@@ -107,8 +107,6 @@ module Karafka
           # @param lags [Hash] lags and offsets per consumer group, topic and partition
           # @return [Array<Hash>] sorted rows with the live state
           def build_rows(lags)
-            return [] if lags.empty?
-
             states, members = live_state(lags.keys)
             rows = []
 

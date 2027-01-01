@@ -47,7 +47,7 @@ describe_current do
     it { assert_equal({ name: [], configs: %i[name] }, action.fields) }
 
     context "when an inheriting action adds fields" do
-      let(:richer) { Class.new(action) { returns :lag_reported, configs: %i[name source] } }
+      let(:richer) { Class.new(action) { returns :lag_reported, configs: %i[source] } }
 
       it "expect to keep the inherited fields and add the new ones" do
         assert_equal({ name: [], configs: %i[name source], lag_reported: [] }, richer.fields)
