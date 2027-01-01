@@ -25,17 +25,16 @@ end
 ARGV[0] = "topics"
 ARGV[1] = "repartition"
 
-results = capture_stdout do
+capture_stdout do
   Karafka::Cli.start
-rescue SystemExit => e
-  DT[:status] = e.status
+rescue Karafka::Errors::CommandValidationError => e
+  DT[:error] = e.message
 end
 
 cluster_topics = Karafka::Admin.cluster_info.topics.to_h do |topic|
   [topic.fetch(:topic_name), topic.fetch(:partition_count)]
 end
 
-assert_equal 1, DT[:status]
-assert results.include?("#{DT.topics[1]} has configuration unknown to the cluster: retention.msx.")
+assert DT[:error].include?("#{DT.topics[1]} has configuration unknown to the cluster: retention.msx.")
 assert_equal 1, cluster_topics.fetch(DT.topics[0])
 assert !cluster_topics.key?(DT.topics[1])

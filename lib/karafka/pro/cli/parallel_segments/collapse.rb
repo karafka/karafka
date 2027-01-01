@@ -184,7 +184,7 @@ module Karafka
               end
             end
 
-            Karafka::Admin.seek_consumer_group(segment_origin, alignments)
+            seek_consumer_group(segment_origin, alignments)
           end
         end
       end

@@ -69,15 +69,9 @@ assert_equal 5, result[:summary][:messages]
 assert_equal :recommended, result[:summary][:verdict]
 
 ARGV.replace(%w[vps report])
-status = 0
 
-report = capture_stdout do
-  Karafka::Cli.start
-rescue SystemExit => e
-  status = e.status
-end
+report = capture_stdout { Karafka::Cli.start }
 
-assert_equal 0, status
 assert report.include?("Virtual Partitions estimate for topic: #{DT.topic}")
 assert report.include?("distribution: balanced")
 assert report.include?("sample_size: 5")

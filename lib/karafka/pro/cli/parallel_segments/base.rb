@@ -109,6 +109,21 @@ module Karafka
 
             lags_with_offsets
           end
+
+          # Changes the offsets of a consumer group. Kafka accepts it only when the consumer group
+          # has no active members, so we say what to do when it has some.
+          #
+          # @param group_name [String] consumer group name
+          # @param alignments [Hash] topics with partitions and their target offsets
+          # @raise [Karafka::Errors::CommandValidationError] when the group has active members
+          def seek_consumer_group(group_name, alignments)
+            Karafka::Admin.seek_consumer_group(group_name, alignments)
+          rescue Karafka::Errors::ConsumerGroupNotEmptyError
+            raise(
+              Karafka::Errors::CommandValidationError,
+              "Consumer group #{red(group_name)} has active members. Stop them and try again"
+            )
+          end
         end
       end
     end

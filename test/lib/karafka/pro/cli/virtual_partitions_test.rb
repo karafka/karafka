@@ -88,12 +88,10 @@ describe_current do
           .raises(Karafka::Errors::CommandValidationError, "Estimate report is not valid: x")
       end
 
-      it "prints the error and exits with an error" do
-        error = nil
-        output, = capture_io { error = assert_raises(SystemExit) { command.call("report") } }
+      it "raises the validation error with the report problems" do
+        error = assert_raises(Karafka::Errors::CommandValidationError) { command.call("report") }
 
-        assert_equal 1, error.status
-        assert_equal "Estimate report is not valid: x\n", output
+        assert_equal "Estimate report is not valid: x", error.message
       end
     end
 
