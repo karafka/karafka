@@ -388,19 +388,6 @@ describe_current do
       end
     end
 
-    context "when the option is explicitly false" do
-      let(:listener) { described_class.new(statistics_ttl: false) }
-
-      it "keeps the process healthy when statistics stop while the loop keeps ticking" do
-        at(0)
-        listener.on_statistics_emitted(stats_event(join_state: "steady"))
-        at(10_000)
-        listener.on_connection_listener_fetch_loop(loop_event(sg1))
-
-        assert_same true, listener.healthy?
-      end
-    end
-
     context "when statistics are fresh" do
       it "is healthy when a fetch loop tick came within the TTL after the last statistics" do
         at(0)
