@@ -170,6 +170,24 @@ describe_current do
           refute proxy.key?(:partition_key)
         end
       end
+
+      context "when the envelope partition key is empty and the message has a partition" do
+        before { envelope[:partition_key] = "" }
+
+        it { assert_raises(WaterDrop::Errors::MessageInvalidError) { proxy } }
+      end
+
+      context "when the envelope partition key is a symbol and the message has a partition" do
+        before { envelope[:partition_key] = :sym }
+
+        it { assert_raises(WaterDrop::Errors::MessageInvalidError) { proxy } }
+      end
+
+      context "when the envelope partition key is an integer and the message has a partition" do
+        before { envelope[:partition_key] = 5 }
+
+        it { assert_raises(WaterDrop::Errors::MessageInvalidError) { proxy } }
+      end
     end
 
     context "when trying to dispatch in past" do
