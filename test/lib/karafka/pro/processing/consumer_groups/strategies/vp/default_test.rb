@@ -30,4 +30,48 @@
 
 describe_current do
   it { assert_equal %i[virtual_partitions], described_class::FEATURES }
+
+  describe "marking with a transactional producer" do
+    let(:consumer) do
+      strategy = described_class
+
+      Class.new(Karafka::BaseConsumer).new.tap do |instance|
+        instance.singleton_class.include(strategy)
+        instance.coordinator = coordinator
+        instance.client = client
+        instance.producer = producer
+        instance.messages = [marked_message]
+      end
+    end
+
+    let(:topic) { build(:routing_topic).tap { |topic| topic.virtual_partitions(partitioner: true) } }
+    let(:coordinator) { build(:processing_coordinator_pro, seek_offset: 5, topic: topic) }
+    let(:marked_message) { Karafka::Messages::Seek.new(topic.name, coordinator.partition, 7) }
+    let(:client) do
+      stub(assignment_lost?: false, cooperatively_assigned?: true)
+        .responds_like_instance_of(Karafka::Connection::ConsumerGroups::Client)
+    end
+    let(:producer) { stub(transactional?: true).responds_like_instance_of(WaterDrop::Producer) }
+    let(:marking_calls) { [] }
+
+    before do
+      calls = marking_calls
+      producer.define_singleton_method(:transaction) { |&block| block.call }
+      producer.define_singleton_method(:transaction_mark_as_consumed) do |*args|
+        calls << args
+        raise Rdkafka::RdkafkaError.new(22) if calls.size == 1
+      end
+
+      consumer.stubs(:sleep)
+      coordinator.virtual_offset_manager.register([7])
+    end
+
+    %i[mark_as_consumed mark_as_consumed!].each do |marking_method|
+      it "expect ##{marking_method} to repeat the transaction while we keep the partition" do
+        assert_same true, consumer.public_send(marking_method, marked_message)
+        assert_equal [7, 7], marking_calls.map { |args| args[1].offset }
+        assert_equal 8, consumer.seek_offset
+      end
+    end
+  end
 end
