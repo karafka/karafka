@@ -146,6 +146,7 @@
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.
 - [Fix] When librdkafka assigns an eager consumer's partitions again without revoking them first, publish `rebalance.partitions_revoked` and run `#revoked` for all previously owned partitions, not only those taken away. `Karafka::App.assignments` then lists only the new assignment.
+- [Fix] Make `karafka help`, `--help`, `-h` and the bare `karafka` command print the list of commands. Outside an application `help`, `--help` and the bare command raised `MissingBootFileError` and `-h` `UnrecognizedCommandError`; inside one `--help` and `-h` raised `UnrecognizedCommandError`.
 - [Fix] [Pro] Apply `throttle` after `expire_in`, `delay_by` and `inline_insights(required: true)` in any routing order, so messages they drop or hold do not use its limit. A custom `filter` declared after `throttle` still runs after it.
 - [Fix] Retry `destroy_broker` in watermark and offset queries, so they no longer fail at once when the only reachable broker dies mid-request during a cluster outage (e.g. `Admin.read_topic`, the Web UI topic explorer).
 

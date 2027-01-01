@@ -66,9 +66,10 @@ module Karafka
             return
           end
 
-          # However when it is unavailable, we still want to be able to run help command
-          # and install command as they don't require configured app itself to run
-          return if %w[-h install].any?(ARGV[0])
+          # However when it is unavailable, we still want to be able to run the help command
+          # (and its flags) and the install command as they don't require a configured app
+          # itself to run
+          return if HELP_COMMANDS.include?(ARGV[0]) || ARGV[0] == "install"
 
           # All other commands except help and install do require an existing boot file if it was
           # declared
@@ -99,6 +100,11 @@ module Karafka
         # Parses the CLI options
         # @return [Hash] hash with parsed values
         def parse_options
+          # Help prints the command list and takes no options. We skip option parsing for it so
+          # that `karafka -h` and `karafka --help` print the list instead of OptionParser printing
+          # its own usage and exiting. This also applies to help commands of CLI subclasses.
+          return {} if HELP_COMMANDS.include?(ARGV[0])
+
           options = {}
 
           OptionParser.new do |opts|

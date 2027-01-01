@@ -13,7 +13,21 @@ describe_current do
     end
 
     describe "#load" do
-      it { assert_raises(Karafka::Errors::MissingBootFileError) { base_cli_class.load } }
+      before do
+        @original_argv = ARGV.dup
+      end
+
+      after do
+        ARGV.replace(@original_argv)
+      end
+
+      # The bare command and the help forms print the command list without a boot file, so we
+      # check a command that still requires one.
+      it "expect to raise an error when the boot file is missing" do
+        ARGV.replace(%w[server])
+
+        assert_raises(Karafka::Errors::MissingBootFileError) { base_cli_class.load }
+      end
     end
   end
 

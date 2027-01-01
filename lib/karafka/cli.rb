@@ -6,6 +6,11 @@ module Karafka
   # If you want to add/modify command that belongs to CLI, please review all commands
   # available in cli/ directory inside Karafka source code.
   class Cli
+    # First ARGV token values that print the list of available commands. `nil` is the bare
+    # `karafka` command. None of them needs a configured application to run.
+    HELP_COMMANDS = [nil, "help", "-h", "--help"].freeze
+    private_constant :HELP_COMMANDS
+
     class << self
       # Starts the CLI
       def start
@@ -14,6 +19,14 @@ module Karafka
         # Action for action-based commands like topics migrate
         action = ARGV[1].to_s.start_with?("-") ? false : ARGV[1]
 
+        # We use the help command of the running CLI because a CLI subclass can define its own,
+        # like karafka-web does. When it defines none, we fall back to this one.
+        if HELP_COMMANDS.include?(command_name)
+          (commands.find { |cmd| cmd.name == "help" } || Help).new.call
+
+          return
+        end
+
         command = commands.find { |cmd| cmd.names.include?(command_name) }
 
         if command
@@ -21,8 +34,6 @@ module Karafka
           args = action ? [action] : []
 
           command.new.call(*args)
-        elsif command_name.nil?
-          Help.new.call
         else
           raise(
             Karafka::Errors::UnrecognizedCommandError,
