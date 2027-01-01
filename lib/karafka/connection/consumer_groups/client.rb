@@ -260,6 +260,7 @@ module Karafka
         #
         # @param message [Messages::Message, Messages::Seek] message to which we want to seek to.
         #   It can have the time based offset.
+        # @return [Boolean] true if we did seek, false if we were already at the requested offset
         # @note Please note, that if you are seeking to a time offset, getting the offset is
         #   blocking
         def seek(message)
@@ -565,6 +566,7 @@ module Karafka
         #
         # @param message [Messages::Message, Messages::Seek] message to which we want to seek to.
         #   It can have the time based offset.
+        # @return [Boolean] true if we did seek, false if we were already at the requested offset
         #
         # @note Will not invoke seeking if the desired seek would lead us to the current position.
         #   This prevents us from flushing librdkafka buffer when it is not needed.
@@ -607,12 +609,13 @@ module Karafka
           # Always seek if current position cannot be fetched or is negative. Offset seek can also
           # be negative (-1 or -2) and we should not compare it with the position because they are
           # special (earliest or latest)
-          return kafka.seek(message) if position.negative?
           # If offset is the same as the next position, we don't have to seek to get there, hence
           # only in such case we can do nothing.
-          return kafka.seek(message) if message.offset != position
+          return false unless position.negative? || message.offset != position
 
-          nil
+          kafka.seek(message)
+
+          true
         end
 
         # Commits the stored offsets in a sync way and closes the consumer.

@@ -181,7 +181,12 @@ describe_current do
       client.stubs(:batch_poll).raises(error)
       jobs_queue.stubs(:wait).with { |*args| calls[:wait] << args }
       jobs_queue.stubs(:clear).with { |*args| calls[:clear] << args }
-      client.stubs(:reset).with { |*args| calls[:reset] << args }
+      client.stubs(:reset).with do |*args|
+        calls[:reset_order] << :client
+        calls[:reset] << args
+      end
+      Karafka::Processing::ConsumerGroups::CoordinatorsBuffer
+        .any_instance.stubs(:reset).with { calls[:reset_order] << :coordinators }
       listener.stubs(:sleep)
       listener.call
     end
@@ -204,6 +209,10 @@ describe_current do
 
     it "expect to reset the client" do
       refute_empty calls[:reset]
+    end
+
+    it "expect to reset coordinators before the client" do
+      assert_equal %i[coordinators client], calls[:reset_order].first(2)
     end
   end
 

@@ -92,25 +92,23 @@ module Karafka
                 # Each virtual partition has its own eofed job but one pause is enough for all
                 return if coordinator.paused?
 
-                coordinator.start_eofed
                 pause(:consecutive, MAX_PAUSE_TIME, false)
+                coordinator.start_eofed
               end
 
-              # Runs the consumer `#eofed` method and resumes after the last eofed job
+              # Runs the consumer `#eofed` method. The job is released in `#handle_after_eofed`
               def handle_eofed
                 monitor.instrument("consumer.eof", caller: self)
                 monitor.instrument("consumer.eofed", caller: self) do
                   eofed
                 end
-              ensure
-                if coordinator.decrement(:eofed).zero? && !coordinator.manual_pause?
-                  coordinator.expect_repeated_eof unless coordinator.manual_seek?
-                  resume
+              end
 
-                  # The listener resumes only after its current poll. New data would wait for it
-                  coordinator.pause_tracker.resume_expired do
-                    client.resume(topic.name, partition)
-                  end
+              # Resumes after the last eofed job, without waiting for the listener to do it, as it
+              # does it only after its current poll
+              def handle_after_eofed
+                coordinator.finish_eofed do
+                  client.resume(topic.name, partition)
                 end
               end
 

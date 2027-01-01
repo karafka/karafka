@@ -139,6 +139,39 @@ describe_current do
       it { assert_equal 10, tracker.current_timeout }
     end
 
+    describe "#resume_started_at" do
+      let(:yielded) { [] }
+
+      it "expect not to yield when not paused" do
+        tracker.resume_started_at(nil) { yielded << true }
+
+        assert_empty yielded
+      end
+
+      context "when paused" do
+        let(:times) { [0.763, 0.764] }
+
+        before { tracker.pause }
+
+        it "expect to resume and yield once for the same pause" do
+          tracker.resume_started_at(tracker.started_at) { yielded << true }
+
+          assert_equal [true], yielded
+          assert_same false, tracker.paused?
+          assert_same true, tracker.expired?
+        end
+
+        it "expect to stay paused and not to yield for a different one" do
+          started_at = tracker.started_at
+          tracker.hold
+          tracker.resume_started_at(started_at) { yielded << true }
+
+          assert_empty yielded
+          assert_same true, tracker.paused?
+        end
+      end
+    end
+
     describe "#resume_expired" do
       let(:yielded) { [] }
 

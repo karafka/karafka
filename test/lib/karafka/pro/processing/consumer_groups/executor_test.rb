@@ -53,6 +53,16 @@ describe_current do
     topic.consumer.stubs(:new).returns(consumer)
   end
 
+  describe "#after_eofed" do
+    it "expect to run consumer on_after_eofed" do
+      calls = []
+      consumer.stubs(:on_after_eofed).with { |*args| calls << args }
+      executor.after_eofed
+
+      assert_equal [[]], calls
+    end
+  end
+
   describe "#before_schedule_periodic" do
     before { consumer.stubs(:on_before_schedule_tick).with { |*args| on_before_schedule_tick_calls << args } }
 

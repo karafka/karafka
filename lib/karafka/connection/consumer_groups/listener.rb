@@ -548,8 +548,10 @@ module Karafka
           @jobs_queue.clear(@subscription_group.id)
           @scheduler.on_clear(@subscription_group.id)
           @events_poller.reset
-          @client.reset
+          # Coordinators need to be reset before the client. Non-blocking jobs may still run and they
+          # must not resume partitions of the new client
           @coordinators.reset
+          @client.reset
           @interval_runner.reset
           @executors = Processing::ConsumerGroups::ExecutorsBuffer.new(@client, @subscription_group)
         end

@@ -50,6 +50,8 @@ module Karafka
 
             @executed = []
             @repeated_eof = false
+            @eofed_paused_at = nil
+            @seek_applied = false
             @errors_tracker = errors_tracker_class.new(topic, partition)
             @flow_mutex = Mutex.new
             # Lock for user code synchronization
@@ -106,19 +108,34 @@ module Karafka
             @last_message = messages.last
           end
 
-          # Starts the coordination of `#eofed` on a partition that is paused for the time it runs
+          # Starts the coordination of `#eofed` on a partition that was just paused for it
           def start_eofed
-            # Same as in `#start`, no manual pause and no user seek is expected on a new run
+            @eofed_paused_at = pause_tracker.started_at
+            @seek_applied = false
+            # A manual pause from before would be taken for an active one because of our pause
             @manual_pause = false
-            @manual_seek = false
           end
 
-          # Marks, that the next eof will repeat the one for which `#eofed` has just finished
+          # Releases one eofed job and after the last one ends the pause that was made for them
           #
-          # @note librdkafka reports the eof again after each resume, also without any new data.
-          #   Running `#eofed` for it would pause and resume again and this would never end.
-          def expect_repeated_eof
-            @repeated_eof = true
+          # @note The pause stays when it is no longer ours: user could pause or resume in `#eofed`
+          #   and then `#consume` could start and pause as well
+          # @note Needs to run also when `#eofed` did not, as otherwise the pause would never end
+          def finish_eofed
+            return unless decrement(:eofed).zero?
+
+            pause_tracker.resume_started_at(@eofed_paused_at) do
+              # librdkafka reports the eof again after each resume, also without any new data.
+              # Running `#eofed` for it would pause and resume again and this would never end.
+              @repeated_eof = !@seek_applied
+
+              yield
+            end
+          end
+
+          # Marks, that a seek moved the position, so the next eof will not be a repeated one
+          def seek_applied
+            @seek_applied = true
           end
 
           # @return [Boolean] true if the eof that was just received only repeats the previous one

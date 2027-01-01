@@ -27,6 +27,30 @@ describe_current do
     end
   end
 
+  describe "#reset" do
+    let(:coordinator) { buffer.find_or_create(topic_name, 1) }
+    let(:yielded) { [] }
+
+    before { coordinator.pause_tracker.pause(1_000) }
+
+    it "expect to build new coordinators with new pause trackers" do
+      old = coordinator
+      buffer.reset
+
+      refute_same old, buffer.find_or_create(topic_name, 1)
+      refute_same old.pause_tracker, buffer.find_or_create(topic_name, 1).pause_tracker
+    end
+
+    it "expect old jobs not to recognize their pause but to still be paused" do
+      started_at = coordinator.pause_tracker.started_at
+      buffer.reset
+      coordinator.pause_tracker.resume_started_at(started_at) { yielded << true }
+
+      assert_empty yielded
+      assert_same true, coordinator.paused?
+    end
+  end
+
   describe "#resume" do
     context "when nothing to resume" do
       it do

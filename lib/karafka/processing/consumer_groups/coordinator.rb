@@ -193,6 +193,10 @@ module Karafka
           @manual_seek = true
         end
 
+        # Runs after a seek (user or system) that was sent to librdkafka. Nothing to do here
+        def seek_applied
+        end
+
         # @return [Boolean] did a user invoke seek in the current operations scope
         def manual_seek?
           @manual_seek

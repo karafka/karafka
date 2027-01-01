@@ -183,6 +183,10 @@ describe_current do
     end
   end
 
+  describe "#seek_applied" do
+    it { assert_nil coordinator.seek_applied }
+  end
+
   describe "#skip_eof!" do
     it { assert_same false, coordinator.skip_eof! }
   end

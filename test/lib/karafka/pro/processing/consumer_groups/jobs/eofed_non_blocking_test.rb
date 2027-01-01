@@ -37,4 +37,34 @@ describe_current do
 
   it { assert_same true, job.non_blocking? }
   it { assert_operator described_class, :<, Karafka::Processing::ConsumerGroups::Jobs::Eofed }
+
+  describe "#wrap" do
+    let(:steps) { [] }
+    let(:executor) do
+      stub(wrap: nil, after_eofed: nil)
+        .responds_like_instance_of(Karafka::Pro::Processing::ConsumerGroups::Executor)
+    end
+
+    before { executor.stubs(:after_eofed).with { steps << :after_eofed } }
+
+    it "expect to run the wrapped code and then release the job" do
+      executor.stubs(:wrap).with { |action| steps << action }.yields
+      job.wrap { steps << :call }
+
+      assert_equal %i[eofed call after_eofed], steps
+    end
+
+    it "expect to release the job when the code was not run" do
+      job.wrap { steps << :call }
+
+      assert_equal %i[after_eofed], steps
+    end
+
+    it "expect to release the job and raise when wrapping raised" do
+      executor.stubs(:wrap).raises(StandardError)
+
+      assert_raises(StandardError) { job.wrap { steps << :call } }
+      assert_equal %i[after_eofed], steps
+    end
+  end
 end
