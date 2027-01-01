@@ -146,6 +146,25 @@ describe Karafka::Instrumentation::Vendors::Kubernetes::ReadinessListener do
       end
     end
 
+    context "when a dynamic family and a normal group share one consumer group" do
+      let(:family) { build_family(4, name: "mx", group: group, boot: 2) }
+      let(:normal) do
+        topics = Karafka::Routing::Topics.new([build(:routing_topic, group: group)])
+        build(:routing_subscription_group, name: "normal", topics: topics)
+      end
+
+      before { Karafka::App.stubs(:subscription_groups).returns({ group => family + [normal] }) }
+
+      it "waits for the normal group and not only for the booted ones" do
+        listener.on_connection_listener_fetch_loop(fetch_loop_event(family[0]))
+        listener.on_connection_listener_fetch_loop(fetch_loop_event(family[1]))
+        assert_same false, listener.healthy?
+
+        listener.on_connection_listener_fetch_loop(fetch_loop_event(normal))
+        assert_same true, listener.healthy?
+      end
+    end
+
     context "when two consumer groups have a same-named dynamic family" do
       let(:group_a) { build(:routing_consumer_group, name: "group-a") }
       let(:group_b) { build(:routing_consumer_group, name: "group-b") }
@@ -158,11 +177,11 @@ describe Karafka::Instrumentation::Vendors::Kubernetes::ReadinessListener do
           .returns({ group_a => family_a, group_b => family_b })
       end
 
-      it "expects the booted group of each family, keyed by consumer group and name" do
+      # The Pro manager groups listeners by name only, so this family spans both consumer
+      # groups and starts only its first boot group - all in the first consumer group. The
+      # second group's groups never start, so the probe must not wait for them.
+      it "expects the boot set of the name-keyed family, not each group's boot set" do
         listener.on_connection_listener_fetch_loop(fetch_loop_event(family_a[0]))
-        assert_same false, listener.healthy?
-
-        listener.on_connection_listener_fetch_loop(fetch_loop_event(family_b[0]))
         assert_same true, listener.healthy?
       end
     end

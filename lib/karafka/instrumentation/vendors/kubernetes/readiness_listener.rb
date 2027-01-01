@@ -164,7 +164,7 @@ module Karafka
 
             ids =
               Karafka::App.subscription_groups.values.flatten
-                .group_by { |sg| [sg.group.id, sg.name] }
+                .group_by { |sg| sg.name }
                 .values
                 .flat_map { |family| booted_groups(family) }
                 .map(&:id)
@@ -179,11 +179,11 @@ module Karafka
             nil
           end
 
-          # Narrows a family of same-named subscription groups of one consumer group to the ones
-          # that start at boot. This must match what the Pro connection manager starts in its
-          # `#register`.
+          # Narrows a family of same-named subscription groups to the ones that start at boot.
+          # The Pro connection manager groups its listeners by name only, so a family can span
+          # consumer groups; this must match what it starts in its `#register`.
           # @param family [Array<Karafka::Routing::SubscriptionGroup>] subscription groups
-          #   sharing the same consumer group and name, in routing order
+          #   sharing the same name, in routing order
           # @return [Array<Karafka::Routing::SubscriptionGroup>] groups expected to poll
           def booted_groups(family)
             subscription_group = family.first
