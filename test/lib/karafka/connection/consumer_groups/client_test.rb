@@ -192,6 +192,94 @@ describe_current do
     end
   end
 
+  describe "#cooperatively_assigned?" do
+    let(:kafka) { stub.responds_like_instance_of(Rdkafka::Consumer) }
+    let(:lost) { false }
+    let(:eager) { false }
+    let(:tpl) do
+      Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
+        list.add_topic("topic_name", [1, 3])
+      end
+    end
+
+    before do
+      subscription_group.stubs(:eager_rebalance?).returns(eager)
+      client.stubs(:kafka).returns(kafka)
+      kafka.stubs(:assignment).returns(tpl)
+      kafka.stubs(:assignment_lost?).returns(lost)
+    end
+
+    it "expect to find only the assigned topic partitions" do
+      assert_same true, client.cooperatively_assigned?("topic_name", 3)
+      assert_same false, client.cooperatively_assigned?("topic_name", 2)
+      assert_same false, client.cooperatively_assigned?("other_name", 3)
+    end
+
+    context "when the consumer group rebalances eagerly" do
+      let(:eager) { true }
+
+      it "expect not to be cooperatively assigned" do
+        assert_same false, client.cooperatively_assigned?("topic_name", 3)
+      end
+    end
+
+    context "when the assignment is lost" do
+      let(:lost) { true }
+
+      it "expect not to be cooperatively assigned" do
+        assert_same false, client.cooperatively_assigned?("topic_name", 3)
+      end
+    end
+  end
+
+  describe "commits rejected with an old generation" do
+    let(:kafka) { client.wrapped_kafka.wrapped }
+    let(:checks) { [] }
+    let(:illegal_generation) { Rdkafka::RdkafkaError.new(22) }
+
+    before do
+      client.events_poll
+
+      kafka.stubs(:store_offset)
+      kafka.stubs(:assignment_lost?).returns(false)
+      kafka.stubs(:commit).raises(illegal_generation)
+      client.stubs(:cooperatively_assigned?).with { |*args| checks << args }.returns(false)
+    end
+
+    after { client.stop }
+
+    describe "#commit_offsets" do
+      it "expect to check the ownership of the given topic partition" do
+        assert_same false, client.commit_offsets(async: false, topic: "topic_name", partition: 3)
+        assert_equal [["topic_name", 3]], checks
+      end
+
+      it "expect not to check the ownership without a topic and partition" do
+        assert_same false, client.commit_offsets(async: false)
+        assert_empty checks
+      end
+
+      it "expect not to check the ownership for an async commit" do
+        assert_same false, client.commit_offsets(topic: "topic_name", partition: 3)
+        assert_empty checks
+      end
+    end
+
+    describe "#mark_as_consumed!" do
+      let(:marked_message) do
+        build(
+          :messages_message,
+          metadata: build(:messages_metadata, topic: "topic_name", partition: 3)
+        )
+      end
+
+      it "expect to check the ownership of the message partition" do
+        assert_same false, client.mark_as_consumed!(marked_message)
+        assert_equal [["topic_name", 3]], checks
+      end
+    end
+  end
+
   describe "#query_watermark_offsets" do
     let(:topic) { "test_topic" }
     let(:partition) { 0 }

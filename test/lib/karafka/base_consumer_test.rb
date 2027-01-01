@@ -143,7 +143,6 @@ describe_current do
       end
 
       context "when the client commit fails but the partition was retained" do
-        # Cooperative rebalance generation bump: commit rejected, assignment kept
         before do
           client.stubs(commit_offsets: false, assignment_lost?: false)
         end
@@ -157,6 +156,25 @@ describe_current do
         before { client.stubs(:commit_offsets).returns(true) }
 
         it { assert_same true, consumer.commit_offsets! }
+      end
+
+      context "when the client checks the partition ownership" do
+        let(:coordinator) { build(:processing_coordinator, seek_offset: -1, partition: 3) }
+
+        before { track(client, :commit_offsets, true) }
+
+        it "expect to give it the topic and partition of this consumer" do
+          consumer.commit_offsets!
+          consumer.commit_offsets
+
+          assert_equal(
+            [
+              [{ async: false, topic: topic.name, partition: 3 }],
+              [{ async: true, topic: topic.name, partition: 3 }]
+            ],
+            calls[[client, :commit_offsets]]
+          )
+        end
       end
 
       context "when the partition was already revoked" do
