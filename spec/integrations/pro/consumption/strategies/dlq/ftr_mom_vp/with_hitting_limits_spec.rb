@@ -76,8 +76,12 @@ end
 # Order random due to random VP
 assert_equal elements.sort, DT[0].sort
 
-DT[:times].each_with_index do |slot, index|
-  assert_equal(5 * (index + 1), DT[:messages_times].count { |time| time < slot })
+# Throttling allows at most 5 messages per 5s window, so any 6 consecutive consumed
+# messages must span at least the interval, minus slack for poll and record jitter. This
+# holds however the first fetch splits, unlike a fixed count per pause.
+assert DT[:times].any?
+DT[:messages_times].sort.each_cons(6) do |six|
+  assert six.last - six.first >= 4, "6 messages spanned #{six.last - six.first}s"
 end
 
 assert fetch_next_offset.zero?
