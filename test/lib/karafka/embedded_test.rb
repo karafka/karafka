@@ -29,6 +29,8 @@ describe_current do
 
   describe "#stop" do
     before do
+      # Read before the threads start: `let` is not thread safe in Minitest
+      calls
       Karafka::Server.stubs(:stop).with { |*args| calls << args }
       Karafka::App.stubs(:terminated?).returns(true)
     end
