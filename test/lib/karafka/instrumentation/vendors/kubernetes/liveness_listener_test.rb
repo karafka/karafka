@@ -388,6 +388,19 @@ describe_current do
       end
     end
 
+    context "when the option is explicitly false" do
+      let(:listener) { described_class.new(statistics_ttl: false) }
+
+      it "keeps the process healthy when statistics stop while the loop keeps ticking" do
+        at(0)
+        listener.on_statistics_emitted(stats_event(join_state: "steady"))
+        at(10_000)
+        listener.on_connection_listener_fetch_loop(loop_event(sg1))
+
+        assert_same true, listener.healthy?
+      end
+    end
+
     context "when statistics are fresh" do
       it "is healthy when a fetch loop tick came within the TTL after the last statistics" do
         at(0)
@@ -593,14 +606,18 @@ describe_current do
         end
       end
 
-      it "treats nil as off" do
-        nil_listener = described_class.new(statistics_ttl: nil)
-        nil_listener.stubs(:monotonic_now).returns(0)
-        nil_listener.on_statistics_emitted(stats_event(join_state: "steady"))
-        nil_listener.stubs(:monotonic_now).returns(10_000)
-        nil_listener.on_connection_listener_fetch_loop(loop_event(sg1))
+      it "raises on nil" do
+        assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          described_class.new(statistics_ttl: nil)
+        end
+      end
 
-        assert_same true, nil_listener.healthy?
+      it "names the accepted values in the raised message" do
+        error = assert_raises(Karafka::Errors::InvalidConfigurationError) do
+          described_class.new(statistics_ttl: 0)
+        end
+
+        assert_includes error.message, "must be false or a positive integer"
       end
     end
   end
