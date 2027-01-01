@@ -16,10 +16,11 @@ describe_current do
   # Stub the active subscription group set the gate compares against.
   # `Karafka::App.subscription_groups` returns { consumer_group => [subscription_group, ...] }.
   def stub_active_groups(*group_ids)
+    cg = stub(id: "cg").responds_like_instance_of(Karafka::Routing::ConsumerGroup)
     sgs = group_ids.map do |id|
-      stub(id: id).responds_like_instance_of(Karafka::Routing::SubscriptionGroup)
+      stub(id: id, name: id, group: cg)
+        .responds_like_instance_of(Karafka::Routing::SubscriptionGroup)
     end
-    cg = stub.responds_like_instance_of(Karafka::Routing::ConsumerGroup)
     Karafka::App.stubs(:subscription_groups).returns({ cg => sgs })
   end
 
