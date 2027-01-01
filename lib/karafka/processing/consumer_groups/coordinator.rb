@@ -164,6 +164,11 @@ module Karafka
           @eofed
         end
 
+        # @return [Boolean] should the `#eofed` jobs not run for the eof that was just received
+        def skip_eof!
+          false
+        end
+
         # @return [Boolean] was the new seek offset assigned at least once. This is needed because
         #   by default we assign seek offset of a first message ever, however this is insufficient
         #   for DLQ in a scenario where the first message would be broken. We would never move

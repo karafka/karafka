@@ -69,6 +69,37 @@ describe_current do
     end
   end
 
+  describe "#start_eofed" do
+    before do
+      pause_tracker.pause
+      coordinator.manual_pause
+      coordinator.manual_seek
+      coordinator.start_eofed
+    end
+
+    it { assert_same false, coordinator.manual_pause? }
+    it { assert_same false, coordinator.manual_seek? }
+  end
+
+  describe "#skip_eof!" do
+    it { assert_same false, coordinator.skip_eof! }
+
+    context "when the next eof will be a repeated one" do
+      before { coordinator.expect_repeated_eof }
+
+      it "expect to skip only one" do
+        assert_same true, coordinator.skip_eof!
+        assert_same false, coordinator.skip_eof!
+      end
+
+      it "expect not to skip any when messages came first" do
+        coordinator.start(messages)
+
+        assert_same false, coordinator.skip_eof!
+      end
+    end
+  end
+
   describe "#finished?" do
     context "when no jobs are running" do
       it { assert_same true, coordinator.finished? }

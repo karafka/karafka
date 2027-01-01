@@ -49,6 +49,7 @@ module Karafka
             super
 
             @executed = []
+            @repeated_eof = false
             @errors_tracker = errors_tracker_class.new(topic, partition)
             @flow_mutex = Mutex.new
             # Lock for user code synchronization
@@ -82,6 +83,8 @@ module Karafka
           def start(messages)
             super
 
+            @repeated_eof = false
+
             @collapser.refresh!(messages.first.offset)
 
             @filter.apply!(messages)
@@ -101,6 +104,31 @@ module Karafka
             @virtual_offset_manager.clear if topic.virtual_partitions? && !collapsed?
 
             @last_message = messages.last
+          end
+
+          # Starts the coordination of `#eofed` on a partition that is paused for the time it runs
+          def start_eofed
+            # Same as in `#start`, no manual pause and no user seek is expected on a new run
+            @manual_pause = false
+            @manual_seek = false
+          end
+
+          # Marks, that the next eof will repeat the one for which `#eofed` has just finished
+          #
+          # @note librdkafka reports the eof again after each resume, also without any new data.
+          #   Running `#eofed` for it would pause and resume again and this would never end.
+          def expect_repeated_eof
+            @repeated_eof = true
+          end
+
+          # @return [Boolean] true if the eof that was just received only repeats the previous one
+          # @note It is true only once, as any later eof is a new one
+          def skip_eof!
+            return false unless @repeated_eof
+
+            @repeated_eof = false
+
+            true
           end
 
           # Sets the consumer failure status and additionally starts the collapse until

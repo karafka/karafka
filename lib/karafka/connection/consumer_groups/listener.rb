@@ -384,7 +384,7 @@ module Karafka
               # If user wants to run the eofed jobs on eof we do it. Otherwise we just allow it to
               # pass through. This allows to configure if user actually wants to have `#eofed`
               # logic or if he wants to only use fast eof work yield
-              if coordinator.topic.eofed?
+              if coordinator.topic.eofed? && !coordinator.skip_eof!
                 @executors.find_all_or_create(topic, partition, coordinator).each do |executor|
                   coordinator.increment(:eofed)
                   eofed_jobs << jobs_builder.eofed(executor)

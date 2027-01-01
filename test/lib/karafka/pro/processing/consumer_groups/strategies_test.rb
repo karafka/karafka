@@ -149,6 +149,141 @@ describe_current do
           assert_equal 1, client_pause_calls.size
         end
 
+        context "when running #eofed" do
+          let(:max_pause) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Lrj::Default::MAX_PAUSE_TIME }
+          let(:pause_tracker) { coordinator.pause_tracker }
+          let(:eofed_action) { -> {} }
+          let(:consumer_class) do
+            action = eofed_action
+
+            ClassBuilder.inherit(Karafka::BaseConsumer) do
+              define_method(:eofed) { instance_exec(&action) }
+            end
+          end
+
+          before { coordinator.increment(:eofed) }
+
+          it "expect to pause before scheduling and to resume after it" do
+            consumer.on_before_schedule_eofed
+
+            assert_equal [[topic.name, 0, nil, max_pause]], client_pause_calls
+            assert_same false, pause_tracker.expired?
+            assert_same false, coordinator.manual_pause?
+
+            consumer.on_eofed
+
+            assert_same true, pause_tracker.expired?
+            assert_same true, coordinator.skip_eof!
+          end
+
+          it "expect to report it" do
+            events = []
+
+            %w[consumer.before_schedule_eofed consumer.eof consumer.eofed].each do |name|
+              Karafka.monitor.subscribe(name) { |event| events << [name, event[:caller]] }
+            end
+
+            consumer.on_before_schedule_eofed
+            consumer.on_eofed
+
+            assert_equal(
+              [
+                ["consumer.before_schedule_eofed", consumer],
+                ["consumer.eof", consumer],
+                ["consumer.eofed", consumer]
+              ],
+              events
+            )
+          end
+
+          it "expect to pause once and to resume after the last of many jobs" do
+            coordinator.increment(:eofed)
+            2.times { consumer.on_before_schedule_eofed }
+
+            assert_equal 1, client_pause_calls.size
+
+            consumer.on_eofed
+
+            assert_same false, pause_tracker.expired?
+
+            consumer.on_eofed
+
+            assert_same true, pause_tracker.expired?
+          end
+
+          it "expect to ignore the pause and seek from before it" do
+            coordinator.manual_pause
+            coordinator.manual_seek
+            consumer.on_before_schedule_eofed
+            consumer.on_eofed
+
+            assert_same true, pause_tracker.expired?
+            assert_same true, coordinator.skip_eof!
+          end
+
+          it "expect to keep a user pause that was already active" do
+            pause_tracker.pause(50_000)
+            coordinator.manual_pause
+            consumer.on_before_schedule_eofed
+            consumer.on_eofed
+
+            assert_empty client_pause_calls
+            assert_same false, pause_tracker.expired?
+            assert_equal 50_000, pause_tracker.current_timeout
+            assert_same false, coordinator.skip_eof!
+          end
+
+          it "expect to resume also when revoked, so a reclaimed partition is not paused forever" do
+            consumer.on_before_schedule_eofed
+            coordinator.revoke
+            consumer.on_eofed
+
+            assert_same true, pause_tracker.expired?
+          end
+
+          context "when it raises" do
+            let(:eofed_action) { -> { raise StandardError } }
+
+            it "expect to report the error and resume" do
+              errors = []
+              Karafka.monitor.subscribe("error.occurred") { |event| errors << event[:type] }
+
+              consumer.on_before_schedule_eofed
+              consumer.on_eofed
+
+              assert_equal %w[consumer.eofed.error], errors
+              assert_same true, pause_tracker.expired?
+            end
+          end
+
+          context "when user pauses in it" do
+            let(:eofed_action) { -> { pause(:consecutive, 50_000) } }
+
+            it "expect to keep the user pause" do
+              consumer.on_before_schedule_eofed
+              consumer.on_eofed
+
+              assert_same false, pause_tracker.expired?
+              assert_equal 50_000, pause_tracker.current_timeout
+              assert_same false, coordinator.skip_eof!
+            end
+          end
+
+          context "when user seeks in it" do
+            let(:eofed_action) { -> { seek(0) } }
+
+            before { client.stubs(:seek) }
+
+            it "expect to resume and not to skip the next eof" do
+              consumer.on_before_schedule_eofed
+              consumer.on_eofed
+
+              assert_same true, pause_tracker.expired?
+              assert_same false, coordinator.skip_eof!
+            end
+          end
+        end
+
         it "expect #pause to hold the pause tracker until the client pause lands" do
           steps = []
           client.stubs(:pause).with { |*| steps << :client_pause }
