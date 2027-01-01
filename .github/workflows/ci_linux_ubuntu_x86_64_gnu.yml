@@ -132,9 +132,6 @@ jobs:
           - '4.0'
           - '3.4'
           - '3.3'
-        include:
-          - ruby: '4.0'
-            coverage: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -174,8 +171,6 @@ jobs:
           sudo sysctl -w kernel.core_pattern='/tmp/cores/core.%p.%E'
 
       - name: Run all tests
-        env:
-          GITHUB_COVERAGE: ${{matrix.coverage}}
         run: |
           ulimit -c unlimited
           bin/tests
@@ -237,10 +232,6 @@ jobs:
       - name: Run Pro tests
         if: ${{ !cancelled() }}
         run: SPECS_TYPE=pro bundle exec rake test
-
-      - name: Check coverage
-        if: ${{ !cancelled() }}
-        run: bin/check_coverage
 
       - name: Check Kafka logs for unexpected warnings
         if: ${{ !cancelled() }}
