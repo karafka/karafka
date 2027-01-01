@@ -22,10 +22,9 @@ ARGV[1] = "migrate"
 
 results = capture_stdout do
   Karafka::Cli.start
-rescue SystemExit => e
-  DT[:status] = e.status
+rescue Karafka::Errors::CommandValidationError => e
+  DT[:error] = e.message
 end
 
-assert_equal 1, DT[:status]
-assert results.include?("#{DT.topic} has configuration unknown to the cluster: retention.msx.")
+assert DT[:error].include?("#{DT.topic} has configuration unknown to the cluster: retention.msx.")
 assert !results.include?("no configurations to align")

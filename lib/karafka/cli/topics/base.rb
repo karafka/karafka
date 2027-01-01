@@ -13,8 +13,7 @@ module Karafka
         private
 
         # Used to run Karafka Admin commands that talk with Kafka and that can fail due to broker
-        # errors and other issues. We catch errors and provide nicer printed output prior to
-        # re-raising the mapped error for proper exit code status handling
+        # errors and other issues. It prints which operation failed and lets the error propagate.
         #
         # @param operation_message [String] message that we use to print that it is going to run
         #   and if case if failed with a failure indication.
@@ -22,21 +21,10 @@ module Karafka
           puts "#{operation_message}..."
 
           yield
-        rescue Rdkafka::RdkafkaError => e
-          raise_failed(operation_message, e)
-        end
+        rescue Rdkafka::RdkafkaError
+          puts "#{operation_message} #{red("failed")}"
 
-        # Prints a failed operation with its error and raises the mapped error for proper exit
-        # code status handling
-        #
-        # @param operation_message [String] message of the operation that failed
-        # @param error [Rdkafka::RdkafkaError] error that failed it
-        # @raise [Karafka::Errors::CommandValidationError] always
-        def raise_failed(operation_message, error)
-          puts "#{operation_message} #{red("failed")}:"
-          puts error
-
-          raise Errors::CommandValidationError, cause: error
+          raise
         end
 
         # @return [Array<Karafka::Declaratives::Topic>] all available topics that can be managed
@@ -62,12 +50,12 @@ module Karafka
         def ensure_configs_exist_in_cluster!
           return if unknown_configs.empty?
 
-          unknown_configs.each do |topic, configs|
-            puts "#{red("Failed")} because topic #{topic.name} has configuration unknown to " \
-              "the cluster: #{configs.keys.join(", ")}."
+          reasons = unknown_configs.map do |topic, configs|
+            "Topic #{topic.name} has configuration unknown to the cluster: " \
+              "#{configs.keys.join(", ")}."
           end
 
-          raise Errors::CommandValidationError
+          raise(Errors::CommandValidationError, reasons.join("\n"))
         end
 
         # @return [Hash{Karafka::Declaratives::Topic => Hash{String => String}}] declarative
@@ -80,12 +68,10 @@ module Karafka
         # @param as_new [Boolean] checks every topic as one to be created
         # @return [Hash{Karafka::Declaratives::Topic => Hash{String => String}}] declarative
         #   topics with their configs that the cluster does not know
-        # @raise [Karafka::Errors::CommandValidationError] when we could not read the topics
+        # @raise [Rdkafka::RdkafkaError] when we could not read the topics
         #   configuration from the cluster (e.g. not allowed to describe a declared topic)
         def find_unknown_configs(as_new: false)
           UnknownConfigs.new(declaratives_routing_topics, existing_topics_names, as_new: as_new).call
-        rescue Rdkafka::RdkafkaError => e
-          raise_failed("Checking topics configuration", e)
         end
 
         # @return [Array<Hash>] existing topics details

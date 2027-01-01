@@ -123,9 +123,9 @@ module Karafka
 
               puts
             end
-
-            raise Errors::CommandValidationError
           end
+
+          ensure_configs_exist_in_cluster!
 
           changes
         end

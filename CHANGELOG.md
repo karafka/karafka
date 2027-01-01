@@ -57,6 +57,7 @@
 - [Change] Raise Karafka's own error classes, not `ArgumentError`: unknown Pro `parallel_segments` action raises `UnrecognizedCommandError`, unknown vendor metrics scope `UnsupportedCaseError`, invalid Datadog `distribution_mode` `UnsupportedOptionError`, Pro scheduled messages flushed without a block `InvalidFlushError`.
 - [Change] In OSS, an ActiveJob `perform_all_later` batch with a job scheduled for the future now raises `Karafka::Errors::ProFeatureRequiredError` and sends none of its jobs, instead of silently running that job right away.
 - [Change] In OSS, scheduling a future Active Job raises `Karafka::Errors::ProFeatureRequiredError`, not `NotImplementedError`. It is a `StandardError`, so a plain `rescue => e` now catches it; code that rescues `NotImplementedError` must change.
+- [Change] Let errors of all `karafka` CLI commands propagate with a backtrace on stderr. `karafka topics` used to print broker and unknown config errors to stdout and hide the backtrace. The exit code stays 1. Broker errors are now raised as `Rdkafka::RdkafkaError`, not `CommandValidationError`.
 - [Maintenance] Foundational work for Kafka share groups (KIP-932) is in progress (routing layer, consumer class hierarchy, config seams). Not usable yet - share groups can be described in routing but cannot run. Pro `ScheduledMessages` schedule and cancel work with a share group in routing.
 - [Maintenance] 2.6.2.alpha1 was published without a Sigstore attestation because signing failed in the release workflow.
 - [Maintenance] Stop the release when gem signing fails, instead of publishing the gem without a Sigstore attestation.
@@ -148,6 +149,7 @@
 - [Fix] [Pro] Make `karafka parallel_segments collapse` and `reset` with `--force` ignore segments with no committed offset and use the lowest offset that exists, so a segment added by raising `count` no longer drags the group back to an old offset and reprocesses messages.
 - [Fix] Make `karafka console` start when the app path contains spaces or special characters.
 - [Fix] Make `reload!` restart the `karafka console` session instead of raising `NoMethodError`.
+- [Fix] [Pro] Make `karafka parallel_segments` `distribute`, `collapse` and `reset` say to stop the consumers when a consumer group has active members, instead of failing with only the consumer group name.
 - [Fix] When librdkafka assigns an eager consumer's partitions again without revoking them first, publish `rebalance.partitions_revoked` and run `#revoked` for all previously owned partitions, not only those taken away. `Karafka::App.assignments` then lists only the new assignment.
 - [Fix] [Pro] Replace a scheduled message already loaded for today when it is moved to a later day (same key, new epoch). The old message was still sent and the new one was lost. An update the scheduler has not consumed yet when it sends the old message can still be lost.
 - [Fix] [Pro] Apply `throttle` after `expire_in`, `delay_by` and `inline_insights(required: true)` in any routing order, so messages they drop or hold do not use its limit. A custom `filter` declared after `throttle` still runs after it.

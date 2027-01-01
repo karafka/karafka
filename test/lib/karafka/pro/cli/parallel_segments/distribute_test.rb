@@ -157,5 +157,19 @@ describe_current do
         end
       end
     end
+
+    context "when a parallel segments consumer group has active members" do
+      before do
+        Karafka::Admin
+          .stubs(:seek_consumer_group)
+          .raises(Karafka::Errors::ConsumerGroupNotEmptyError.new("test-origin-group-parallel-0"))
+      end
+
+      it "raises a validation error that tells to stop them" do
+        error = assert_raises(Karafka::Errors::CommandValidationError) { command.call }
+
+        assert_match(/Consumer group .*test-origin-group-parallel-0.* has active members/, error.message)
+      end
+    end
   end
 end

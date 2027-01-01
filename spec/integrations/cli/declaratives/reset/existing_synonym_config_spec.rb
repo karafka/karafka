@@ -22,13 +22,12 @@ ARGV[1] = "reset"
 
 results = capture_stdout do
   Karafka::Cli.start
-rescue SystemExit => e
-  DT[:status] = e.status
+rescue Karafka::Errors::CommandValidationError => e
+  DT[:error] = e.message
 end
 
 topics_names = Karafka::Admin.cluster_info.topics.map { |topic| topic[:topic_name] }
 
-assert_equal 1, DT[:status]
-assert results.include?("#{DT.topic} has configuration unknown to the cluster: log.retention.bytes.")
+assert DT[:error].include?("#{DT.topic} has configuration unknown to the cluster: log.retention.bytes.")
 assert !results.include?("Deleted")
 assert topics_names.include?(DT.topic)
