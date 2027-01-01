@@ -153,6 +153,7 @@ describe_current do
           let(:max_pause) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Lrj::Default::MAX_PAUSE_TIME }
           let(:pause_tracker) { coordinator.pause_tracker }
           let(:eofed_action) { -> {} }
+          let(:client_resume_calls) { [] }
           let(:consumer_class) do
             action = eofed_action
 
@@ -161,18 +162,23 @@ describe_current do
             end
           end
 
-          before { coordinator.increment(:eofed) }
+          before do
+            coordinator.increment(:eofed)
+            client.stubs(:resume).with { |*args| client_resume_calls << args }
+          end
 
           it "expect to pause before scheduling and to resume after it" do
             consumer.on_before_schedule_eofed
 
             assert_equal [[topic.name, 0, nil, max_pause]], client_pause_calls
             assert_same false, pause_tracker.expired?
+            assert_empty client_resume_calls
             assert_same false, coordinator.manual_pause?
 
             consumer.on_eofed
 
-            assert_same true, pause_tracker.expired?
+            assert_same false, pause_tracker.paused?
+            assert_equal [[topic.name, 0]], client_resume_calls
             assert_same true, coordinator.skip_eof!
           end
 
@@ -205,10 +211,12 @@ describe_current do
             consumer.on_eofed
 
             assert_same false, pause_tracker.expired?
+            assert_empty client_resume_calls
 
             consumer.on_eofed
 
-            assert_same true, pause_tracker.expired?
+            assert_same false, pause_tracker.paused?
+            assert_equal [[topic.name, 0]], client_resume_calls
           end
 
           it "expect to ignore the pause and seek from before it" do
@@ -217,7 +225,8 @@ describe_current do
             consumer.on_before_schedule_eofed
             consumer.on_eofed
 
-            assert_same true, pause_tracker.expired?
+            assert_same false, pause_tracker.paused?
+            assert_equal [[topic.name, 0]], client_resume_calls
             assert_same true, coordinator.skip_eof!
           end
 
@@ -229,6 +238,7 @@ describe_current do
 
             assert_empty client_pause_calls
             assert_same false, pause_tracker.expired?
+            assert_empty client_resume_calls
             assert_equal 50_000, pause_tracker.current_timeout
             assert_same false, coordinator.skip_eof!
           end
@@ -238,7 +248,8 @@ describe_current do
             coordinator.revoke
             consumer.on_eofed
 
-            assert_same true, pause_tracker.expired?
+            assert_same false, pause_tracker.paused?
+            assert_equal [[topic.name, 0]], client_resume_calls
           end
 
           context "when it raises" do
@@ -252,7 +263,8 @@ describe_current do
               consumer.on_eofed
 
               assert_equal %w[consumer.eofed.error], errors
-              assert_same true, pause_tracker.expired?
+              assert_same false, pause_tracker.paused?
+              assert_equal [[topic.name, 0]], client_resume_calls
             end
           end
 
@@ -264,6 +276,7 @@ describe_current do
               consumer.on_eofed
 
               assert_same false, pause_tracker.expired?
+              assert_empty client_resume_calls
               assert_equal 50_000, pause_tracker.current_timeout
               assert_same false, coordinator.skip_eof!
             end
@@ -278,7 +291,8 @@ describe_current do
               consumer.on_before_schedule_eofed
               consumer.on_eofed
 
-              assert_same true, pause_tracker.expired?
+              assert_same false, pause_tracker.paused?
+              assert_equal [[topic.name, 0]], client_resume_calls
               assert_same false, coordinator.skip_eof!
             end
           end

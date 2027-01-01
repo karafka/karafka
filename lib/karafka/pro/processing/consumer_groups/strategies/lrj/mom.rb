@@ -98,6 +98,11 @@ module Karafka
                 if coordinator.decrement(:eofed).zero? && !coordinator.manual_pause?
                   coordinator.expect_repeated_eof unless coordinator.manual_seek?
                   resume
+
+                  # The listener resumes only after its current poll. New data would wait for it
+                  coordinator.pause_tracker.resume_expired do
+                    client.resume(topic.name, partition)
+                  end
                 end
               end
 
