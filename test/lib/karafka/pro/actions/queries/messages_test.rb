@@ -60,6 +60,14 @@ describe_current do
     end
   end
 
+  # Row entry of a header with a short UTF-8 name
+  def header(name, value, encoding, truncated)
+    {
+      name: name, name_encoding: "utf8", name_truncated: false,
+      value: value, value_encoding: encoding, value_truncated: truncated
+    }
+  end
+
   before do
     stub_admin(cluster_info: cluster_metadata, read_topic: [kafka_message], read_watermark_offsets: watermarks)
   end
@@ -74,14 +82,15 @@ describe_current do
         key_encoding: "utf8",
         key_truncated: false,
         headers: [
-          { name: "h", value: "v", encoding: "utf8", truncated: false },
-          { name: "many", value: "a", encoding: "utf8", truncated: false },
-          { name: "many", value: "b", encoding: "utf8", truncated: false }
+          header("h", "v", "utf8", false),
+          header("many", "a", "utf8", false),
+          header("many", "b", "utf8", false)
         ],
         payload: "payload",
         payload_encoding: "utf8",
         payload_size: 7,
-        payload_truncated: false
+        payload_truncated: false,
+        headers_truncated: false
       }
     ], action.call(topic_name: "orders", partition: 1).rows)
   end
@@ -142,7 +151,7 @@ describe_current do
     it "expect to return them in Base64 with their encodings" do
       row = action.call(topic_name: "orders", partition: 0).rows
 
-      assert_equal ["/wA=", "base64", "/wA=", "base64", [{ name: "h", value: "/wA=", encoding: "base64", truncated: false }]], row.first.values_at(:payload, :payload_encoding, :key, :key_encoding, :headers)
+      assert_equal ["/wA=", "base64", "/wA=", "base64", [header("h", "/wA=", "base64", false)]], row.first.values_at(:payload, :payload_encoding, :key, :key_encoding, :headers)
       assert_kind_of String, JSON.generate(row)
     end
   end
@@ -156,7 +165,7 @@ describe_current do
       row = action.call(topic_name: "orders", partition: 0).rows.first
 
       assert_equal %w[utf8 utf8], row.values_at(:payload_encoding, :key_encoding)
-      assert_equal [{ name: "h", value: "/wA=", encoding: "utf8", truncated: false }], row[:headers]
+      assert_equal [header("h", "/wA=", "utf8", false)], row[:headers]
     end
   end
 
@@ -202,9 +211,9 @@ describe_current do
 
       assert_equal(
         [
-          { name: "text", value: "a#{"ż" * 499}", encoding: "utf8", truncated: true },
-          { name: "binary", value: ["\xFF".b * 1_000].pack("m0"), encoding: "base64", truncated: true },
-          { name: "fits", value: "b" * 1_000, encoding: "utf8", truncated: false }
+          header("text", "a#{"ż" * 499}", "utf8", true),
+          header("binary", ["\xFF".b * 1_000].pack("m0"), "base64", true),
+          header("fits", "b" * 1_000, "utf8", false)
         ],
         headers
       )
@@ -215,6 +224,47 @@ describe_current do
 
       assert_equal 999, row[:key].bytesize
       assert_equal 1_000, row[:headers].last[:value].bytesize
+    end
+  end
+
+  context "when a header name is not valid UTF-8 or is bigger than the limit" do
+    let(:kafka_message) do
+      build(:messages_message, raw_headers: { "\xFFh".b => "v", "ż" * 501 => "w", "n" * 1_000 => "x" })
+    end
+
+    it "expect to encode and cut the names like the values" do
+      output = action.call(topic_name: "orders", partition: 0).rows
+      headers = output.first[:headers]
+
+      assert_equal(
+        [["/2g=", "base64", false], ["ż" * 500, "utf8", true], ["n" * 1_000, "utf8", false]],
+        headers.map { |details| details.values_at(:name, :name_encoding, :name_truncated) }
+      )
+      assert_equal %w[v w x], headers.map { |details| details[:value] }
+      assert_kind_of String, JSON.generate(output)
+    end
+  end
+
+  context "when a message has more header values than the limit" do
+    let(:kafka_message) do
+      build(:messages_message, raw_headers: { "a" => Array.new(60, &:to_s), "b" => Array.new(41, &:to_s) })
+    end
+
+    it "expect to return the first ones and mark the row" do
+      row = action.call(topic_name: "orders", partition: 0).rows.first
+
+      assert_equal [100, true], [row[:headers].size, row[:headers_truncated]]
+      assert_equal %w[b 39], row[:headers].last.values_at(:name, :value)
+    end
+
+    context "when there are exactly as many as the limit" do
+      let(:kafka_message) { build(:messages_message, raw_headers: { "a" => Array.new(100, &:to_s) }) }
+
+      it "expect not to mark the row" do
+        row = action.call(topic_name: "orders", partition: 0).rows.first
+
+        assert_equal [100, false], [row[:headers].size, row[:headers_truncated]]
+      end
     end
   end
 
@@ -244,7 +294,7 @@ describe_current do
       row = action.call(topic_name: "orders", partition: 0).rows.first
 
       assert_equal ["k", "{}"], row.values_at(:key, :payload)
-      assert_equal [{ name: "h", value: "v", encoding: "utf8", truncated: false }], row[:headers]
+      assert_equal [header("h", "v", "utf8", false)], row[:headers]
     end
   end
 

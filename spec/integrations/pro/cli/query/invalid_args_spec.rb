@@ -62,3 +62,13 @@ assert_equal(
   { "action" => "delete", "available_actions" => %w[cluster lags messages routing topic topics] },
   result["details"]
 )
+
+# Bytes that are not valid UTF-8
+status, result = run("lags", "--group_id", "\xFF")
+assert_equal 2, status
+assert_equal({ "group_id" => "has a wrong type or format" }, result["details"]["errors"])
+
+status, result = run("\xFFx")
+assert_equal 2, status
+assert_equal "unknown_action", result["error"]
+assert_equal "\uFFFDx", result["details"]["action"]

@@ -169,6 +169,33 @@ describe_current do
     end
   end
 
+  context "when the command line is not valid UTF-8" do
+    {
+      ["spec", "--topic_name", "\xFF"] => { "topic_name" => "has a wrong type or format" },
+      ["spec", "--topic_name=\xFF"] => { "topic_name" => "has a wrong type or format" },
+      ["spec", "--topic_name", "x", "--count", "\xFF"] => { "count" => "has a wrong type or format" },
+      ["spec", "--\xFF"] => { "\uFFFD" => "is not an argument of this action" },
+      ["spec", "\xFF"] => { "\uFFFD" => "is not an argument of this action" },
+      ["--\xFF"] => { "\uFFFD" => "needs an action before it" }
+    }.each do |argv, errors|
+      it "expect #{argv.inspect} to print invalid_args" do
+        assert_equal 2, exit_status(*argv)
+        assert_equal({ "error" => "invalid_args", "details" => { "errors" => errors } }, result.slice("error", "details"))
+      end
+    end
+
+    it "expect an unknown action to print unknown_action" do
+      assert_equal 2, exit_status("\xFFx")
+      assert_equal "\uFFFDx", result["details"]["action"]
+    end
+
+    it "expect to pass valid non-ASCII values" do
+      run_command("spec", "--topic_name", "ż")
+
+      assert_equal "ż", result["data"]["topic"]
+    end
+  end
+
   context "when flags come before the action" do
     it { assert_equal 2, exit_status("--json", "spec") }
 

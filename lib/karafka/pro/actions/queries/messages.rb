@@ -32,8 +32,8 @@ module Karafka
   module Pro
     module Actions
       module Queries
-        # Raw messages of a topic partition. Nothing is deserialized and payloads, keys and header
-        # values are cut, so an action call cannot run application code or return huge values
+        # Raw messages of a topic partition. Nothing is deserialized and payloads, keys and headers
+        # are cut, so an action call cannot run application code or return unbounded data
         class Messages < Read
           action_name "messages"
           description(
@@ -58,8 +58,11 @@ module Karafka
           # Biggest payload part (in bytes) one message can return
           MAX_PAYLOAD_SIZE = 100_000
 
-          # Bytes of a key and of each header value we return
+          # Bytes of a key and of each header name and value we return
           MAX_METADATA_SIZE = 1_000
+
+          # Most header values one message can return
+          MAX_HEADERS = 100
 
           private_constant :DEFAULT_COUNT, :DEFAULT_PAYLOAD_SIZE
 
@@ -74,7 +77,8 @@ module Karafka
             :payload_encoding,
             :payload_size,
             :payload_truncated,
-            headers: %i[name value encoding truncated]
+            :headers_truncated,
+            headers: %i[name name_encoding name_truncated value value_encoding value_truncated]
           )
 
           arg :topic_name, type: :string, description: "Name of the topic", required: true
@@ -138,6 +142,7 @@ module Karafka
             raw_payload = message.raw_payload
             payload, payload_encoding, payload_truncated = encode(raw_payload, max_payload_size)
             key, key_encoding, key_truncated = encode(message.raw_key, MAX_METADATA_SIZE)
+            headers = message.raw_headers.flat_map { |name, values| [name].product(Array(values)) }
 
             {
               partition: message.partition,
@@ -146,7 +151,8 @@ module Karafka
               key: key,
               key_encoding: key_encoding,
               key_truncated: key_truncated,
-              headers: build_headers(message.raw_headers),
+              headers: build_headers(headers.first(MAX_HEADERS)),
+              headers_truncated: headers.size > MAX_HEADERS,
               payload: payload,
               payload_encoding: payload_encoding,
               payload_size: raw_payload&.bytesize,
@@ -154,16 +160,22 @@ module Karafka
             }
           end
 
-          # @param raw_headers [Hash{String => String, Array<String>}] raw headers
-          # @return [Array<Hash>] one entry per header value with its name, encoding and truncation
-          #   flag. A header with many values has an entry for each of them
-          def build_headers(raw_headers)
-            raw_headers.flat_map do |name, values|
-              Array(values).map do |value|
-                value, encoding, truncated = encode(value, MAX_METADATA_SIZE)
+          # @param headers [Array<Array(String, String)>] raw names and values. A header with many
+          #   values has a pair for each of them
+          # @return [Array<Hash>] names and values with their encodings and truncation flags
+          def build_headers(headers)
+            headers.map do |raw_name, raw_value|
+              name, name_encoding, name_truncated = encode(raw_name, MAX_METADATA_SIZE)
+              value, value_encoding, value_truncated = encode(raw_value, MAX_METADATA_SIZE)
 
-                { name: name, value: value, encoding: encoding, truncated: truncated }
-              end
+              {
+                name: name,
+                name_encoding: name_encoding,
+                name_truncated: name_truncated,
+                value: value,
+                value_encoding: value_encoding,
+                value_truncated: value_truncated
+              }
             end
           end
 

@@ -87,7 +87,7 @@ module Karafka
         rescue Errors::UnknownActionError => e
           failure(
             "unknown_action",
-            { action: e.message, available_actions: @registry.map(&:action_name) },
+            { action: printable(e.message), available_actions: @registry.map(&:action_name) },
             started_at
           )
         rescue Errors::NotFoundError => e
@@ -103,7 +103,7 @@ module Karafka
 
           failure(
             "failed",
-            { class: e.class.name, message: e.message.to_s[0, MAX_ERROR_MESSAGE_SIZE] },
+            { class: e.class.name, message: printable(e.message)[0, MAX_ERROR_MESSAGE_SIZE] },
             started_at
           )
         end
@@ -122,8 +122,13 @@ module Karafka
         # @return [Hash{String => Hash}] fields as a tree (`a.b,c` becomes `{ "a" => { "b" => {} },
         #   "c" => {} }`). An empty node means the whole value
         def fields_tree(fields)
-          fields.split(",").each_with_object({}) do |path, tree|
-            path.strip.split(".").reduce(tree) { |node, key| node[key] ||= {} }
+          paths = fields.split(",").map { |path| path.strip.split(".") }
+
+          # A field requested as a whole stays whole when its nested ones are requested as well
+          paths.reject! { |path| path.size > 1 && paths.include?(path.first(1)) }
+
+          paths.each_with_object({}) do |path, tree|
+            path.reduce(tree) { |node, key| node[key] ||= {} }
           end
         end
 
@@ -145,6 +150,12 @@ module Karafka
           else
             output
           end
+        end
+
+        # @param text [String] text that may hold bytes JSON does not accept
+        # @return [String] valid UTF-8 with the invalid bytes replaced
+        def printable(text)
+          text.to_s.dup.force_encoding(Encoding::UTF_8).scrub
         end
 
         # @param error [String] error code

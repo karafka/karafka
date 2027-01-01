@@ -64,11 +64,24 @@ result, = query(DT.topic, "--partition", "1", "--start_offset", "0", "--count", 
 first = result["data"].first
 
 assert_equal(
-  [1, 0, "/wA=", "utf8", [{ "name" => "h", "value" => "v", "encoding" => "utf8", "truncated" => false }], "first", 5, false],
+  [1, 0, "/wA=", "utf8", "first", 5, false, false],
   first.values_at(
-    "partition", "offset", "key", "key_encoding", "headers", "payload", "payload_size",
-    "payload_truncated"
+    "partition", "offset", "key", "key_encoding", "payload", "payload_size",
+    "payload_truncated", "headers_truncated"
   )
+)
+assert_equal(
+  [
+    {
+      "name" => "h",
+      "name_encoding" => "utf8",
+      "name_truncated" => false,
+      "value" => "v",
+      "value_encoding" => "utf8",
+      "value_truncated" => false
+    }
+  ],
+  first["headers"]
 )
 assert_equal true, first["timestamp"].match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\z/)
 
@@ -89,16 +102,32 @@ assert_equal 0, status
 assert_equal [], result["data"]
 assert_equal [0, 4], result["meta"].values_at("low_watermark", "high_watermark")
 
-produce(DT.topic, "big", key: "k" * 1_001, headers: { "h" => "v" * 1_001 }, partition: 0)
+produce(
+  DT.topic,
+  "big",
+  key: "k" * 1_001,
+  headers: { "n" * 1_001 => "v" * 1_001, "many" => Array.new(100, "v") },
+  partition: 0
+)
 
 result, = query(DT.topic, "--partition", "0")
 big = result["data"].first
 
 assert_equal ["k" * 1_000, true], big.values_at("key", "key_truncated")
 assert_equal(
-  [{ "name" => "h", "value" => "v" * 1_000, "encoding" => "utf8", "truncated" => true }],
-  big["headers"]
+  ["n" * 1_000, true, "v" * 1_000, true],
+  big["headers"].first.values_at("name", "name_truncated", "value", "value_truncated")
 )
+assert_equal [100, true], [big["headers"].size, big["headers_truncated"]]
+
+# A header name that is not valid UTF-8 does not hide the messages
+produce(DT.topic, "named", headers: { "\xFFh".b => "v" }, partition: 0)
+
+result, status = query(DT.topic, "--partition", "0")
+
+assert_equal 0, status
+assert_equal %w[big named], result["data"].map { |row| row["payload"] }
+assert_equal %w[/2g= base64], result["data"].last["headers"].first.values_at("name", "name_encoding")
 
 result, status = query(DT.topic, "--partition", "1", "--count", "101")
 

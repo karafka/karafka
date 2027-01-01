@@ -141,8 +141,9 @@ describe_current do
         ],
         "messages" => %w[
           partition offset timestamp key key_encoding key_truncated payload payload_encoding
-          payload_size payload_truncated headers headers.name headers.value headers.encoding
-          headers.truncated
+          payload_size payload_truncated headers_truncated
+          headers headers.name headers.name_encoding headers.name_truncated
+          headers.value headers.value_encoding headers.value_truncated
         ],
         "routing" => %w[
           group_id group_type subscription_group_id topic_name active consumer

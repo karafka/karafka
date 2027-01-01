@@ -52,6 +52,16 @@ describe_current do
   it { assert_equal({ pattern: "has a wrong type or format" }, contract.call({ name: "x", pattern: "(" }).errors) }
   it { assert_equal({ pattern: "has a wrong type or format" }, contract.call({ name: "x", pattern: 1 }).errors) }
 
+  context "when a text argument is not valid UTF-8" do
+    %i[name pattern fields].each do |name|
+      it "expect to reject #{name}" do
+        assert_equal({ name => "has a wrong type or format" }, contract.call({ name: "x", name => "\xFF" }).errors)
+      end
+    end
+
+    it { assert_predicate contract.call({ name: "ż", pattern: "ż" }), :success? }
+  end
+
   context "when an integer is out of its range" do
     it { assert_equal({ low: "must be 2 or more" }, contract.call({ name: "x", low: 1 }).errors) }
     it { assert_equal({ high: "must be 5 or less" }, contract.call({ name: "x", high: 6 }).errors) }

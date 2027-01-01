@@ -163,7 +163,9 @@ module Karafka
               type = (details[:type] == :integer) ? Integer : String
               names = ["--#{name} VALUE", "--#{name.to_s.tr("_", "-")} VALUE"].uniq
 
-              opts.on(*names, type, details[:description]) { |value| args[name] = value }
+              opts.on(*names, type, details[:description]) do |value|
+                args[name] = value.is_a?(String) ? value.dup.force_encoding(Encoding::UTF_8) : value
+              end
             end
 
             # Output is always JSON. Accepted so callers can be explicit about it
@@ -172,7 +174,9 @@ module Karafka
             opts.on("-h", "--help") { help = true }
           end
 
-          extra = parser.parse(ARGV[2..] || [])
+          # `OptionParser` raises on invalid UTF-8 but takes any bytes as binary strings. This way
+          # such values get to the arguments contract
+          extra = parser.parse((ARGV[2..] || []).map(&:b))
 
           raise(OptionParser::NeedlessArgument, extra.first) unless extra.empty?
 
@@ -194,7 +198,9 @@ module Karafka
         # @param arg [String] command line argument (like `--per-page` or `--per-page=abc`)
         # @return [String] argument name (like `per_page`)
         def argument_name(arg)
-          arg.to_s.split("=", 2).first.to_s.sub(/\A-+/, "").tr("-", "_")
+          name = arg.to_s.b.split("=", 2).first.to_s.sub(/\A-+/, "").tr("-", "_")
+
+          name.force_encoding(Encoding::UTF_8).scrub
         end
       end
     end

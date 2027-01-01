@@ -91,7 +91,7 @@ module Karafka
           virtual do |data, _errors, contract|
             fields = data[:fields]
 
-            next unless fields.is_a?(String)
+            next unless contract.valid_type?(:string, fields)
             next if contract.declared_fields?(fields)
 
             [[[:fields], contract.message("fields", { names: contract.field_names.join(", ") })]]
@@ -102,9 +102,9 @@ module Karafka
           # @return [Boolean] does the value match the type
           def valid_type?(type, value)
             case type
-            when :string then value.is_a?(String)
+            when :string then text?(value)
             when :integer then value.is_a?(Integer)
-            when :regexp then value.is_a?(String) && regexp?(value)
+            when :regexp then text?(value) && regexp?(value)
             else false
             end
           end
@@ -143,6 +143,12 @@ module Karafka
           end
 
           private
+
+          # @param value [Object] given value
+          # @return [Boolean] is this a string we can print as JSON
+          def text?(value)
+            value.is_a?(String) && value.dup.force_encoding(Encoding::UTF_8).valid_encoding?
+          end
 
           # @param value [String] regular expression source
           # @return [Boolean] is this a valid regular expression

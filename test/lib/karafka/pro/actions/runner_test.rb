@@ -137,6 +137,10 @@ describe_current do
     it { assert_equal({ action: "delete", available_actions: %w[another spec] }, result[:details]) }
   end
 
+  context "when the name of an unknown action is not valid UTF-8" do
+    it { assert_equal "\uFFFDx", runner.call("\xFFx".b).to_h[:details][:action] }
+  end
+
   context "when a required argument is missing" do
     it { assert_equal({ errors: { name: "must be present" } }, runner.call("spec").to_h[:details]) }
   end
@@ -212,6 +216,12 @@ describe_current do
       assert_equal "invalid_args", result[:error]
     end
 
+    ["configs,configs.name", "configs.name,configs"].each do |fields|
+      it "expect to return the whole field for #{fields}" do
+        assert_equal [{ configs: [{ name: "x", value: 1, default: true }] }], runner.call("spec", { fields: fields }).to_h[:data]
+      end
+    end
+
     it "expect to keep pagination details" do
       assert_equal({ page: 1 }, runner.call("spec", { fields: "name", per_page: 1 }).to_h[:meta].slice(:page))
     end
@@ -268,6 +278,20 @@ describe_current do
     ensure
       Karafka.monitor.unsubscribe(listener)
     end
+  end
+
+  context "when the error message is not valid UTF-8" do
+    let(:action) do
+      Class.new(Karafka::Pro::Actions::Read) do
+        action_name "spec"
+
+        def call
+          raise StandardError, "\xFFż".b
+        end
+      end
+    end
+
+    it { assert_equal "\uFFFDż", runner.call("spec").to_h[:details][:message] }
   end
 
   context "when the action raises not found" do
