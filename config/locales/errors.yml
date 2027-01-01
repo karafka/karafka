@@ -223,6 +223,11 @@ en:
       missing: must be present
       attributes_format: must be a hash
 
+    kubernetes:
+      liveness_listener:
+        missing: must be present
+        statistics_ttl_format: must be false or a positive integer
+
     job_options:
       missing: must be present
       dispatch_method_format: must be either :produce_async or :produce_sync
