@@ -41,6 +41,16 @@ module Karafka
           )
           sources :routing
 
+          returns(
+            :group_id,
+            :group_type,
+            :subscription_group_id,
+            :topic_name,
+            :active,
+            :consumer,
+            source_location: %i[path line]
+          )
+
           # @return [Array<Hash>] routed topics
           def call
             Karafka::App.routes.flat_map do |group|
@@ -50,7 +60,7 @@ module Karafka
                     group_id: group.id,
                     group_type: group.group_type.to_s,
                     subscription_group_id: subscription_group.id,
-                    topic: topic.name,
+                    topic_name: topic.name,
                     active: topic.active?,
                     consumer: topic.consumer&.name,
                     source_location: source_location(topic.consumer)

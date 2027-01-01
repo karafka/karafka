@@ -50,7 +50,7 @@ assert_equal true, result["ok"]
 assert_equal ["routing"], result["meta"]["sources"]
 assert_equal DT.group, row["group_id"]
 assert_equal "consumer", row["group_type"]
-assert_equal DT.topic, row["topic"]
+assert_equal DT.topic, row["topic_name"]
 assert_equal "QueryRoutingConsumer", row["consumer"]
 definition_line = File.readlines(__FILE__).index { |line| line.start_with?("class Query") } + 1
 

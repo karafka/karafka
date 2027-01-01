@@ -45,7 +45,7 @@ result, = karafka_query("topic", "--topic-name", DT.topic)
 data = result["data"]
 
 assert_equal true, result["ok"]
-assert_equal DT.topic, data["topic"]
+assert_equal DT.topic, data["topic_name"]
 assert_equal 2, data["partition_count"]
 assert_equal [0, 1], data["partitions"].map { |partition| partition["partition"] }
 assert_equal [0, 5], data["partitions"].map { |partition| partition["high_watermark"] }

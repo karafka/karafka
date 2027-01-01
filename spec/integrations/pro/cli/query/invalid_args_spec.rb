@@ -44,11 +44,7 @@ assert_equal({ "unknown" => "is not an argument of this action" }, result["detai
 status, result = run("topics", "--per_page", "0")
 assert_equal 2, status
 assert_equal "invalid_args", result["error"]
-
-assert_equal(
-  { "per_page" => "must be between the minimum and the maximum of the argument schema" },
-  result["details"]["errors"]
-)
+assert_equal({ "per_page" => "must be between 1 and 1000" }, result["details"]["errors"])
 
 status, result = run("topics", "--per_page", "abc")
 assert_equal 2, status
@@ -62,3 +58,7 @@ assert_equal({ "topic_name" => "must be present" }, result["details"]["errors"])
 status, result = run("delete")
 assert_equal 2, status
 assert_equal "unknown_action", result["error"]
+assert_equal(
+  { "action" => "delete", "available_actions" => %w[cluster lags messages routing topic topics] },
+  result["details"]
+)

@@ -29,8 +29,9 @@
 # Contact: contact@karafka.io
 
 # karafka query messages should print a bounded number of raw messages of a partition (the newest
-# ones unless an offset is given, always oldest first), with payloads cut to the requested size and
-# binary data in Base64 with its encoding, and should not create a topic it was asked about
+# ones unless an offset is given, always oldest first) with the partition watermarks, with payloads
+# cut to the requested size, big keys and headers cut and binary data in Base64 with its encoding,
+# and should not create a topic it was asked about
 
 setup_karafka
 
@@ -53,6 +54,7 @@ result, status = query(DT.topic, "--partition", "1", "--count", "2")
 
 assert_equal 0, status
 assert_equal true, result["ok"]
+assert_equal [0, 4], result["meta"].values_at("low_watermark", "high_watermark")
 # The newest messages, oldest first
 assert_equal [2, 3], result["data"].map { |row| row["offset"] }
 assert_equal ["third", "/wA="], result["data"].map { |row| row["payload"] }
@@ -62,7 +64,7 @@ result, = query(DT.topic, "--partition", "1", "--start_offset", "0", "--count", 
 first = result["data"].first
 
 assert_equal(
-  [1, 0, "/wA=", "utf8", [{ "name" => "h", "value" => "v", "encoding" => "utf8" }], "first", 5, false],
+  [1, 0, "/wA=", "utf8", [{ "name" => "h", "value" => "v", "encoding" => "utf8", "truncated" => false }], "first", 5, false],
   first.values_at(
     "partition", "offset", "key", "key_encoding", "headers", "payload", "payload_size",
     "payload_truncated"
@@ -74,9 +76,29 @@ result, = query(DT.topic, "--partition", "1", "--start_offset", "1", "--count", 
 
 assert_equal ["sec", 6, true], result["data"].first.values_at("payload", "payload_size", "payload_truncated")
 
+# An empty partition
 result, = query(DT.topic, "--partition", "0")
 
 assert_equal [], result["data"]
+assert_equal [0, 0], result["meta"].values_at("low_watermark", "high_watermark")
+
+# A start offset after the newest message
+result, status = query(DT.topic, "--partition", "1", "--start_offset", "10")
+
+assert_equal 0, status
+assert_equal [], result["data"]
+assert_equal [0, 4], result["meta"].values_at("low_watermark", "high_watermark")
+
+produce(DT.topic, "big", key: "k" * 1_001, headers: { "h" => "v" * 1_001 }, partition: 0)
+
+result, = query(DT.topic, "--partition", "0")
+big = result["data"].first
+
+assert_equal ["k" * 1_000, true], big.values_at("key", "key_truncated")
+assert_equal(
+  [{ "name" => "h", "value" => "v" * 1_000, "encoding" => "utf8", "truncated" => true }],
+  big["headers"]
+)
 
 result, status = query(DT.topic, "--partition", "1", "--count", "101")
 

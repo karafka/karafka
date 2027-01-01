@@ -38,13 +38,15 @@ module Karafka
           description "Topics in the cluster with their partition counts, sorted by name"
           sources :broker
 
+          returns :topic_name, :partition_count
+
           arg :pattern, type: :regexp, description: "Regular expression topic names must match"
           paginated
 
           # @param pattern [String, nil] regular expression topic names must match
           # @param page [Integer, nil] page number
           # @param per_page [Integer, nil] page size
-          # @return [Base::Page] topics page
+          # @return [Base::Output] topics page
           def call(pattern: nil, page: nil, per_page: nil)
             matcher = pattern && Regexp.new(pattern)
 
@@ -52,12 +54,12 @@ module Karafka
               next if matcher && !matcher.match?(topic[:topic_name])
 
               {
-                topic: topic[:topic_name],
+                topic_name: topic[:topic_name],
                 partition_count: topic[:partition_count]
               }
             end
 
-            topics.sort_by! { |topic| topic[:topic] }
+            topics.sort_by! { |topic| topic[:topic_name] }
 
             paginate(topics, page: page, per_page: per_page)
           end

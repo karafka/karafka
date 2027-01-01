@@ -49,9 +49,9 @@ describe_current do
     assert_equal({ group_id: "cg",
       group_type: "consumer",
       subscription_group_id: "sg",
-      topic: "orders",
+      topic_name: "orders",
       active: true,
-      consumer: "Karafka::Pro::BaseConsumer" }, row.slice(:group_id, :group_type, :subscription_group_id, :topic, :active, :consumer))
+      consumer: "Karafka::Pro::BaseConsumer" }, row.slice(:group_id, :group_type, :subscription_group_id, :topic_name, :active, :consumer))
     assert_equal "lib/karafka/pro/base_consumer.rb", row[:source_location][:path]
     assert_kind_of Integer, row[:source_location][:line]
   end

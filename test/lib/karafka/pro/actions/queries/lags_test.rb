@@ -47,6 +47,16 @@ describe_current do
     ]
   end
 
+  let(:share_group) { Struct.new(:id, :topics).new("share", [Struct.new(:name).new("shared")]) }
+  let(:cluster_metadata) do
+    Struct.new(:topics).new(
+      [
+        { topic_name: "x", partition_count: 2 },
+        { topic_name: "a", partition_count: 1 }
+      ]
+    )
+  end
+
   let(:member) { { member_id: "m1", client_id: "c1", host: "/1.2.3.4" } }
   let(:described) do
     [{ group_id: "cg", state: :stable, members: [member.merge(assignment: { "a" => [0] })] }]
@@ -65,8 +75,10 @@ describe_current do
   end
 
   before do
+    Karafka::App.stubs(:routes).returns(routes + [share_group])
     Karafka::App.routes.stubs(:consumer_groups).returns(routes)
     stub_admin(
+      cluster_info: cluster_metadata,
       read_lags_with_offsets: lags,
       list_consumer_groups: cluster_groups,
       describe_consumer_groups: described,
@@ -77,15 +89,15 @@ describe_current do
   it "expect to return rows sorted by consumer group, topic and partition with live state" do
     assert_equal([
       {
-        consumer_group_id: "cg", consumer_group_state: "stable", topic: "a", partition: 0,
+        group_id: "cg", consumer_group_state: "stable", topic_name: "a", partition: 0,
         offset_committed: 3, lag_committed: 0, member: member
       },
       {
-        consumer_group_id: "cg", consumer_group_state: "stable", topic: "a", partition: 1,
+        group_id: "cg", consumer_group_state: "stable", topic_name: "a", partition: 1,
         offset_committed: -1, lag_committed: -1, member: nil
       },
       {
-        consumer_group_id: "cg", consumer_group_state: "stable", topic: "b", partition: 0,
+        group_id: "cg", consumer_group_state: "stable", topic_name: "b", partition: 0,
         offset_committed: 5, lag_committed: 1, member: nil
       }
     ], action.call.rows)
@@ -107,14 +119,6 @@ describe_current do
   context "when the cluster has consumer groups that are not routed" do
     let(:cluster_groups) { [{ group_id: "cg", state: :stable }, { group_id: "ext", state: :empty }] }
     let(:committed) { { "ext" => { "x" => { 1 => 4 }, "a" => { 0 => 2 }, "gone" => { 0 => 1 } } } }
-    let(:cluster_metadata) do
-      Struct.new(:topics).new(
-        [
-          { topic_name: "x", partition_count: 2 },
-          { topic_name: "a", partition_count: 1 }
-        ]
-      )
-    end
     let(:described) do
       [
         { group_id: "cg", state: :stable, members: [] },
@@ -123,10 +127,7 @@ describe_current do
     end
 
     before do
-      stub_admin(
-        cluster_info: cluster_metadata,
-        read_latest_offsets: { "x" => { 0 => 3, 1 => 10 }, "a" => { 0 => 5 } }
-      )
+      stub_admin(read_latest_offsets: { "x" => { 0 => 3, 1 => 10 }, "a" => { 0 => 5 } })
     end
 
     it "expect to read lags of the routed ones only through Admin lags" do
@@ -143,9 +144,9 @@ describe_current do
     end
 
     it "expect to compute their lags, mark partitions without an offset with -1 and skip deleted topics" do
-      rows = action.call.rows.select { |row| row[:consumer_group_id] == "ext" }
+      rows = action.call.rows.select { |row| row[:group_id] == "ext" }
 
-      assert_equal [["a", 0, 2, 3], ["x", 0, -1, -1], ["x", 1, 4, 6]], rows.map { |row| row.values_at(:topic, :partition, :offset_committed, :lag_committed) }
+      assert_equal [["a", 0, 2, 3], ["x", 0, -1, -1], ["x", 1, 4, 6]], rows.map { |row| row.values_at(:topic_name, :partition, :offset_committed, :lag_committed) }
       assert_equal ["empty"], rows.map { |row| row[:consumer_group_state] }.uniq
     end
 
@@ -154,28 +155,29 @@ describe_current do
 
       assert_empty admin_calls[:read_lags_with_offsets]
       assert_equal [[{ "x" => [0, 1] }]], admin_calls[:read_latest_offsets]
-      assert_equal [["ext", "x", 0], ["ext", "x", 1]], rows.map { |row| row.values_at(:consumer_group_id, :topic, :partition) }
+      assert_equal [["ext", "x", 0], ["ext", "x", 1]], rows.map { |row| row.values_at(:group_id, :topic_name, :partition) }
+      assert_equal 1, admin_calls[:cluster_info].size
     end
 
     it "expect to query one of them by id without listing the consumer groups" do
-      rows = action.call(consumer_group_id: "ext").rows
+      rows = action.call(group_id: "ext").rows
 
       assert_empty admin_calls[:list_consumer_groups]
       assert_empty admin_calls[:read_lags_with_offsets]
-      assert_equal %w[ext], rows.map { |row| row[:consumer_group_id] }.uniq
+      assert_equal %w[ext], rows.map { |row| row[:group_id] }.uniq
     end
 
     it "expect not to read the latest offsets when none of their topics exist" do
       stub_admin(read_committed_offsets: { "ext" => { "gone" => { 0 => 1 } } })
 
-      action.call(consumer_group_id: "ext")
+      action.call(group_id: "ext")
 
       assert_empty admin_calls[:read_latest_offsets]
     end
   end
 
   it "expect to limit to a consumer group" do
-    action.call(consumer_group_id: "other")
+    action.call(group_id: "other")
 
     assert_equal [[{ "other" => %w[a] }]], admin_calls[:read_lags_with_offsets]
   end
@@ -186,30 +188,88 @@ describe_current do
     assert_equal [[{ "cg" => %w[b] }]], admin_calls[:read_lags_with_offsets]
   end
 
-  it "expect to query a consumer group and topic that are not routed" do
-    action.call(consumer_group_id: "external", topic_name: "x")
-
-    assert_equal [[{ "external" => %w[x] }]], admin_calls[:read_lags_with_offsets]
+  it "expect to return no rows for a topic of the cluster without any committed offsets" do
+    assert_empty action.call(topic_name: "x").rows
   end
 
-  context "when the filters match nothing" do
-    it "expect not to fall back to all the routed consumer groups for an unknown group" do
-      assert_empty action.call(consumer_group_id: "external").rows
-      assert_empty admin_calls[:read_lags_with_offsets]
-      assert_equal [[%w[external]]], admin_calls[:read_committed_offsets]
+  it "expect to return no rows for a topic routed only in a share group" do
+    assert_empty action.call(topic_name: "shared").rows
+  end
+
+  context "when a consumer group and a topic are not routed together" do
+    it "expect to read the lags of a routed consumer group on a topic it does not route" do
+      action.call(group_id: "other", topic_name: "x")
+
+      assert_equal [[{ "other" => %w[x] }]], admin_calls[:read_lags_with_offsets]
+      assert_empty admin_calls[:read_committed_offsets]
     end
 
-    it "expect not to fall back to all the routed consumer groups for an unrouted topic" do
-      assert_empty action.call(topic_name: "unrouted").rows
-      assert_empty admin_calls[:read_lags_with_offsets]
+    context "when the consumer group is not routed" do
+      let(:committed) { { "ext" => { "a" => { 0 => 2 } } } }
+      let(:described) { [{ group_id: "ext", state: :empty, members: [] }] }
+
+      before { stub_admin(read_latest_offsets: { "x" => { 0 => 3, 1 => 10 }, "a" => { 0 => 5 } }) }
+
+      it "expect to compute the lag from its committed offset" do
+        rows = action.call(group_id: "ext", topic_name: "a").rows
+
+        assert_equal [["ext", "a", 0, 2, 3]], rows.map { |row| row.values_at(:group_id, :topic_name, :partition, :offset_committed, :lag_committed) }
+        assert_empty admin_calls[:read_lags_with_offsets]
+      end
+
+      it "expect to mark all the partitions of a topic without committed offsets with -1" do
+        rows = action.call(group_id: "ext", topic_name: "x").rows
+
+        assert_equal [["ext", "x", 0, -1, -1], ["ext", "x", 1, -1, -1]], rows.map { |row| row.values_at(:group_id, :topic_name, :partition, :offset_committed, :lag_committed) }
+      end
+    end
+  end
+
+  context "when the consumer group is in the cluster but has no committed offsets" do
+    let(:cluster_groups) { [{ group_id: "cg", state: :stable }, { group_id: "ext", state: :stable }] }
+    let(:committed) { { "ext" => {} } }
+    let(:described) { [{ group_id: "ext", state: :stable, members: [] }] }
+
+    before { stub_admin(read_latest_offsets: { "x" => { 0 => 3, 1 => 10 } }) }
+
+    it { assert_empty action.call(group_id: "ext").rows }
+
+    it "expect to mark the partitions of a given topic with -1" do
+      rows = action.call(group_id: "ext", topic_name: "x").rows
+
+      assert_equal [-1, -1], rows.map { |row| row[:offset_committed] }
+    end
+  end
+
+  context "when the consumer group or the topic does not exist" do
+    let(:committed) { { "missing" => {}, "share" => {} } }
+
+    def not_found(**args)
+      assert_raises(Karafka::Pro::Actions::Errors::NotFoundError) { action.call(**args) }.message
     end
 
-    it "expect not to fall back when nothing is routed or in the cluster" do
-      Karafka::App.routes.stubs(:consumer_groups).returns([])
-      stub_admin(list_consumer_groups: [])
+    it { assert_equal "missing", not_found(group_id: "missing") }
+    it { assert_equal "missing", not_found(group_id: "missing", topic_name: "a") }
+    it { assert_equal "gone", not_found(topic_name: "gone") }
+    it { assert_equal "gone", not_found(group_id: "cg", topic_name: "gone") }
 
-      assert_empty action.call.rows
+    it "expect not to find a routed share group" do
+      assert_equal "share", not_found(group_id: "share")
+    end
+
+    it "expect not to read any offsets for an unknown topic" do
+      not_found(topic_name: "gone")
+
+      assert_empty admin_calls[:read_committed_offsets]
       assert_empty admin_calls[:read_lags_with_offsets]
     end
+  end
+
+  it "expect not to fall back to all the routed consumer groups when nothing is routed or in the cluster" do
+    Karafka::App.routes.stubs(:consumer_groups).returns([])
+    stub_admin(list_consumer_groups: [])
+
+    assert_empty action.call.rows
+    assert_empty admin_calls[:read_lags_with_offsets]
   end
 end

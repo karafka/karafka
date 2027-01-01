@@ -35,6 +35,7 @@ describe_current do
   let(:cluster_metadata) do
     Struct.new(:topics).new([{ topic_name: "orders", partition_count: 2, partitions: [] }])
   end
+  let(:watermarks) { { "orders" => { 0 => [2, 5], 1 => [3, 8] } } }
   let(:timestamp) { Time.new(2026, 1, 2, 5, 4, 5.123r, "+02:00") }
   let(:kafka_message) do
     build(
@@ -60,7 +61,7 @@ describe_current do
   end
 
   before do
-    stub_admin(cluster_info: cluster_metadata, read_topic: [kafka_message])
+    stub_admin(cluster_info: cluster_metadata, read_topic: [kafka_message], read_watermark_offsets: watermarks)
   end
 
   it "expect to return the message details with the raw payload" do
@@ -71,17 +72,36 @@ describe_current do
         timestamp: "2026-01-02T03:04:05.123Z",
         key: "k",
         key_encoding: "utf8",
+        key_truncated: false,
         headers: [
-          { name: "h", value: "v", encoding: "utf8" },
-          { name: "many", value: "a", encoding: "utf8" },
-          { name: "many", value: "b", encoding: "utf8" }
+          { name: "h", value: "v", encoding: "utf8", truncated: false },
+          { name: "many", value: "a", encoding: "utf8", truncated: false },
+          { name: "many", value: "b", encoding: "utf8", truncated: false }
         ],
         payload: "payload",
         payload_encoding: "utf8",
         payload_size: 7,
         payload_truncated: false
       }
-    ], action.call(topic_name: "orders", partition: 1))
+    ], action.call(topic_name: "orders", partition: 1).rows)
+  end
+
+  it "expect to return the watermarks of the partition" do
+    output = action.call(topic_name: "orders", partition: 1)
+
+    assert_equal({ low_watermark: 3, high_watermark: 8 }, output.meta)
+    assert_equal [[{ "orders" => [1] }]], admin_calls[:read_watermark_offsets]
+  end
+
+  context "when no messages are read" do
+    before { stub_admin(read_topic: []) }
+
+    it "expect to return the watermarks with no rows" do
+      output = action.call(topic_name: "orders", partition: 0)
+
+      assert_empty output.rows
+      assert_equal({ low_watermark: 2, high_watermark: 5 }, output.meta)
+    end
   end
 
   it "expect to read the 10 newest messages by default" do
@@ -97,13 +117,13 @@ describe_current do
   end
 
   it "expect to cut the payload to the given size" do
-    row = action.call(topic_name: "orders", partition: 1, max_payload_size: 3).first
+    row = action.call(topic_name: "orders", partition: 1, max_payload_size: 3).rows.first
 
     assert_equal ["pay", 7, true], row.values_at(:payload, :payload_size, :payload_truncated)
   end
 
   it "expect not to mark a payload of exactly the given size as truncated" do
-    row = action.call(topic_name: "orders", partition: 1, max_payload_size: 7).first
+    row = action.call(topic_name: "orders", partition: 1, max_payload_size: 7).rows.first
 
     assert_equal ["payload", false], row.values_at(:payload, :payload_truncated)
   end
@@ -120,9 +140,9 @@ describe_current do
     end
 
     it "expect to return them in Base64 with their encodings" do
-      row = action.call(topic_name: "orders", partition: 0)
+      row = action.call(topic_name: "orders", partition: 0).rows
 
-      assert_equal ["/wA=", "base64", "/wA=", "base64", [{ name: "h", value: "/wA=", encoding: "base64" }]], row.first.values_at(:payload, :payload_encoding, :key, :key_encoding, :headers)
+      assert_equal ["/wA=", "base64", "/wA=", "base64", [{ name: "h", value: "/wA=", encoding: "base64", truncated: false }]], row.first.values_at(:payload, :payload_encoding, :key, :key_encoding, :headers)
       assert_kind_of String, JSON.generate(row)
     end
   end
@@ -133,10 +153,10 @@ describe_current do
     end
 
     it "expect to mark them as UTF-8" do
-      row = action.call(topic_name: "orders", partition: 0).first
+      row = action.call(topic_name: "orders", partition: 0).rows.first
 
       assert_equal %w[utf8 utf8], row.values_at(:payload_encoding, :key_encoding)
-      assert_equal [{ name: "h", value: "/wA=", encoding: "utf8" }], row[:headers]
+      assert_equal [{ name: "h", value: "/wA=", encoding: "utf8", truncated: false }], row[:headers]
     end
   end
 
@@ -144,7 +164,7 @@ describe_current do
     let(:kafka_message) { build(:messages_message, raw_payload: "a#{"ż" * 600}") }
 
     it "expect to keep UTF-8 and cut at the character boundary" do
-      row = action.call(topic_name: "orders", partition: 0).first
+      row = action.call(topic_name: "orders", partition: 0).rows.first
 
       assert_equal "utf8", row[:payload_encoding]
       assert_equal "a#{"ż" * 499}", row[:payload]
@@ -156,9 +176,55 @@ describe_current do
     let(:kafka_message) { build(:messages_message, raw_payload: "\xFF\x00\x01".b) }
 
     it "expect to return the cut bytes in Base64" do
-      row = action.call(topic_name: "orders", partition: 0, max_payload_size: 2).first
+      row = action.call(topic_name: "orders", partition: 0, max_payload_size: 2).rows.first
 
       assert_equal ["/wA=", "base64", true], row.values_at(:payload, :payload_encoding, :payload_truncated)
+    end
+  end
+
+  context "when the key and a header value are bigger than the limit" do
+    let(:kafka_message) do
+      build(
+        :messages_message,
+        raw_key: "a#{"ż" * 600}",
+        raw_headers: { "text" => "a#{"ż" * 600}", "binary" => "\xFF".b * 1_001, "fits" => "b" * 1_000 }
+      )
+    end
+
+    it "expect to cut the key at a character boundary" do
+      row = action.call(topic_name: "orders", partition: 0).rows.first
+
+      assert_equal ["a#{"ż" * 499}", "utf8", true], row.values_at(:key, :key_encoding, :key_truncated)
+    end
+
+    it "expect to cut each header value and mark only the cut ones" do
+      headers = action.call(topic_name: "orders", partition: 0).rows.first[:headers]
+
+      assert_equal(
+        [
+          { name: "text", value: "a#{"ż" * 499}", encoding: "utf8", truncated: true },
+          { name: "binary", value: ["\xFF".b * 1_000].pack("m0"), encoding: "base64", truncated: true },
+          { name: "fits", value: "b" * 1_000, encoding: "utf8", truncated: false }
+        ],
+        headers
+      )
+    end
+
+    it "expect not to apply the payload size to them" do
+      row = action.call(topic_name: "orders", partition: 0, max_payload_size: 0).rows.first
+
+      assert_equal 999, row[:key].bytesize
+      assert_equal 1_000, row[:headers].last[:value].bytesize
+    end
+  end
+
+  context "when the message has no key" do
+    let(:kafka_message) { build(:messages_message, raw_key: nil) }
+
+    it "expect to return nil key details" do
+      row = action.call(topic_name: "orders", partition: 0).rows.first
+
+      assert_equal [nil, nil, false], row.values_at(:key, :key_encoding, :key_truncated)
     end
   end
 
@@ -175,10 +241,10 @@ describe_current do
     end
 
     it "expect not to deserialize the key, headers or payload" do
-      row = action.call(topic_name: "orders", partition: 0).first
+      row = action.call(topic_name: "orders", partition: 0).rows.first
 
       assert_equal ["k", "{}"], row.values_at(:key, :payload)
-      assert_equal [{ name: "h", value: "v", encoding: "utf8" }], row[:headers]
+      assert_equal [{ name: "h", value: "v", encoding: "utf8", truncated: false }], row[:headers]
     end
   end
 
@@ -186,7 +252,7 @@ describe_current do
     let(:kafka_message) { build(:messages_message, raw_payload: nil) }
 
     it "expect to return nil payload details" do
-      row = action.call(topic_name: "orders", partition: 0).first
+      row = action.call(topic_name: "orders", partition: 0).rows.first
 
       assert_equal [nil, nil, nil, false], row.values_at(:payload, :payload_encoding, :payload_size, :payload_truncated)
     end

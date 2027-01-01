@@ -53,9 +53,9 @@ assert_equal false, result["meta"]["has_more"]
 assert_equal(
   [
     {
-      "consumer_group_id" => DT.group,
+      "group_id" => DT.group,
       "consumer_group_state" => "empty",
-      "topic" => DT.topic,
+      "topic_name" => DT.topic,
       "partition" => 0,
       "offset_committed" => 4,
       "lag_committed" => 6,

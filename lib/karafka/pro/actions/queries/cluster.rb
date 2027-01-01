@@ -39,6 +39,13 @@ module Karafka
           description "Cluster id, controller and brokers"
           sources :broker
 
+          # Details of each broker
+          BROKER_FIELDS = %i[id host port rack].freeze
+
+          private_constant :BROKER_FIELDS
+
+          returns :cluster_id, controller: BROKER_FIELDS, brokers: BROKER_FIELDS
+
           # @return [Hash] cluster details
           def call
             cluster = admin.describe_cluster

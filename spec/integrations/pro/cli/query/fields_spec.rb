@@ -29,7 +29,8 @@
 # Contact: contact@karafka.io
 
 # karafka query --fields should return only the requested fields, including nested ones, so long
-# lists like topic configs can be cut down
+# lists like topic configs can be cut down, and reject fields the action does not return, also when
+# there are no rows
 
 setup_karafka
 
@@ -43,11 +44,11 @@ def query(*args)
   karafka_query(*args).first
 end
 
-result = query("topic", "--topic_name", DT.topic, "--fields", "topic,partitions.partition")
+result = query("topic", "--topic_name", DT.topic, "--fields", "topic_name,partitions.partition")
 
 assert_equal true, result["ok"]
 assert_equal(
-  { "topic" => DT.topic, "partitions" => [{ "partition" => 0 }, { "partition" => 1 }] },
+  { "topic_name" => DT.topic, "partitions" => [{ "partition" => 0 }, { "partition" => 1 }] },
   result["data"]
 )
 
@@ -58,6 +59,15 @@ assert_equal %w[configs], query("topic", "--topic_name", DT.topic, "--fields", "
 assert configs.size > 1
 assert_equal [%w[name value]], configs.map(&:keys).uniq
 
-topics = query("topics", "--pattern", "^#{DT.topic}$", "--fields", "topic")
+topics = query("topics", "--pattern", "^#{DT.topic}$", "--fields", "topic_name")
 
-assert_equal [{ "topic" => DT.topic }], topics["data"]
+assert_equal [{ "topic_name" => DT.topic }], topics["data"]
+
+result, status = karafka_query("topics", "--pattern", "^#{DT.topic}-missing$", "--fields", "topic")
+
+assert_equal 2, status
+assert_equal "invalid_args", result["error"]
+assert_equal(
+  { "fields" => "must be one or more of: topic_name, partition_count" },
+  result["details"]["errors"]
+)

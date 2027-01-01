@@ -208,4 +208,7 @@ en:
       unknown: is not an argument of this action
       missing: must be present
       format: has a wrong type or format
-      range: must be between the minimum and the maximum of the argument schema
+      range: must be between %{minimum} and %{maximum}
+      minimum: must be %{minimum} or more
+      maximum: must be %{maximum} or less
+      fields: "must be one or more of: %{names}"

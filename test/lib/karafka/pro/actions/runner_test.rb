@@ -102,7 +102,7 @@ describe_current do
     end
 
     it "expect to reject a page size above the limit" do
-      assert_equal({ errors: { per_page: "must be between the minimum and the maximum of the argument schema" } }, runner.call("spec", { per_page: 1_001 }).to_h[:details])
+      assert_equal({ errors: { per_page: "must be between 1 and 1000" } }, runner.call("spec", { per_page: 1_001 }).to_h[:details])
     end
 
     it "expect to reject a page below one" do
@@ -128,11 +128,13 @@ describe_current do
   end
 
   context "when the action is unknown" do
+    before { registry.add(Class.new(Karafka::Pro::Actions::Read) { action_name "another" }) }
+
     let(:result) { runner.call("delete").to_h }
 
     it { assert_same false, result[:ok] }
     it { assert_equal "unknown_action", result[:error] }
-    it { assert_equal({ action: "delete" }, result[:details]) }
+    it { assert_equal({ action: "delete", available_actions: %w[another spec] }, result[:details]) }
   end
 
   context "when a required argument is missing" do
@@ -163,7 +165,7 @@ describe_current do
       end
     end
 
-    it { assert_equal({ errors: { count: "must be between the minimum and the maximum of the argument schema" } }, runner.call("spec", { count: 0 }).to_h[:details]) }
+    it { assert_equal({ errors: { count: "must be between 1 and 3" } }, runner.call("spec", { count: 0 }).to_h[:details]) }
     it { assert_equal "invalid_args", runner.call("spec", { count: 4 }).error }
     it { assert_equal 3, runner.call("spec", { count: 3 }).to_h[:data] }
     it { assert_equal({ minimum: 1, maximum: 3 }, action.schema[:properties]["count"].slice(:minimum, :maximum)) }
@@ -173,6 +175,7 @@ describe_current do
     let(:action) do
       Class.new(Karafka::Pro::Actions::Read) do
         action_name "spec"
+        returns :name, :size, configs: %i[name value default]
         paginated
 
         def call(page: nil, per_page: nil)
@@ -193,12 +196,44 @@ describe_current do
       assert_equal [{ name: "a", configs: [{ name: "x", value: 1 }] }], runner.call("spec", { fields: "name,configs.name,configs.value" }).to_h[:data]
     end
 
-    it "expect to skip unknown fields" do
-      assert_equal [{ name: "a" }], runner.call("spec", { fields: "name,other" }).to_h[:data]
+    it "expect to reject unknown fields with the valid ones" do
+      result = runner.call("spec", { fields: "name,other" }).to_h
+
+      assert_equal "invalid_args", result[:error]
+      assert_equal(
+        { errors: { fields: "must be one or more of: name, size, configs, configs.name, configs.value, configs.default" } },
+        result[:details]
+      )
+    end
+
+    it "expect to reject unknown fields also when there are no rows" do
+      result = runner.call("spec", { fields: "other", page: 2 }).to_h
+
+      assert_equal "invalid_args", result[:error]
     end
 
     it "expect to keep pagination details" do
       assert_equal({ page: 1 }, runner.call("spec", { fields: "name", per_page: 1 }).to_h[:meta].slice(:page))
+    end
+  end
+
+  context "when the action returns meta details" do
+    let(:action) do
+      Class.new(Karafka::Pro::Actions::Read) do
+        action_name "spec"
+
+        def call
+          Karafka::Pro::Actions::Base::Output.new([1], { high_watermark: 5 })
+        end
+      end
+    end
+
+    it "expect to merge them into the envelope meta" do
+      result = runner.call("spec").to_h
+
+      assert_equal [1], result[:data]
+      assert_equal %i[sources query_time_ms high_watermark], result[:meta].keys
+      assert_equal 5, result[:meta][:high_watermark]
     end
   end
 

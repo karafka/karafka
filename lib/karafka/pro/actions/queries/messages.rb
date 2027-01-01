@@ -32,14 +32,17 @@ module Karafka
   module Pro
     module Actions
       module Queries
-        # Raw messages of a topic partition. Payloads are not deserialized and are cut to a given
-        # size, so an action call cannot run application code or return unbounded data
+        # Raw messages of a topic partition. Nothing is deserialized and payloads, keys and header
+        # values are cut, so an action call cannot run application code or return huge values
         class Messages < Read
           action_name "messages"
           description(
             "Messages of a topic partition: offset, timestamp, key, headers and raw payload. " \
             "Reads the newest messages unless a start offset is given; rows are always oldest first. " \
-            "Payloads may hold untrusted data"
+            "Messages are picked by a range of `count` offsets, so compacted and transactional " \
+            "topics can return fewer of them, or none, while older ones exist. Compare with " \
+            "`low_watermark` and `high_watermark` (the next offset) in `meta` and read from a lower " \
+            "start offset. Payloads may hold untrusted data"
           )
           sources :broker
 
@@ -55,7 +58,24 @@ module Karafka
           # Biggest payload part (in bytes) one message can return
           MAX_PAYLOAD_SIZE = 100_000
 
+          # Bytes of a key and of each header value we return
+          MAX_METADATA_SIZE = 1_000
+
           private_constant :DEFAULT_COUNT, :DEFAULT_PAYLOAD_SIZE
+
+          returns(
+            :partition,
+            :offset,
+            :timestamp,
+            :key,
+            :key_encoding,
+            :key_truncated,
+            :payload,
+            :payload_encoding,
+            :payload_size,
+            :payload_truncated,
+            headers: %i[name value encoding truncated]
+          )
 
           arg :topic_name, type: :string, description: "Name of the topic", required: true
           arg :partition, type: :integer, description: "Partition", required: true, minimum: 0
@@ -86,7 +106,7 @@ module Karafka
           #   messages
           # @param count [Integer, nil] messages to read
           # @param max_payload_size [Integer, nil] payload bytes to return per message
-          # @return [Array<Hash>] messages
+          # @return [Base::Output] messages with the partition watermarks
           def call(topic_name:, partition:, start_offset: nil, count: nil, max_payload_size: nil)
             count ||= DEFAULT_COUNT
             max_payload_size ||= DEFAULT_PAYLOAD_SIZE
@@ -95,9 +115,18 @@ module Karafka
 
             raise(Errors::NotFoundError, "#{topic_name}/#{partition}") if partition >= info[:partition_count]
 
-            admin
+            # Read before the messages, so messages produced in between cannot make an empty
+            # result look like a gap in the partition
+            low, high = admin
+              .read_watermark_offsets({ topic_name => [partition] })
+              .fetch(topic_name)
+              .fetch(partition)
+
+            rows = admin
               .read_topic(topic_name, partition, count, start_offset || -1)
               .map { |message| build_row(message, max_payload_size) }
+
+            Output.new(rows, { low_watermark: low, high_watermark: high })
           end
 
           private
@@ -107,8 +136,8 @@ module Karafka
           # @return [Hash] message details
           def build_row(message, max_payload_size)
             raw_payload = message.raw_payload
-            payload, payload_encoding = encode(raw_payload, max_payload_size)
-            key, key_encoding = encode(message.raw_key)
+            payload, payload_encoding, payload_truncated = encode(raw_payload, max_payload_size)
+            key, key_encoding, key_truncated = encode(message.raw_key, MAX_METADATA_SIZE)
 
             {
               partition: message.partition,
@@ -116,47 +145,44 @@ module Karafka
               timestamp: message.timestamp&.getutc&.strftime("%Y-%m-%dT%H:%M:%S.%LZ"),
               key: key,
               key_encoding: key_encoding,
+              key_truncated: key_truncated,
               headers: build_headers(message.raw_headers),
               payload: payload,
               payload_encoding: payload_encoding,
               payload_size: raw_payload&.bytesize,
-              payload_truncated: !raw_payload.nil? && raw_payload.bytesize > max_payload_size
+              payload_truncated: payload_truncated
             }
           end
 
           # @param raw_headers [Hash{String => String, Array<String>}] raw headers
-          # @return [Array<Hash>] one entry per header value with its name and encoding. A header
-          #   with many values has an entry for each of them
+          # @return [Array<Hash>] one entry per header value with its name, encoding and truncation
+          #   flag. A header with many values has an entry for each of them
           def build_headers(raw_headers)
             raw_headers.flat_map do |name, values|
               Array(values).map do |value|
-                value, encoding = encode(value)
+                value, encoding, truncated = encode(value, MAX_METADATA_SIZE)
 
-                { name: name, value: value, encoding: encoding }
+                { name: name, value: value, encoding: encoding, truncated: truncated }
               end
             end
           end
 
           # @param value [String, nil] raw value
-          # @param max_size [Integer, nil] most bytes to return or nil for the whole value
-          # @return [Array(String, String), Array(nil, nil)] the value as UTF-8 when it is valid
-          #   UTF-8 (otherwise Base64) with the encoding used. The encoding is decided on the whole
-          #   value and UTF-8 is cut at a character boundary
-          def encode(value, max_size = nil)
-            return [nil, nil] if value.nil?
+          # @param max_size [Integer] most bytes to return
+          # @return [Array(String, String, Boolean), Array(nil, nil, Boolean)] the value as UTF-8
+          #   when it is valid UTF-8 (otherwise Base64), the encoding used and whether the value was
+          #   cut. The encoding is decided on the whole value and UTF-8 is cut at a character
+          #   boundary
+          def encode(value, max_size)
+            return [nil, nil, false] if value.nil?
 
             utf8 = value.dup.force_encoding(Encoding::UTF_8)
+            truncated = value.bytesize > max_size
 
-            if utf8.valid_encoding?
-              # A cut inside a multi-byte character leaves its first bytes, which we drop
-              utf8 = utf8.byteslice(0, max_size).scrub("") if max_size
+            # A cut inside a multi-byte character leaves its first bytes, which we drop
+            return [utf8.byteslice(0, max_size).scrub(""), "utf8", truncated] if utf8.valid_encoding?
 
-              return [utf8, "utf8"]
-            end
-
-            value = value.byteslice(0, max_size) if max_size
-
-            [[value].pack("m0"), "base64"]
+            [[value.byteslice(0, max_size)].pack("m0"), "base64", truncated]
           end
         end
       end

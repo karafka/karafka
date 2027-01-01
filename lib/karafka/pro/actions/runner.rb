@@ -76,8 +76,8 @@ module Karafka
           output = action.new.call(**args)
           meta = { sources: action.sources, query_time_ms: elapsed(started_at) }
 
-          if output.is_a?(Base::Page)
-            meta.merge!(page: output.page, per_page: output.per_page, has_more: output.has_more)
+          if output.is_a?(Base::Output)
+            meta.merge!(output.meta)
             output = output.rows
           end
 
@@ -85,7 +85,11 @@ module Karafka
 
           Result.new(success: true, data: output, meta: meta)
         rescue Errors::UnknownActionError => e
-          failure("unknown_action", { action: e.message }, started_at)
+          failure(
+            "unknown_action",
+            { action: e.message, available_actions: @registry.map(&:action_name) },
+            started_at
+          )
         rescue Errors::NotFoundError => e
           failure("not_found", { value: e.message }, started_at)
         rescue => e
@@ -111,7 +115,7 @@ module Karafka
         # @param args [Hash{Symbol => Object}] action arguments
         # @return [Hash{Symbol => String}] errors per argument, empty when all are valid
         def validate(action, args)
-          Contracts::Arguments.new(action.args).call(args).errors
+          Contracts::Arguments.new(action.args, action.field_names).call(args).errors
         end
 
         # @param fields [String] comma-separated fields, with dots for nested ones
@@ -125,7 +129,7 @@ module Karafka
 
         # @param output [Object] action output
         # @param tree [Hash{String => Hash}] fields to keep
-        # @return [Object] output with only the requested fields. Unknown fields are skipped
+        # @return [Object] output with only the requested fields
         def select_fields(output, tree)
           return output if tree.empty?
 

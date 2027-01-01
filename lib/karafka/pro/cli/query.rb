@@ -37,7 +37,7 @@ module Karafka
       # @example List available actions with their arguments schemas
       #   karafka query
       # @example Lags of a consumer group
-      #   karafka query lags --consumer_group_id orders
+      #   karafka query lags --group_id orders
       class Query < Karafka::Cli::Base
         desc "Runs read-only actions and prints their results as JSON"
 

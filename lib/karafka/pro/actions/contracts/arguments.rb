@@ -44,10 +44,15 @@ module Karafka
           # @return [Hash{Symbol => Hash}] arguments the action declares
           attr_reader :declarations
 
+          # @return [Array<String>] names of the output fields the action declares
+          attr_reader :field_names
+
           # @param declarations [Hash{Symbol => Hash}] arguments the action declares
-          def initialize(declarations)
+          # @param field_names [Array<String>] names of the output fields the action declares
+          def initialize(declarations, field_names)
             super()
             @declarations = declarations
+            @field_names = field_names
           end
 
           virtual do |data, _errors, contract|
@@ -79,8 +84,17 @@ module Karafka
               next unless contract.valid_type?(details[:type], value)
               next if contract.in_range?(details, value)
 
-              [[name], :range]
+              [[name], contract.range_message(details)]
             end
+          end
+
+          virtual do |data, _errors, contract|
+            fields = data[:fields]
+
+            next unless fields.is_a?(String)
+            next if contract.declared_fields?(fields)
+
+            [[[:fields], contract.message("fields", { names: contract.field_names.join(", ") })]]
           end
 
           # @param type [Symbol] declared argument type
@@ -103,6 +117,29 @@ module Karafka
             return false if details.key?(:maximum) && value > details[:maximum]
 
             true
+          end
+
+          # @param fields [String] comma-separated output fields
+          # @return [Boolean] is there at least one field and are all of them declared
+          def declared_fields?(fields)
+            names = fields.split(",").map(&:strip)
+
+            names.any? && (names - field_names).empty?
+          end
+
+          # @param details [Hash] argument declaration with a minimum, a maximum or both
+          # @return [String] error message with the accepted values
+          def range_message(details)
+            range = details.slice(:minimum, :maximum)
+
+            message((range.size == 2) ? "range" : range.keys.first.to_s, range)
+          end
+
+          # @param key [String] error message key
+          # @param values [Hash{Symbol => Object}] values the message refers to
+          # @return [String] error message
+          def message(key, values)
+            format(self.class.config.error_messages.fetch(key), values)
           end
 
           private

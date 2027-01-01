@@ -118,7 +118,7 @@ describe_current do
     let(:arguments_snapshot) do
       {
         "cluster" => [%w[fields], []],
-        "lags" => [%w[fields consumer_group_id topic_name page per_page], []],
+        "lags" => [%w[fields group_id topic_name page per_page], []],
         "messages" => [
           %w[fields topic_name partition start_offset count max_payload_size],
           %w[topic_name partition]
@@ -131,30 +131,38 @@ describe_current do
 
     let(:output_snapshot) do
       {
-        "cluster" => %i[brokers cluster_id controller],
-        "lags" => %i[
-          consumer_group_id consumer_group_state lag_committed member offset_committed partition
-          topic
+        "cluster" => %w[
+          cluster_id controller controller.id controller.host controller.port controller.rack
+          brokers brokers.id brokers.host brokers.port brokers.rack
         ],
-        "messages" => %i[
-          headers key key_encoding offset partition payload payload_encoding payload_size
-          payload_truncated timestamp
+        "lags" => %w[
+          group_id consumer_group_state topic_name partition offset_committed lag_committed
+          member member.member_id member.client_id member.host
         ],
-        "routing" => %i[
-          active consumer group_id group_type source_location subscription_group_id topic
+        "messages" => %w[
+          partition offset timestamp key key_encoding key_truncated payload payload_encoding
+          payload_size payload_truncated headers headers.name headers.value headers.encoding
+          headers.truncated
         ],
-        "topic" => {
-          keys: %i[configs partition_count partitions topic],
-          partitions: %i[
-            high_watermark in_sync_replicas leader low_watermark partition replicas
-          ],
-          configs: %i[default name read_only sensitive value]
-        },
-        "topics" => %i[partition_count topic]
+        "routing" => %w[
+          group_id group_type subscription_group_id topic_name active consumer
+          source_location source_location.path source_location.line
+        ],
+        "topic" => %w[
+          topic_name partition_count
+          partitions partitions.partition partitions.leader partitions.replicas
+          partitions.in_sync_replicas partitions.low_watermark partitions.high_watermark
+          configs configs.name configs.value configs.default configs.read_only configs.sensitive
+        ],
+        "topics" => %w[topic_name partition_count]
       }
     end
 
     let(:admin) { stub.responds_like_instance_of(Karafka::Pro::Actions::Admin) }
+    let(:broker) { { id: 1, host: "127.0.0.1", port: 9092, rack: nil } }
+    let(:member) do
+      { member_id: "m", client_id: "c", host: "/127.0.0.1", assignment: { "orders" => [0] } }
+    end
     let(:cluster_metadata) do
       Struct.new(:topics).new(
         [
@@ -166,7 +174,7 @@ describe_current do
         ]
       )
     end
-    let(:topic) { Struct.new(:name, :consumer, :active?).new("orders", nil, true) }
+    let(:topic) { Struct.new(:name, :consumer, :active?).new("orders", Karafka::Pro::BaseConsumer, true) }
     let(:subscription_group) { Struct.new(:id, :topics).new("sg", [topic]) }
     let(:group) do
       Struct.new(:id, :group_type, :subscription_groups, :topics)
@@ -177,14 +185,14 @@ describe_current do
       Karafka::App.stubs(:routes).returns([group])
       Karafka::App.routes.stubs(:consumer_groups).returns([group])
       admin.stubs(
-        describe_cluster: { cluster_id: "c", controller: {}, brokers: [] },
+        describe_cluster: { cluster_id: "c", controller: broker, brokers: [broker] },
         cluster_info: cluster_metadata,
         read_watermark_offsets: { "orders" => { 0 => [0, 1] } },
         describe_topic_configs: [Karafka::Admin::Configs::Config.new(name: "a", value: "b")],
         read_lags_with_offsets: { "cg" => { "orders" => { 0 => { offset: 0, lag: 1 } } } },
         list_consumer_groups: [{ group_id: "cg", state: :stable }],
-        describe_consumer_groups: [{ group_id: "cg", state: :stable, members: [] }],
-        read_topic: [build(:messages_message, topic: "orders")]
+        describe_consumer_groups: [{ group_id: "cg", state: :stable, members: [member] }],
+        read_topic: [build(:messages_message, topic: "orders", raw_headers: { "h" => "v" })]
       )
     end
 
@@ -198,33 +206,28 @@ describe_current do
       assert_equal arguments_snapshot, catalog
     end
 
-    it "expect the actions outputs to match the snapshot" do
-      outputs = read_actions.to_h do |action|
+    it "expect the declared output fields to match the snapshot" do
+      assert_equal output_snapshot, read_actions.to_h { |action| [action.action_name, action.field_names] }
+    end
+
+    it "expect the actions to return exactly the fields they declare" do
+      read_actions.each do |action|
         args = {
           Karafka::Pro::Actions::Queries::Topic => { topic_name: "orders" },
           Karafka::Pro::Actions::Queries::Messages => { topic_name: "orders", partition: 0 }
         }.fetch(action, {})
         output = action.new(admin: admin).call(**args)
-        output = output.rows.first if output.is_a?(Karafka::Pro::Actions::Base::Page)
-        output = output.first if output.is_a?(Array)
+        output = output.rows if output.is_a?(Karafka::Pro::Actions::Base::Output)
+        row = [output].flatten.first
 
-        [action.action_name, output]
+        returned = row.flat_map do |name, value|
+          nested = [value].flatten.first
+
+          [name.to_s, *(nested.is_a?(Hash) ? nested.keys.map { |key| "#{name}.#{key}" } : [])]
+        end
+
+        assert_equal action.field_names.sort, returned.sort, action.action_name
       end
-
-      shapes = outputs.to_h do |name, output|
-        next [name, output.keys.sort] unless name == "topic"
-
-        [
-          name,
-          {
-            keys: output.keys.sort,
-            partitions: output[:partitions].first.keys.sort,
-            configs: output[:configs].first.keys.sort
-          }
-        ]
-      end
-
-      assert_equal output_snapshot, shapes
     end
 
     it "expect the envelope keys to match the snapshot" do

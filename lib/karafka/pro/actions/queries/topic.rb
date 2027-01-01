@@ -38,6 +38,15 @@ module Karafka
           description "Partitions (leaders, replicas, watermarks) and configuration of a topic"
           sources :broker
 
+          returns(
+            :topic_name,
+            :partition_count,
+            partitions: %i[
+              partition leader replicas in_sync_replicas low_watermark high_watermark
+            ],
+            configs: %i[name value default read_only sensitive]
+          )
+
           arg :topic_name, type: :string, description: "Name of the topic", required: true
 
           # Value we use instead of the value of a sensitive configuration
@@ -54,7 +63,7 @@ module Karafka
             watermarks = admin.read_watermark_offsets({ topic_name => partition_ids })[topic_name]
 
             {
-              topic: topic_name,
+              topic_name: topic_name,
               partition_count: info[:partition_count],
               partitions: info[:partitions].map do |partition|
                 low, high = watermarks.fetch(partition[:partition_id])

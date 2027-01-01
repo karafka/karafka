@@ -45,13 +45,13 @@ describe_current do
   before { admin.stubs(:cluster_info).returns(cluster_metadata) }
 
   it "expect to return topics sorted by name" do
-    assert_equal %w[events orders orders_dlq], action.call.rows.map { |topic| topic[:topic] }
+    assert_equal %w[events orders orders_dlq], action.call.rows.map { |topic| topic[:topic_name] }
   end
 
   it "expect to filter topics with the pattern" do
     assert_equal([
-      { topic: "orders", partition_count: 2 },
-      { topic: "orders_dlq", partition_count: 1 }
+      { topic_name: "orders", partition_count: 2 },
+      { topic_name: "orders_dlq", partition_count: 1 }
     ], action.call(pattern: "^orders").rows)
   end
 
@@ -59,6 +59,6 @@ describe_current do
     page = action.call(page: 2, per_page: 2)
 
     assert_equal 1, page.rows.size
-    assert_same false, page.has_more
+    assert_same false, page.meta[:has_more]
   end
 end

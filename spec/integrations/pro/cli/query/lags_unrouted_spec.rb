@@ -58,24 +58,24 @@ def query(*args)
 end
 
 def ours(result)
-  result["data"].select { |row| DT.groups.first(2).include?(row["consumer_group_id"]) }
+  result["data"].select { |row| DT.groups.first(2).include?(row["group_id"]) }
 end
 
 rows = ours("data" => karafka_query_all("lags"))
 
 assert_equal 2, rows.size
 
-routed, unrouted = rows.sort_by { |row| DT.groups.index(row["consumer_group_id"]) }
+routed, unrouted = rows.sort_by { |row| DT.groups.index(row["group_id"]) }
 
 assert_equal(
   [DT.groups[0], DT.topics[0], -1, -1, nil],
-  routed.values_at("consumer_group_id", "topic", "offset_committed", "lag_committed", "member")
+  routed.values_at("group_id", "topic_name", "offset_committed", "lag_committed", "member")
 )
 
 assert_equal(
   [DT.groups[1], "stable", DT.topics[1], 0, 2, 3],
   unrouted.values_at(
-    "consumer_group_id", "consumer_group_state", "topic", "partition",
+    "group_id", "consumer_group_state", "topic_name", "partition",
     "offset_committed", "lag_committed"
   )
 )
@@ -84,6 +84,6 @@ assert_equal consumer.member_id, unrouted["member"]["member_id"]
 assert_equal %w[client_id host member_id], unrouted["member"].keys.sort
 
 # The not routed consumer group alone, by its id
-assert_equal [unrouted], query("--consumer_group_id", DT.groups[1])["data"]
+assert_equal [unrouted], query("--group_id", DT.groups[1])["data"]
 
 consumer.close

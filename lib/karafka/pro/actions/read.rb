@@ -37,8 +37,8 @@ module Karafka
         arg(
           :fields,
           type: :string,
-          description: "Comma-separated fields to return, with dots for nested ones " \
-                       "(like `topic,configs.name`). Returns all the fields when not given"
+          description: "Comma-separated output fields to return, with dots for nested ones " \
+                       "(like `topic_name,configs.name`). Returns all the fields when not given"
         )
 
         class << self

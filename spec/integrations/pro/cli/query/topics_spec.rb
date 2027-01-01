@@ -45,7 +45,7 @@ pattern = "^(#{DT.topics[0..2].join("|")})$"
 first, = karafka_query("topics", "--pattern", pattern, "--per_page", "2")
 second, = karafka_query("topics", "--pattern", pattern, "--per_page", "2", "--page", "2")
 
-topics = (first["data"] + second["data"]).to_h { |topic| [topic["topic"], topic["partition_count"]] }
+topics = (first["data"] + second["data"]).to_h { |topic| [topic["topic_name"], topic["partition_count"]] }
 
 assert_equal 2, first["data"].size
 assert_equal true, first["meta"]["has_more"]

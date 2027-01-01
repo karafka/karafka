@@ -31,8 +31,8 @@
 module Karafka
   module Pro
     module Actions
-      # Base for all the actions. Holds the declarations (name, description and arguments) used
-      # by adapters to parse input and to describe the action.
+      # Base for all the actions. Holds the declarations (name, description, arguments and output
+      # fields) used by adapters to parse input and to describe the action.
       #
       # @note Do not inherit from this class directly. Use `Read`.
       class Base
@@ -51,10 +51,22 @@ module Karafka
 
         private_constant :DEFAULT_PER_PAGE
 
-        # Paginated subset of action rows with pagination details
-        Page = Struct.new(:rows, :page, :per_page, :has_more)
+        # Action rows with details for the `meta` of the envelope
+        Output = Struct.new(:rows, :meta)
+
+        @fields = {}.freeze
 
         class << self
+          # @return [Hash{Symbol => Array<Symbol>}] declared output fields, including the inherited
+          #   ones, with the names of their nested fields
+          attr_reader :fields
+
+          # @param subclass [Class] action that starts with the fields of this one
+          def inherited(subclass)
+            super
+            subclass.fields = fields
+          end
+
           # @param value [String, nil] name to set
           # @return [String, nil] name under which the action is exposed. Inherited, so a
           #   replacement keeps the name of the action it replaces
@@ -93,6 +105,25 @@ module Karafka
               minimum: minimum,
               maximum: maximum
             }.compact.freeze
+          end
+
+          # Declares output fields of the action. Fields of the action it inherits from stay
+          #
+          # @param names [Array<Symbol>] fields without nested ones
+          # @param nested [Hash{Symbol => Array<Symbol>}] fields with the names of their nested ones
+          # @option nested [Array<Symbol>] any field name, e.g. `configs: %i[name value]`
+          def returns(*names, **nested)
+            declared = names.to_h { |name| [name, []] }.merge(nested)
+
+            self.fields = fields.merge(declared) { |_, current, added| current | added }.freeze
+          end
+
+          # @return [Array<String>] output fields as `--fields` takes them, with dots for the
+          #   nested ones
+          def field_names
+            fields.flat_map do |name, nested|
+              [name.to_s, *nested.map { |nested_name| "#{name}.#{nested_name}" }]
+            end
           end
 
           # Declares `page` and `per_page` arguments used for paginating unbounded results
@@ -136,9 +167,14 @@ module Karafka
               description: description,
               mode: mode.to_s,
               sources: sources,
-              args: schema
+              args: schema,
+              fields: field_names
             }
           end
+
+          protected
+
+          attr_writer :fields
         end
 
         # Runs the action with the declared arguments as keywords
@@ -151,18 +187,16 @@ module Karafka
         # @param rows [Array] all the rows
         # @param page [Integer, nil] requested page
         # @param per_page [Integer, nil] requested page size
-        # @return [Page] requested page of rows
+        # @return [Output] requested page of rows with pagination details
         def paginate(rows, page: nil, per_page: nil)
           page ||= 1
           per_page ||= DEFAULT_PER_PAGE
 
           offset = (page - 1) * per_page
 
-          Page.new(
+          Output.new(
             rows[offset, per_page] || [],
-            page,
-            per_page,
-            rows.size > offset + per_page
+            { page: page, per_page: per_page, has_more: rows.size > offset + per_page }
           )
         end
       end

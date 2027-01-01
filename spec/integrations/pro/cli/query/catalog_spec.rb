@@ -29,6 +29,7 @@
 # Contact: contact@karafka.io
 
 # karafka query without an action should list the read-only actions with their arguments schemas
+# and output fields
 
 setup_karafka
 
@@ -43,3 +44,5 @@ assert_equal "string", actions["topic"]["args"]["properties"]["topic_name"]["typ
 assert_equal %w[topic_name partition], actions["messages"]["args"]["required"]
 assert_equal 100, actions["messages"]["args"]["properties"]["count"]["maximum"]
 assert_equal "string", actions["cluster"]["args"]["properties"]["fields"]["type"]
+assert_equal %w[topic_name partition_count], actions["topics"]["fields"]
+assert actions["topic"]["fields"].include?("configs.name")

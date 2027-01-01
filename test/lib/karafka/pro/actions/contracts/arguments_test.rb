@@ -29,13 +29,17 @@
 # Contact: contact@karafka.io
 
 describe_current do
-  let(:contract) { described_class.new(declarations) }
+  let(:contract) { described_class.new(declarations, %w[topic_name configs configs.name]) }
 
   let(:declarations) do
     {
       name: { type: :string, description: "Name", required: true },
       count: { type: :integer, description: "Count", required: false },
-      pattern: { type: :regexp, description: "Pattern", required: false }
+      pattern: { type: :regexp, description: "Pattern", required: false },
+      fields: { type: :string, description: "Fields", required: false },
+      low: { type: :integer, description: "Low", minimum: 2 },
+      high: { type: :integer, description: "High", maximum: 5 },
+      both: { type: :integer, description: "Both", minimum: 2, maximum: 5 }
     }
   end
 
@@ -47,4 +51,30 @@ describe_current do
   it { assert_equal({ count: "has a wrong type or format" }, contract.call({ name: "x", count: "1" }).errors) }
   it { assert_equal({ pattern: "has a wrong type or format" }, contract.call({ name: "x", pattern: "(" }).errors) }
   it { assert_equal({ pattern: "has a wrong type or format" }, contract.call({ name: "x", pattern: 1 }).errors) }
+
+  context "when an integer is out of its range" do
+    it { assert_equal({ low: "must be 2 or more" }, contract.call({ name: "x", low: 1 }).errors) }
+    it { assert_equal({ high: "must be 5 or less" }, contract.call({ name: "x", high: 6 }).errors) }
+    it { assert_equal({ both: "must be between 2 and 5" }, contract.call({ name: "x", both: 1 }).errors) }
+    it { assert_equal({ both: "must be between 2 and 5" }, contract.call({ name: "x", both: 6 }).errors) }
+    it { assert_predicate contract.call({ name: "x", low: 2, high: 5, both: 2 }), :success? }
+  end
+
+  context "when selecting output fields" do
+    let(:error) { { fields: "must be one or more of: topic_name, configs, configs.name" } }
+
+    ["topic_name", "configs", "configs.name", "topic_name, configs.name", "topic_name,"].each do |fields|
+      it "expect to accept #{fields.inspect}" do
+        assert_predicate contract.call({ name: "x", fields: fields }), :success?
+      end
+    end
+
+    ["topic", "topic_name,other", "configs.other", "topic_name.name", "name", ".name", "configs.", "", " ", ","].each do |fields|
+      it "expect to reject #{fields.inspect}" do
+        assert_equal error, contract.call({ name: "x", fields: fields }).errors
+      end
+    end
+
+    it { assert_equal({ fields: "has a wrong type or format" }, contract.call({ name: "x", fields: 1 }).errors) }
+  end
 end
