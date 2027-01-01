@@ -29,7 +29,7 @@
 # Contact: contact@karafka.io
 
 # When user seeks in `#eofed` of an LRJ topic, the partition should continue from the requested
-# offset. Seeking to the end should run `#eofed` again, same as without LRJ.
+# offset. Seeking to the latest offset should run `#eofed` again, same as without LRJ.
 
 setup_karafka do |config|
   config.kafka[:"enable.partition.eof"] = true
@@ -47,7 +47,7 @@ class Consumer < Karafka::BaseConsumer
     when 1
       seek(1)
     when 2
-      seek(3)
+      seek(:latest)
     end
   end
 end
