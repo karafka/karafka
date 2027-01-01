@@ -111,6 +111,18 @@ describe Karafka::BaseConsumer do
     events
   end
 
+  describe "#on_after_eofed" do
+    let(:strategy) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Lrj::Default }
+
+    it "expect to run the strategy code" do
+      calls = []
+      consumer.stubs(:handle_after_eofed).with { |*args| calls << args }
+      consumer.on_after_eofed
+
+      assert_equal [[]], calls
+    end
+  end
+
   describe "#on_before_schedule_consume for non LRJ" do
     let(:strategy) { Karafka::Pro::Processing::ConsumerGroups::Strategies::Default }
 
