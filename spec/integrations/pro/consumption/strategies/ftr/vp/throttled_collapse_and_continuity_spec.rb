@@ -98,8 +98,9 @@ end
 
 time_taken = Time.now.to_f - started_at
 
-# Make sure we do not process fast and things are throttled.
-assert time_taken > 25
+# Throttling (5 per 5s) forces the retried batches to spread over at least 20s; without it the
+# run would finish in a few seconds.
+assert time_taken > 20
 
 pre_collapse_index = DT[:flow].index(&:last) - 1
 pre_collapse = DT[:flow][0..pre_collapse_index]

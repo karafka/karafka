@@ -191,6 +191,8 @@ describe_current do
       let(:app_states) { { stopped?: false, terminated?: false } }
 
       before do
+        # Read before the threads start: `let` is not thread safe in Minitest
+        [forceful_steps, stdout_flush, stderr_flush]
         Karafka::App.stubs(:stop!).with { |*args| app_stops << args }.returns(true)
         Karafka.stubs(:logger).returns(logger)
         logger.stubs(:flush).with { forceful_steps << :logger }
@@ -280,9 +282,13 @@ describe_current do
           let(:stall) { Queue.new }
           let(:flush_threads) { [] }
           let(:stdout_flush) do
+            # Read before the threads start: `let` is not thread safe in Minitest
+            threads = flush_threads
+            queue = stall
+
             lambda do
-              flush_threads << Thread.current
-              stall.pop(timeout: 5)
+              threads << Thread.current
+              queue.pop(timeout: 5)
             end
           end
 

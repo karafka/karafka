@@ -46,6 +46,81 @@ describe_current do
       Karafka::Admin.create_topic(target_topic_name, 1, 1)
     end
 
+    # Writes `plain_before` plain messages to partition 0, opens a transaction that writes
+    # `in_transaction` messages and stays open, then writes `plain_after` plain messages. The
+    # transaction's first offset holds partition 0's last stable offset back until
+    # `#close_open_transaction`, so a copy starting past it cannot reach the end of the partition
+    # while the transaction is open.
+    def open_transaction(plain_before:, in_transaction:, plain_after:)
+      PRODUCERS.regular.produce_many_sync(
+        Array.new(plain_before) { |i| { topic: dlq_topic_name, partition: 0, payload: "0-#{i}" } }
+      )
+
+      open_transaction_thread do
+        in_transaction.times do |i|
+          PRODUCERS.transactional.produce_sync(
+            topic: dlq_topic_name, partition: 0, payload: "0-#{plain_before + i}"
+          )
+        end
+      end
+
+      PRODUCERS.regular.produce_many_sync(
+        Array.new(plain_after) do |i|
+          { topic: dlq_topic_name, partition: 0, payload: "0-#{plain_before + in_transaction + i}" }
+        end
+      )
+    end
+
+    # Opens a transaction on partition 0 and leaves it open until `#close_open_transaction`. The
+    # block runs inside the transaction and produces its messages. Assigns `@transaction` and
+    # `@transaction_release` for `#close_open_transaction`.
+    def open_transaction_thread
+      release = Queue.new
+      opened = Queue.new
+      # Assign before the thread starts, so a raise inside it still lets `#close_open_transaction`
+      # release and join it instead of failing on a nil queue and leaving the transaction open.
+      @transaction_release = release
+
+      @transaction = Thread.new do
+        PRODUCERS.transactional.transaction do
+          yield
+          opened << true
+          release.pop
+        end
+      end
+
+      # End the wait on a timeout or on thread death, so a transaction that never opens fails the
+      # test instead of hanging the suite.
+      raise "the transaction did not open" unless wait_for_opened(opened, @transaction)
+    end
+
+    # Waits up to 30 seconds for the transaction to open, giving up early when the thread dies.
+    # @return [Boolean] true when the transaction opened
+    def wait_for_opened(opened, thread)
+      60.times do
+        return true if opened.pop(timeout: 0.5)
+        return false unless thread.alive?
+      end
+
+      false
+    end
+
+    def close_open_transaction
+      @transaction_release << true
+      raise "the transaction did not end" unless @transaction.join(30)
+    end
+
+    # Runs a copy in a thread bounded by a join, so a regression that makes it wait for the open
+    # transaction fails the assertion instead of hanging the suite. Returns the copied count, or
+    # nil when the copy did not return in time.
+    def bounded_copy(**options)
+      thread = Thread.new do
+        described_class.copy(dlq_topic_name, producer: PRODUCERS.regular, **options)
+      end
+
+      thread.join(15) ? thread.value : nil
+    end
+
     context "when the arguments are invalid" do
       it "raises without dispatching" do
         assert_raises(Karafka::Errors::InvalidArgumentError) { described_class.copy(dlq_topic_name, partitions: []) }
@@ -223,6 +298,171 @@ describe_current do
       end
     end
 
+    context "when the start offset is past the last stable offset" do
+      before do
+        open_transaction(plain_before: 10, in_transaction: 5, plain_after: 5)
+
+        PRODUCERS.regular.produce_many_sync(
+          Array.new(20) { |i| { topic: dlq_topic_name, partition: 1, payload: "1-#{i}" } }
+        )
+      end
+
+      after { close_open_transaction }
+
+      it "copies 0 from that partition and the other partition in full" do
+        assert_equal 8, bounded_copy(
+          target_topic_name: target_topic_name,
+          partitions: [1, 0],
+          start_offset: 12,
+          end_offset: 20
+        )
+      end
+    end
+
+    context "when the start time is inside an open transaction" do
+      let(:now_ms) { (Time.now.to_f * 1_000).to_i }
+
+      before do
+        PRODUCERS.regular.produce_many_sync(
+          [
+            { topic: dlq_topic_name, partition: 0, payload: "0-0", timestamp: now_ms - 600_000 },
+            { topic: dlq_topic_name, partition: 0, payload: "0-1", timestamp: now_ms - 300_000 }
+          ]
+        )
+
+        open_transaction_thread do
+          3.times do |i|
+            PRODUCERS.transactional.produce_sync(
+              topic: dlq_topic_name,
+              partition: 0,
+              payload: "0-#{2 + i}",
+              timestamp: now_ms - 200_000 + i * 100_000
+            )
+          end
+        end
+      end
+
+      after { close_open_transaction }
+
+      it "copies 0 from that partition" do
+        # The time matches the second message of the transaction, so the resolved start offset is
+        # past the last stable offset the open transaction holds partition 0 at.
+        assert_equal 0, bounded_copy(
+          target_topic_name: target_topic_name,
+          partitions: [0],
+          start_offset: Time.at((now_ms - 100_000) / 1_000.0)
+        )
+      end
+    end
+
+    context "when the range goes past an open transaction" do
+      before { open_transaction(plain_before: 10, in_transaction: 5, plain_after: 5) }
+
+      after { close_open_transaction }
+
+      it "copies only the messages before the transaction" do
+        assert_equal 10, bounded_copy(
+          target_topic_name: target_topic_name,
+          partitions: [0],
+          start_offset: 0,
+          end_offset: 20
+        )
+      end
+    end
+
+    context "when a transaction marker is right before the last stable offset" do
+      before do
+        PRODUCERS.transactional.transaction do
+          PRODUCERS.transactional.produce_many_sync(
+            Array.new(3) { |i| { topic: dlq_topic_name, partition: 0, payload: "0-#{i}" } }
+          )
+        end
+
+        open_transaction_thread do
+          2.times do |i|
+            PRODUCERS.transactional.produce_sync(
+              topic: dlq_topic_name, partition: 0, payload: "open-#{i}"
+            )
+          end
+        end
+      end
+
+      after { close_open_transaction }
+
+      it "copies the committed messages and returns at once" do
+        # The commit marker lands at offset 3, so the last stable offset is 4 and the open
+        # transaction holds it there. The range ends at 4, just past the marker, so the copy reads
+        # the three committed messages and stops without waiting for the open transaction.
+        assert_equal 3, bounded_copy(target_topic_name: target_topic_name, partitions: [0])
+
+        assert_equal %w[0-0 0-1 0-2], target_messages.map(&:raw_payload)
+      end
+    end
+
+    context "when the transaction around the start offset was aborted" do
+      before do
+        PRODUCERS.regular.produce_many_sync(
+          Array.new(3) { |i| { topic: dlq_topic_name, partition: 0, payload: "0-#{i}" } }
+        )
+
+        PRODUCERS.transactional.transaction do
+          PRODUCERS.transactional.produce_many_sync(
+            Array.new(3) { |i| { topic: dlq_topic_name, partition: 0, payload: "aborted-#{i}" } }
+          )
+
+          raise WaterDrop::AbortTransaction
+        end
+
+        PRODUCERS.regular.produce_many_sync(
+          Array.new(3) { |i| { topic: dlq_topic_name, partition: 0, payload: "0-#{6 + i}" } }
+        )
+
+        # The abort marker can land after the transaction call returns, so wait until a read of the
+        # whole partition returns the message written after the aborted transaction.
+        high = Karafka::Admin.read_watermark_offsets(dlq_topic_name, 0).last
+        50.times do
+          payloads = Karafka::Admin.read_topic(dlq_topic_name, 0, high, 0).map(&:raw_payload)
+          break if payloads.include?("0-6")
+
+          sleep(0.1)
+        end
+      end
+
+      it "copies the plain messages after the aborted transaction" do
+        assert_equal 3, described_class.copy(
+          dlq_topic_name,
+          target_topic_name: target_topic_name,
+          partitions: [0],
+          start_offset: 3,
+          end_offset: 100
+        )
+
+        assert_equal %w[0-6 0-7 0-8], target_messages.map(&:raw_payload)
+      end
+    end
+
+    context "when the admin reads uncommitted messages" do
+      before { open_transaction(plain_before: 10, in_transaction: 5, plain_after: 5) }
+
+      after { close_open_transaction }
+
+      it "copies the messages of the open transaction too" do
+        admin = described_class.new(kafka: { "isolation.level": "read_uncommitted" })
+
+        thread = Thread.new do
+          admin.copy(
+            dlq_topic_name,
+            target_topic_name: target_topic_name,
+            partitions: [0],
+            start_offset: 12,
+            producer: PRODUCERS.regular
+          )
+        end
+
+        assert_equal 8, thread.join(15) ? thread.value : nil
+      end
+    end
+
     context "when messages land in the dead letter queue during the copy" do
       # Copies have no key or partition, so a single partition keeps them all in one place
       let(:single_topic_name) { generate_topic_name }
@@ -275,7 +515,7 @@ describe_current do
       end
 
       it "reads with the custom kafka configuration" do
-        # The same instance the real call would build
+        # A real topics admin, so the reads the copy makes on it work
         topics_admin = Karafka::Admin::Topics.new(
           kafka: { "bootstrap.servers": "127.0.0.1:9092" },
           external_client: nil
@@ -283,7 +523,7 @@ describe_current do
 
         Karafka::Admin::Topics
           .expects(:new)
-          .with(kafka: { "bootstrap.servers": "127.0.0.1:9092" }, external_client: nil)
+          .with { |kafka:, external_client:| kafka == { "bootstrap.servers": "127.0.0.1:9092" } && !external_client.nil? }
           .returns(topics_admin)
 
         admin.copy(dlq_topic_name, target_topic_name: target_topic_name, producer: PRODUCERS.regular)

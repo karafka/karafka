@@ -48,6 +48,16 @@ module Karafka
                 monitor.instrument("consumer.idle", caller: self) do
                   handle_post_filtering
                 end
+              rescue
+                # A failed marking skips the filter action. An idle run has no retry flow, so
+                # without going back to the cursor we would skip the messages from it on
+                filter = coordinator.filter
+
+                if !revoked? && %i[pause seek].include?(filter.action)
+                  pause(filter.cursor.offset, nil, false)
+                end
+
+                raise
               ensure
                 coordinator.decrement(:idle)
               end

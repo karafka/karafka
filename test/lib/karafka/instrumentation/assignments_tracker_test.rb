@@ -57,8 +57,7 @@ describe_current do
     let(:callback) do
       Karafka::Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
         subscription_group1,
-        SecureRandom.hex(6),
-        []
+        SecureRandom.hex(6)
       )
     end
 
@@ -106,6 +105,139 @@ describe_current do
     end
 
     it { assert_equal [2], tracker.current.values.first }
+  end
+
+  describe "#on_rebalance_partitions_revoked" do
+    def tpl_for(name, partitions)
+      Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(name, partitions) }
+    end
+
+    def assign_for(group, list)
+      Karafka::Core::Monitoring::Event.new(
+        "rebalance.partitions_assigned",
+        subscription_group: group,
+        subscription_group_id: group.id,
+        tpl: list
+      )
+    end
+
+    def revoke_for(group, list)
+      Karafka::Core::Monitoring::Event.new(
+        "rebalance.partitions_revoked",
+        subscription_group: group,
+        subscription_group_id: group.id,
+        tpl: list
+      )
+    end
+
+    context "when a revoke removes some but not all partitions of a topic" do
+      before do
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group1, tpl_for(topic1.name, [2, 0, 1])))
+        tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [0])))
+      end
+
+      it "expect to keep the remaining partitions sorted" do
+        assert_equal [1, 2], tracker.current[topic1]
+      end
+    end
+
+    context "when a revoke removes the last partitions of a topic" do
+      before do
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group1, tpl_for(topic1.name, [3, 4])))
+        tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [3])))
+        tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [4])))
+      end
+
+      it "expect to drop the topic once no partitions are left" do
+        assert_equal({}, tracker.current)
+      end
+    end
+
+    context "when a revoke lists a partition that is not held" do
+      before do
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
+        tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [7])))
+      end
+
+      it "expect to keep the held partitions" do
+        assert_equal [1, 2], tracker.current[topic1]
+      end
+    end
+
+    context "when a revoke repeats one that already emptied the topic" do
+      before do
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
+        tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
+        tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
+      end
+
+      it "expect to stay empty" do
+        assert_equal({}, tracker.current)
+      end
+    end
+
+    context "when a full revoke of one subscription group runs while another holds partitions" do
+      before do
+        # Both groups hold the same topic name and the same partition numbers: the tracker keys
+        # assignments by the routing topic object, so revoking one group must not touch the other.
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group2, tpl_for(topic2.name, [1, 2])))
+        tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
+      end
+
+      it "expect to drop the revoked topic and keep the other subscription group partitions" do
+        assert_same false, tracker.current.key?(topic1)
+        assert_equal [1, 2], tracker.current[topic2]
+      end
+    end
+
+    context "when one revoke event covers several topics" do
+      let(:group) do
+        topics = %w[ra rb rc rd].map { |name| build(:routing_topic, name: name) }
+        build(:routing_subscription_group, topics: Karafka::Routing::Topics.new(topics))
+      end
+
+      before do
+        list = Rdkafka::Consumer::TopicPartitionList.new
+        list.add_topic("ra", [0, 1])
+        list.add_topic("rb", [0, 1])
+        list.add_topic("rc", [0, 1, 2])
+        list.add_topic("rd", [0, 1])
+        tracker.on_rebalance_partitions_assigned(assign_for(group, list))
+      end
+
+      it "expect to apply every topic of the event and drop the emptied ones" do
+        # one event revokes rc and ra in full and rb in part, in an unsorted order
+        list = Rdkafka::Consumer::TopicPartitionList.new
+        list.add_topic("rc", [0, 1, 2])
+        list.add_topic("ra", [0, 1])
+        list.add_topic("rb", [0])
+        tracker.on_rebalance_partitions_revoked(revoke_for(group, list))
+
+        assert_equal(
+          { group.topics.find("rb") => [1], group.topics.find("rd") => [0, 1] },
+          tracker.current
+        )
+      end
+    end
+
+    context "when a revoke raises on an unknown topic after emptying an earlier one" do
+      before do
+        tracker.on_rebalance_partitions_assigned(assign_for(subscription_group1, tpl_for(topic1.name, [1, 2])))
+      end
+
+      it "expect to drop the emptied topic before the raise" do
+        list = Rdkafka::Consumer::TopicPartitionList.new
+        list.add_topic(topic1.name, [1, 2])
+        list.add_topic("not-in-routing", [0])
+
+        assert_raises(Karafka::Errors::TopicNotFoundError) do
+          tracker.on_rebalance_partitions_revoked(revoke_for(subscription_group1, list))
+        end
+
+        assert_equal({}, tracker.current)
+      end
+    end
   end
 
   describe "#on_client_events_poll" do

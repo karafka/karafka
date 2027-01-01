@@ -8,7 +8,9 @@ describe_current do
 
   describe "rebalance events handling" do
     let(:listeners) { [] }
-    let(:other_client) { described_class.new(subscription_group, -> { true }) }
+    let(:other_client) do
+      described_class.new(build(:routing_subscription_group), -> { true })
+    end
     let(:tpl) do
       Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic("topic_name", [1]) }
     end
@@ -61,24 +63,6 @@ describe_current do
         assert_equal 2, listeners.size
         assert_equal 1, listeners.uniq.size
       end
-    end
-  end
-
-  describe "monitor subscriptions" do
-    let(:rebalance_events) { %w[rebalance.partitions_assigned rebalance.partitions_revoked] }
-
-    it "expect not to subscribe the internal rebalance handlers to the monitor" do
-      before = rebalance_events.to_h do |event|
-        [event, Karafka.monitor.listeners.fetch(event, []).size]
-      end
-
-      described_class.new(subscription_group, -> { true })
-
-      after = rebalance_events.to_h do |event|
-        [event, Karafka.monitor.listeners.fetch(event, []).size]
-      end
-
-      assert_equal before, after
     end
   end
 
@@ -205,6 +189,94 @@ describe_current do
 
     it "expect to delegate to client" do
       client.assignment_lost?
+    end
+  end
+
+  describe "#cooperatively_assigned?" do
+    let(:kafka) { stub.responds_like_instance_of(Rdkafka::Consumer) }
+    let(:lost) { false }
+    let(:eager) { false }
+    let(:tpl) do
+      Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
+        list.add_topic("topic_name", [1, 3])
+      end
+    end
+
+    before do
+      subscription_group.stubs(:eager_rebalance?).returns(eager)
+      client.stubs(:kafka).returns(kafka)
+      kafka.stubs(:assignment).returns(tpl)
+      kafka.stubs(:assignment_lost?).returns(lost)
+    end
+
+    it "expect to find only the assigned topic partitions" do
+      assert_same true, client.cooperatively_assigned?("topic_name", 3)
+      assert_same false, client.cooperatively_assigned?("topic_name", 2)
+      assert_same false, client.cooperatively_assigned?("other_name", 3)
+    end
+
+    context "when the consumer group rebalances eagerly" do
+      let(:eager) { true }
+
+      it "expect not to be cooperatively assigned" do
+        assert_same false, client.cooperatively_assigned?("topic_name", 3)
+      end
+    end
+
+    context "when the assignment is lost" do
+      let(:lost) { true }
+
+      it "expect not to be cooperatively assigned" do
+        assert_same false, client.cooperatively_assigned?("topic_name", 3)
+      end
+    end
+  end
+
+  describe "commits rejected with an old generation" do
+    let(:kafka) { client.wrapped_kafka.wrapped }
+    let(:checks) { [] }
+    let(:illegal_generation) { Rdkafka::RdkafkaError.new(22) }
+
+    before do
+      client.events_poll
+
+      kafka.stubs(:store_offset)
+      kafka.stubs(:assignment_lost?).returns(false)
+      kafka.stubs(:commit).raises(illegal_generation)
+      client.stubs(:cooperatively_assigned?).with { |*args| checks << args }.returns(false)
+    end
+
+    after { client.stop }
+
+    describe "#commit_offsets" do
+      it "expect to check the ownership of the given topic partition" do
+        assert_same false, client.commit_offsets(async: false, topic: "topic_name", partition: 3)
+        assert_equal [["topic_name", 3]], checks
+      end
+
+      it "expect not to check the ownership without a topic and partition" do
+        assert_same false, client.commit_offsets(async: false)
+        assert_empty checks
+      end
+
+      it "expect not to check the ownership for an async commit" do
+        assert_same false, client.commit_offsets(topic: "topic_name", partition: 3)
+        assert_empty checks
+      end
+    end
+
+    describe "#mark_as_consumed!" do
+      let(:marked_message) do
+        build(
+          :messages_message,
+          metadata: build(:messages_metadata, topic: "topic_name", partition: 3)
+        )
+      end
+
+      it "expect to check the ownership of the message partition" do
+        assert_same false, client.mark_as_consumed!(marked_message)
+        assert_equal [["topic_name", 3]], checks
+      end
     end
   end
 
@@ -659,6 +731,38 @@ describe_current do
 
           assert_equal 3, client.batch_poll.size
         end
+      end
+    end
+  end
+
+  describe "#poll" do
+    context "when messages are available" do
+      let(:polled) { Object.new }
+      let(:kafka) { Struct.new(:polled) { def poll(_timeout) = polled }.new(polled) }
+
+      let(:allocated) do
+        # Warm up, so one-time allocations are not counted
+        10.times { client.send(:poll, 1_000) }
+
+        before = GC.stat(:total_allocated_objects)
+        100.times { client.send(:poll, 1_000) }
+        GC.stat(:total_allocated_objects) - before
+      end
+
+      before do
+        skip("GC allocation stats are not available") unless GC.stat.key?(:total_allocated_objects)
+
+        # Not a Mocha stub, as those allocate on each call
+        client.instance_variable_set(:@kafka, kafka)
+      end
+
+      it "expect to return the message" do
+        assert_same polled, client.send(:poll, 1_000)
+      end
+
+      # Ruby 4.1 allocates on an executed `return` in a method with a `rescue`
+      it "expect to allocate only the time tracker per message" do
+        assert_operator allocated, :<, 150
       end
     end
   end

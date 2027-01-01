@@ -64,9 +64,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
-          ruby-version: '4.0.10'
+          ruby-version: '4.1.0'
           bundler-cache: true
           cache-version: 2
       - name: Run RuboCop
@@ -87,9 +87,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
-          ruby-version: '4.0.10'
+          ruby-version: '4.1.0'
           bundler-cache: true
           cache-version: 2
       - name: Run yard-lint
@@ -117,8 +117,8 @@ jobs:
       - name: Run lostconf
         run: npx lostconf --fail-on-stale
 
-  # We do not split RSpec specs to OSS and Pro like integrations because they do not overload
-  # Kafka heavily, compute total coverage for specs and are fast enough
+  # We do not split unit tests to OSS and Pro like integrations because they do not overload
+  # Kafka heavily, compute total coverage and are fast enough
   specs:
     needs: changes
     if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
@@ -180,13 +180,6 @@ jobs:
           ulimit -c unlimited
           bin/tests
 
-      - name: Run all specs
-        env:
-          GITHUB_COVERAGE: ${{matrix.coverage}}
-        run: |
-          ulimit -c unlimited
-          bin/rspecs
-
       - name: Print native backtraces of crashed processes
         if: failure()
         run: bin/print_crash_backtraces /tmp/cores
@@ -197,7 +190,7 @@ jobs:
       - name: Check test topics naming convention
         run: bundle exec bin/verify_topics_naming
 
-  # JRuby has no GVL, so it runs the specs that guard thread safety for real. Unit specs only:
+  # JRuby has no GVL, so it runs the tests that guard thread safety for real. Unit tests only:
   # integration specs do not run on JRuby yet
   specs_jruby:
     needs: changes
@@ -221,7 +214,7 @@ jobs:
           done
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: 'jruby-10.0'
           # Gemfile.lock has no java platform, so the frozen install of the cache fails on JRuby;
@@ -245,22 +238,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: SPECS_TYPE=pro bundle exec rake test
 
-      - name: Run non-forking regular specs
+      - name: Check coverage
         if: ${{ !cancelled() }}
-        run: |
-          SPECS_TYPE=regular bundle exec rspec \
-            --tag ~type:pro \
-            --tag ~mode:fork \
-            --exclude-pattern "**/pro/**/*_spec.rb" \
-            spec/lib/
-
-      - name: Run non-forking Pro specs
-        if: ${{ !cancelled() }}
-        run: |
-          SPECS_TYPE=pro bundle exec rspec \
-            --tag type:pro \
-            --tag ~mode:fork \
-            spec/lib/
+        run: bin/check_coverage
 
       - name: Check Kafka logs for unexpected warnings
         if: ${{ !cancelled() }}

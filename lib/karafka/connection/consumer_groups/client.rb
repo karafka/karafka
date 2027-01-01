@@ -65,17 +65,18 @@ module Karafka
           @rebalance_manager = Rebalancing::Manager.new(@subscription_group.id)
           @rebalance_buffer_cleaner = Rebalancing::BufferCleaner.new(@subscription_group, @buffer)
 
+          # Connect them to the instrumentation pipeline, so they are notified about rebalances
+          Karafka.monitor.subscribe(@rebalance_manager)
+          Karafka.monitor.subscribe(@rebalance_buffer_cleaner)
+
           @poll_error_classifier = PollErrorClassifier.new(
             auto_create_topics: Karafka::Core::Helpers::Kafka::Config.enabled?(
               @subscription_group.kafka[:"allow.auto.create.topics"]
             )
           )
-          # The rebalance callback runs the internal handlers directly, before it publishes the
-          # rebalance events, so a user subscriber that raises cannot skip them.
           @rebalance_callback = Instrumentation::Callbacks::ConsumerGroups::Rebalance.new(
             @subscription_group,
-            id,
-            [@rebalance_manager, @rebalance_buffer_cleaner]
+            id
           )
           @offset_commit_callback = Instrumentation::Callbacks::ConsumerGroups::OffsetCommit.new(
             @subscription_group,
@@ -202,6 +203,20 @@ module Karafka
           kafka.assignment_lost?
         end
 
+        # @param topic_name [String] topic name
+        # @param partition [Integer] partition number
+        # @return [Boolean] true if the given partition is in our current, not lost assignment and
+        #   we can keep it when the consumer group rebalances
+        # @note It asks librdkafka, so it is up to date also before the listener handles a rebalance
+        # @note Always false for eager rebalancing. An eager member has to give up its partitions to
+        #   join the next generation, even when librdkafka still reports them as assigned
+        def cooperatively_assigned?(topic_name, partition)
+          return false if @subscription_group.eager_rebalance?
+          return false if assignment_lost?
+
+          assignment.to_h.fetch(topic_name, []).any? { |details| details.partition == partition }
+        end
+
         # @return [Rdkafka::Consumer::TopicPartitionList] current active assignment
         def assignment
           kafka.assignment
@@ -210,8 +225,12 @@ module Karafka
         # Commits the offset on a current consumer in a non-blocking or blocking way.
         #
         # @param async [Boolean] should the commit happen async or sync (async by default)
+        # @param topic [String, nil] name of the topic for which we commit or nil to commit without
+        #   the ownership check
+        # @param partition [Integer, nil] partition for which we commit, required with the topic
         # @return [Boolean] did committing was successful. It may be not, when we no longer own
         #   given partition.
+        # @see `Connection::Proxy#commit_offsets` for the ownership check details
         #
         # @note This will commit all the offsets for the whole consumer. In order to achieve
         #   granular control over where the offset should be for particular topic partitions, the
@@ -220,15 +239,20 @@ module Karafka
         # @note This method for async may return `true` despite involuntary partition revocation as
         #   it does **not** resolve to `lost_assignment?`. It returns only the commit state
         #   operation result.
-        def commit_offsets(async: true)
-          internal_commit_offsets(async: async)
+        def commit_offsets(async: true, topic: nil, partition: nil)
+          return internal_commit_offsets(async: async) unless topic
+
+          @wrapped_kafka.commit_offsets(async: async) { cooperatively_assigned?(topic, partition) }
         end
 
         # Commits offset in a synchronous way.
         #
-        # @see `#commit_offset` for more details
-        def commit_offsets!
-          commit_offsets(async: false)
+        # @param topic [String, nil] name of the topic for which we commit
+        # @param partition [Integer, nil] partition for which we commit
+        # @return [Boolean] true if the commit worked, false if we lost the given partition
+        # @see `#commit_offsets` for more details
+        def commit_offsets!(topic: nil, partition: nil)
+          commit_offsets(async: false, topic: topic, partition: partition)
         end
 
         # Seek to a particular message. The next poll on the topic/partition will return the
@@ -387,7 +411,7 @@ module Karafka
         def mark_as_consumed!(message, metadata = nil)
           return false unless mark_as_consumed(message, metadata)
 
-          commit_offsets!
+          commit_offsets!(topic: message.topic, partition: message.partition)
         end
 
         # Closes and resets the client completely.
@@ -689,27 +713,9 @@ module Karafka
           # blocking events from being handled.
           poll_tick = [timeout, tick_interval].min
 
-          result = kafka.poll(poll_tick)
-
-          # If we've got a message, we can return it
-          return result if result
-
-          time_poll.checkpoint
-
-          # We need to check if we have used all the allocated time as depending on the outcome, the
-          # batch loop behavior will differ. Using all time means, that we had nothing to do as no
-          # messages were present but if we did not exceed total time, it means we can still try
-          # polling again as we are withing user expected max wait time
-          used = remaining - time_poll.remaining
-
-          # In case we did not use enough time, it means that an internal event occured that means
-          # that something has changed without messages being published. For example a rebalance.
-          # In cases like this we finish early as well
-          return nil if used < poll_tick
-
-          # If we did not exceed total time allocated, it means that we finished because of the
-          # tick interval time limitations and not because time run out without any data
-          time_poll.exceeded? ? nil : :tick_time
+          # If we've got a message, we can return it. There is no explicit `return` here on purpose:
+          # in a method with a `rescue`, Ruby 4.1 allocates an object each time one is executed
+          kafka.poll(poll_tick) || empty_poll_result(time_poll, remaining, poll_tick)
         rescue Rdkafka::RdkafkaError => e
           decision = @poll_error_classifier.call(e, app_running: Karafka::App.running?)
 
@@ -749,6 +755,32 @@ module Karafka
           # poll may not only return message but also can run callbacks and if they changed,
           # despite the errors we need to delegate to the other app parts
           @rebalance_manager.changed? ? nil : retry
+        end
+
+        # Establishes the outcome of a single poll that ended without a message
+        #
+        # @param time_poll [TimeTrackers::Poll] time tracker of the current poll
+        # @param remaining [Numeric] time that remained before the poll
+        # @param poll_tick [Integer] timeout that was used for the poll
+        # @return [nil, Symbol] nil if there is no more time or the poll ended early, `:tick_time`
+        #   if only the tick interval was exceeded
+        def empty_poll_result(time_poll, remaining, poll_tick)
+          time_poll.checkpoint
+
+          # We need to check if we have used all the allocated time as depending on the outcome, the
+          # batch loop behavior will differ. Using all time means, that we had nothing to do as no
+          # messages were present but if we did not exceed total time, it means we can still try
+          # polling again as we are withing user expected max wait time
+          used = remaining - time_poll.remaining
+
+          # In case we did not use enough time, it means that an internal event occured that means
+          # that something has changed without messages being published. For example a rebalance.
+          # In cases like this we finish early as well
+          return nil if used < poll_tick
+
+          # If we did not exceed total time allocated, it means that we finished because of the
+          # tick interval time limitations and not because time run out without any data
+          time_poll.exceeded? ? nil : :tick_time
         end
 
         # Builds a new rdkafka consumer instance based on the subscription group configuration

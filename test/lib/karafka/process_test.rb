@@ -65,7 +65,11 @@ describe_current do
       let(:events) { Queue.new }
       let(:listener) { ->(event) { events << event } }
 
-      before { Karafka.monitor.subscribe("process.notice_signal", &listener) }
+      before do
+        # Read before the threads start: `let` is not thread safe in Minitest
+        events
+        Karafka.monitor.subscribe("process.notice_signal", &listener)
+      end
 
       after { Karafka.monitor.unsubscribe(listener) }
 

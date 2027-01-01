@@ -161,6 +161,19 @@ module Karafka
             @tracker.future(message) if time >= @today.starts_at
 
             if time > @today.ends_at || time < @max_epoch.to_i
+              # This key may already be loaded for today with an older schedule. Since it was moved
+              # to a later day, remove the old one. Otherwise it would still be sent today and its
+              # tombstone would also cancel the new one.
+              #
+              # We skip this when the epoch is too old (below max epoch): such a message is
+              # ignored, so it must not cancel a valid schedule.
+              if time > @today.ends_at
+                metadata = message.metadata
+                # Same value as `message.key`, but without caching it, as we discard this message
+                # below
+                @daily_buffer.delete(metadata.deserializers.key.call(metadata))
+              end
+
               # Clean the message immediately when not needed (won't be scheduled) to preserve
               # memory
               message.clean!

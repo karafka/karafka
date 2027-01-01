@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "karafka/instrumentation/vendors/kubernetes/base_listener"
+require "karafka/instrumentation/vendors/kubernetes/contracts/liveness_listener"
 
 module Karafka
   module Instrumentation
@@ -74,12 +75,12 @@ module Karafka
           #   Requires `statistics.interval.ms` to be configured in the Kafka client settings;
           #   without it `statistics.emitted` never fires, tracking hashes remain empty, and this
           #   check has no effect (no misreporting).
-          # @param statistics_ttl [Integer, false, nil] time in ms after which a subscription
+          # @param statistics_ttl [Integer, false] time in ms after which a subscription
           #   group whose listener keeps looping but whose client has not emitted statistics is
           #   considered unhealthy. A frozen librdkafka main thread stops statistics while the
           #   listener keeps polling and a client reset cannot recover it, so only a process
-          #   restart helps and liveness must fail. `false` (default) or `nil` disable this check.
-          #   Any other value must be a positive Integer of ms; anything else (e.g. `0`, a
+          #   restart helps and liveness must fail. `false` (default) disables this check.
+          #   Any other value must be a positive Integer of ms; anything else (e.g. `nil`, `0`, a
           #   negative number, `true` or a String) raises
           #   `Karafka::Errors::InvalidConfigurationError` at construction, because such a value
           #   would make the check always trip or crash the probe thread.
@@ -112,19 +113,12 @@ module Karafka
             # the default derives from the routing subscription groups, which may not be drawn
             # yet when the listener is constructed in karafka.rb
             @stability_ttl = stability_ttl
-            # When false or nil, the statistics staleness check is off and the tracking hashes
-            # below stay empty. Validate eagerly: 0 or a negative value would trip the check on
+            # When false, the statistics staleness check is off and the tracking hashes below
+            # stay empty. Validate eagerly: 0 or a negative value would trip the check on
             # every tick that follows statistics (Kubernetes would restart the pod in a loop)
             # and a non-numeric value (e.g. `true` or a String from ENV) would raise inside the
             # probe thread on every request, so a bad value must fail at construction instead
-            unless statistics_ttl == false || statistics_ttl.nil? ||
-                (statistics_ttl.is_a?(Integer) && statistics_ttl.positive?)
-              raise(
-                Errors::InvalidConfigurationError,
-                "statistics_ttl must be false, nil or a positive Integer of milliseconds, " \
-                "got #{statistics_ttl.inspect}"
-              )
-            end
+            Contracts::LivenessListener.new.validate!({ statistics_ttl: statistics_ttl })
             @statistics_ttl = statistics_ttl
             @mutex = Mutex.new
             @pollings = {}
