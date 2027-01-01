@@ -84,4 +84,10 @@ describe_current do
 
     it { assert_operator error, :<, described_class::BaseError }
   end
+
+  describe "ProFeatureRequiredError" do
+    let(:error) { described_class::ProFeatureRequiredError }
+
+    it { assert_operator error, :<, described_class::BaseError }
+  end
 end

@@ -30,7 +30,7 @@
 
 # Karafka should use the dispatch many method and the producer of a `perform_all_later` job
 # scheduled for the future when sending its Scheduled Messages envelope, the same way it does for
-# a job running right away
+# a job running right away, and must not run either future job before its scheduled time
 
 setup_karafka
 setup_active_job
@@ -42,7 +42,9 @@ draw_routes do
 end
 
 WAIT = 5
-ENQUEUE_TIME = Time.now.to_i
+# Whole-second target: the Scheduled Messages proxy dispatches on whole-second epochs, so a
+# fractional target could run up to a second before its time
+RUN_AT = Time.at(Time.now.to_i + WAIT)
 
 # A producer of its own, not a variant, so we can tell from the WaterDrop events which producer
 # each envelope went through
@@ -71,7 +73,7 @@ class DefaultJob < ActiveJob::Base
   karafka_options(scheduled_messages_topic: DT.topics[2])
 
   def perform(value)
-    DT[:default] << value
+    DT[:default] << [value, Time.now]
   end
 end
 
@@ -85,13 +87,13 @@ class CustomJob < ActiveJob::Base
   )
 
   def perform(value)
-    DT[:custom] << value
+    DT[:custom] << [value, Time.now]
   end
 end
 
 ActiveJob.perform_all_later(
-  DefaultJob.new(1).set(wait: WAIT.seconds),
-  CustomJob.new(2).set(wait: WAIT.seconds)
+  DefaultJob.new(1).set(wait_until: RUN_AT),
+  CustomJob.new(2).set(wait_until: RUN_AT)
 )
 
 # Each envelope must leave through the producer and the dispatch method of its own job
@@ -107,8 +109,10 @@ start_karafka_and_wait_until do
   DT[:default].size >= 1 && DT[:custom].size >= 1
 end
 
-assert_equal [1], DT[:default]
-assert_equal [2], DT[:custom]
+assert_equal [1], DT[:default].map(&:first)
+assert_equal [2], DT[:custom].map(&:first)
+assert DT[:default][0].last >= RUN_AT
+assert DT[:custom][0].last >= RUN_AT
 
 partitions = Karafka::Admin.topic_info(DT.topics[2])[:partition_count]
 schedules = (0...partitions).flat_map do |partition|
@@ -122,11 +126,6 @@ epochs = schedules.map do |message|
 end.to_h
 
 assert_equal [DT.topics[0], DT.topics[1]].sort, epochs.keys.sort
-
-assert(
-  epochs.values.all? do |epoch|
-    (ENQUEUE_TIME + WAIT - 1..ENQUEUE_TIME + WAIT + 1).cover?(epoch)
-  end
-)
+assert epochs.values.all? { |epoch| epoch == RUN_AT.to_i }
 
 OWN_PRODUCER.close

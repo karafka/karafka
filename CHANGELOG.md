@@ -50,11 +50,13 @@
 - [Change] Add `#dispatch_to_dead_letter_queue` and, in Pro, `#enhance_dead_letter_queue_message` as the preferred names of the consumer `#dispatch_to_dlq` and `#enhance_dlq_message`. The old names stay supported.
 - [Change] Reject a `nil` or empty `bootstrap.servers` (e.g. from an unset ENV variable) when drawing routes, instead of only checking that the key exists. Such a server used to boot and consume nothing. Apps that set it to `nil` in tests must set a placeholder string.
 - [Change] Name Kafka `GROUP` resources `group` in `Karafka::Admin`: `Admin::Acl` resource type `:consumer_group` is now `:group` (ACLs returned by `Acl.describe` and `Acl.all` have `:group` too), and `Admin::Configs::Config#source` returns `:group_config` instead of `:consumer_group_config`.
-- [Change] In OSS, start the `NotImplementedError` raised when scheduling a future Active Job by naming Karafka Pro, and, when it is raised while handling an error (e.g. Rails `retry_on` with a wait), name that error too.
+- [Change] In OSS, start the error raised when scheduling a future Active Job by naming Karafka Pro, and, when it is raised while handling an error (e.g. Rails `retry_on` with a wait), name that error too.
 - [Change] Fail setup when the root `max_wait_time` is below 10, the minimum routing already requires, instead of failing later on every topic that inherits it.
 - [Change] `Karafka::Admin::Acl.all` now returns every ACL on the cluster, including rules bound to a specific host.
 - [Change] Reword contract error messages to the `must ...` wording, with `must be present` for missing keys and `must be true or false` for booleans. Specs that match the exact error text may need updating.
 - [Change] Raise Karafka's own error classes, not `ArgumentError`: unknown Pro `parallel_segments` action raises `UnrecognizedCommandError`, unknown vendor metrics scope `UnsupportedCaseError`, invalid Datadog `distribution_mode` `UnsupportedOptionError`, Pro scheduled messages flushed without a block `InvalidFlushError`.
+- [Change] In OSS, an ActiveJob `perform_all_later` batch with a job scheduled for the future now raises `Karafka::Errors::ProFeatureRequiredError` and sends none of its jobs, instead of silently running that job right away.
+- [Change] In OSS, scheduling a future Active Job raises `Karafka::Errors::ProFeatureRequiredError`, not `NotImplementedError`. It is a `StandardError`, so a plain `rescue => e` now catches it; code that rescues `NotImplementedError` must change.
 - [Maintenance] Foundational work for Kafka share groups (KIP-932) is in progress (routing layer, consumer class hierarchy, config seams). Not usable yet - share groups can be described in routing but cannot run. Pro `ScheduledMessages` schedule and cancel work with a share group in routing.
 - [Maintenance] 2.6.2.alpha1 was published without a Sigstore attestation because signing failed in the release workflow.
 - [Maintenance] Stop the release when gem signing fails, instead of publishing the gem without a Sigstore attestation.
@@ -150,8 +152,7 @@
 - [Fix] [Pro] Replace a scheduled message already loaded for today when it is moved to a later day (same key, new epoch). The old message was still sent and the new one was lost. An update the scheduler has not consumed yet when it sends the old message can still be lost.
 - [Fix] [Pro] Apply `throttle` after `expire_in`, `delay_by` and `inline_insights(required: true)` in any routing order, so messages they drop or hold do not use its limit. A custom `filter` declared after `throttle` still runs after it.
 - [Fix] Retry `destroy_broker` in watermark and offset queries, so they no longer fail at once when the only reachable broker dies mid-request during a cluster outage (e.g. `Admin.read_topic`, the Web UI topic explorer).
-- [Fix] An ActiveJob `perform_all_later` batch that includes a job scheduled for the future now raises the same error `perform_later` raises for it and dispatches none of its jobs.
-- [Fix] [Pro] A job scheduled for the future in an ActiveJob `perform_all_later` batch now runs at its scheduled time, the same way a `perform_later` job does.
+- [Fix] [Pro] A job scheduled for the future in an ActiveJob `perform_all_later` batch now runs at its scheduled time, like a `perform_later` job. A future job with no `scheduled_messages_topic` now fails the whole batch with `Karafka::Errors::InvalidArgumentError`, sending none of its jobs.
 - [Fix] [Pro] Resume a throttled partition once its oldest batch leaves the `throttle` window, instead of pausing for a full `interval` after the latest batch. Batches may be smaller and polls more frequent.
 
 ## 2.6.1 (2026-08-24)

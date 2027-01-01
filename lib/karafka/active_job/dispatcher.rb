@@ -91,9 +91,9 @@ module Karafka
       end
 
       # Refuses to schedule a job in the future, which OSS cannot do without Scheduled Messages
-      # @raise [NotImplementedError]
+      # @raise [Karafka::Errors::ProFeatureRequiredError]
       def raise_unsupported_scheduling
-        raise NotImplementedError, <<~ERROR_MESSAGE
+        raise Errors::ProFeatureRequiredError, <<~ERROR_MESSAGE
           Scheduling jobs in the future requires Karafka Pro with Scheduled Messages.
 
           If you're using ActiveJob Continuation, configure your jobs with:

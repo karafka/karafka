@@ -120,7 +120,7 @@ describe_current do
       it "expect to refuse the batch before dispatching any of its jobs" do
         Karafka.producer.expects(:produce_many_async).never
 
-        error = assert_raises(NotImplementedError) { dispatcher.dispatch_many(jobs) }
+        error = assert_raises(Karafka::Errors::ProFeatureRequiredError) { dispatcher.dispatch_many(jobs) }
 
         assert_match(/requires Karafka Pro/, error.message)
       end
@@ -152,16 +152,16 @@ describe_current do
 
   describe "#dispatch_at" do
     it "expect to raise an error as future is not supported in the OSS version" do
-      assert_raises(NotImplementedError) { dispatcher.dispatch_at(job, time_now + 10) }
+      assert_raises(Karafka::Errors::ProFeatureRequiredError) { dispatcher.dispatch_at(job, time_now + 10) }
     end
 
     it "expect the future dispatch error to name Karafka Pro" do
-      error = assert_raises(NotImplementedError) { dispatcher.dispatch_at(job, time_now + 10) }
+      error = assert_raises(Karafka::Errors::ProFeatureRequiredError) { dispatcher.dispatch_at(job, time_now + 10) }
       assert_match(/requires Karafka Pro/, error.message)
     end
 
     it "expect not to name any error when none is being handled" do
-      error = assert_raises(NotImplementedError) { dispatcher.dispatch_at(job, time_now + 10) }
+      error = assert_raises(Karafka::Errors::ProFeatureRequiredError) { dispatcher.dispatch_at(job, time_now + 10) }
       refute_includes error.message, "after:"
     end
 
@@ -182,13 +182,13 @@ describe_current do
         end
       end
 
-      it "expect to raise NotImplementedError naming the handled error" do
-        error = assert_raises(NotImplementedError) { schedule_in_rescue.call }
+      it "expect to raise ProFeatureRequiredError naming the handled error" do
+        error = assert_raises(Karafka::Errors::ProFeatureRequiredError) { schedule_in_rescue.call }
         assert_match(/after: StandardError: job failed/, error.message)
       end
 
       it "expect to keep the handled error as the cause" do
-        error = assert_raises(NotImplementedError) { schedule_in_rescue.call }
+        error = assert_raises(Karafka::Errors::ProFeatureRequiredError) { schedule_in_rescue.call }
         assert_equal job_error, error.cause
       end
     end

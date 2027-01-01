@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Karafka should raise `NotImplementedError` naming the job's own error when a Rails 8.0 `retry_on`
-# with the default wait retries a job in OSS. Rails 8.0 has no ActiveJob Continuation
+# Karafka should raise `ProFeatureRequiredError` naming the job's own error when a Rails 8.0
+# `retry_on` with the default wait retries a job in OSS. Rails 8.0 has no ActiveJob Continuation
 
 ENV["KARAFKA_CLI"] = "true"
 
@@ -55,6 +55,6 @@ end
 
 assert Rails.version.starts_with?("8.0.")
 assert_equal false, ActiveJob.const_defined?(:Continuable)
-assert_equal [NotImplementedError], DT[:errors].map(&:class).uniq
+assert_equal [Karafka::Errors::ProFeatureRequiredError], DT[:errors].map(&:class).uniq
 assert DT[:errors].first.message.include?("after: DeadlockError")
 assert_equal [DeadlockError], DT[:errors].map { |error| error.cause.class }.uniq

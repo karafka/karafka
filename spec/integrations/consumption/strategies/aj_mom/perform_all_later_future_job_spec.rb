@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# OSS Karafka should raise `NotImplementedError` naming Karafka Pro on a `perform_all_later`
+# OSS Karafka should raise `ProFeatureRequiredError` naming Karafka Pro on a `perform_all_later`
 # batch with a future job, without dispatching any job of that batch
 
 setup_karafka(allow_errors: true)
@@ -21,7 +21,7 @@ failed = false
 
 begin
   ActiveJob.perform_all_later(Job.new, Job.new.set(wait: 1.week))
-rescue NotImplementedError => e
+rescue Karafka::Errors::ProFeatureRequiredError => e
   failed = e.message.include?("requires Karafka Pro")
 end
 

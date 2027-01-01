@@ -29,7 +29,8 @@
 # Contact: contact@karafka.io
 
 # Karafka should dispatch a `perform_all_later` job scheduled for the future via Scheduled
-# Messages while dispatching the rest of the batch right away
+# Messages while dispatching the rest of the batch right away, and must not run the future job
+# before its scheduled time
 
 setup_karafka
 setup_active_job
@@ -40,7 +41,9 @@ draw_routes do
 end
 
 WAIT = 5
-ENQUEUE_TIME = Time.now.to_i
+# Whole-second target: the Scheduled Messages proxy dispatches on whole-second epochs, so a
+# fractional target could run up to a second before its time
+RUN_AT = Time.at(Time.now.to_i + WAIT)
 
 class Job < ActiveJob::Base
   queue_as DT.topics[0]
@@ -52,20 +55,21 @@ class Job < ActiveJob::Base
   )
 
   def perform(value)
-    DT[:values] << value
+    DT[:runs] << [value, Time.now]
   end
 end
 
 ActiveJob.perform_all_later(
   Job.new(1),
-  Job.new(2).set(wait: WAIT.seconds)
+  Job.new(2).set(wait_until: RUN_AT)
 )
 
 start_karafka_and_wait_until do
-  DT[:values].size >= 2
+  DT[:runs].size >= 2
 end
 
-assert_equal [1, 2], DT[:values]
+assert_equal [1, 2], DT[:runs].map(&:first)
+assert DT[:runs].find { |value, _| value == 2 }.last >= RUN_AT
 
 partitions = Karafka::Admin.topic_info(DT.topics[1])[:partition_count]
 schedules = (0...partitions).flat_map do |partition|
@@ -74,8 +78,4 @@ end.select { |message| message.headers["schedule_source_type"] == "schedule" }
 
 assert_equal 1, schedules.size
 assert_equal DT.topics[0], schedules[0].headers["schedule_target_topic"]
-assert(
-  (ENQUEUE_TIME + WAIT - 1..ENQUEUE_TIME + WAIT + 1).cover?(
-    schedules[0].headers["schedule_target_epoch"].to_i
-  )
-)
+assert_equal RUN_AT.to_i, schedules[0].headers["schedule_target_epoch"].to_i
