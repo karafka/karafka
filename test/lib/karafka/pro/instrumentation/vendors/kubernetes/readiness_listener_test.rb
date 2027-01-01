@@ -63,9 +63,13 @@ describe Karafka::Instrumentation::Vendors::Kubernetes::ReadinessListener do
   end
 
   # @param subscription_group [Karafka::Routing::SubscriptionGroup]
-  # @return [Hash] a `connection.listener.fetch_loop` event for this subscription group
+  # @return [Karafka::Core::Monitoring::Event] a `connection.listener.fetch_loop` event for
+  #   this subscription group
   def fetch_loop_event(subscription_group)
-    { subscription_group: subscription_group }
+    Karafka::Core::Monitoring::Event.new(
+      "connection.listener.fetch_loop",
+      { subscription_group: subscription_group }
+    )
   end
 
   describe "#healthy? with multiplexed subscription-group families" do

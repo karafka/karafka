@@ -151,16 +151,13 @@ module Karafka
           #   poll, or nil when not yet determinable. `Karafka::App.subscription_groups` already
           #   reflects the CLI `--include`/`--exclude` filtering and its ids match the ones carried
           #   on each `connection.listener.fetch_loop` event, so comparing the polled set against
-          #   it is an accurate "all groups online" gate. With Pro dynamic multiplexing a family
-          #   of same-named groups starts only its first `boot` groups and the rest poll only
-          #   after an upscale, so only the booted ones are expected - the same set the
-          #   connection manager starts. Resolved lazily (not in `#initialize`) because routing
-          #   may not be drawn yet when the listener is constructed in `karafka.rb`, then memoized
-          #   on the first successful resolution: routing is final once drawn, so later
-          #   probes/polls return the cached set instead of rebuilding it from
-          #   `Karafka::App.subscription_groups` on every call. While it is still nil (routes not
-          #   drawn, or a discovery error) nothing is cached, so we keep retrying until it
-          #   resolves.
+          #   it is an accurate "all groups online" gate. Resolved lazily (not in `#initialize`)
+          #   because routing may not be drawn yet when the listener is constructed in
+          #   `karafka.rb`, then memoized on the first successful resolution: routing is final
+          #   once drawn, so later probes/polls return the cached set instead of rebuilding it
+          #   from `Karafka::App.subscription_groups` on every call. While it is still nil
+          #   (routes not drawn, or a discovery error) nothing is cached, so we keep retrying
+          #   until it resolves.
           # @note Caller must hold `@mutex` (reads and memoizes `@expected_group_ids`).
           def expected_group_ids
             return @expected_group_ids if @expected_group_ids
@@ -183,9 +180,8 @@ module Karafka
           end
 
           # Narrows a family of same-named subscription groups of one consumer group to the ones
-          # that start at boot. A dynamically multiplexed family starts only its first `boot`
-          # groups; the rest start only on an upscale. Every other family starts all its groups.
-          # This must match what the Pro connection manager starts in its `#register`.
+          # that start at boot. This must match what the Pro connection manager starts in its
+          # `#register`.
           # @param family [Array<Karafka::Routing::SubscriptionGroup>] subscription groups
           #   sharing the same consumer group and name, in routing order
           # @return [Array<Karafka::Routing::SubscriptionGroup>] groups expected to poll
