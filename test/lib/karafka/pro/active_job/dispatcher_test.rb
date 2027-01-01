@@ -243,6 +243,179 @@ describe_current do
         assert_equal [[[jobs_messages[1]]]], produce_many_sync_calls
       end
     end
+
+    context "when a job in the batch is scheduled for the future" do
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:scheduled_job) { job_class.new }
+      let(:scheduled_at) { current_time + 3_600 }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before do
+        job_class.karafka_options(scheduled_messages_topic: proxy_topic)
+        scheduled_job.scheduled_at = scheduled_at
+        Karafka::Pro::ScheduledMessages.stubs(:schedule).with { |*args| schedule_calls << args }.returns(proxy_message)
+        Karafka.producer.stubs(:produce_many_async).with { |*args| producer_produce_many_async_calls << args }
+      end
+
+      it "expect to wrap the future job with the scheduled messages envelope" do
+        dispatcher.dispatch_many(jobs)
+
+        expected = {
+          message: {
+            topic: scheduled_job.queue_name,
+            payload: ActiveSupport::JSON.encode(scheduled_job.serialize)
+          },
+          epoch: scheduled_at.to_i,
+          envelope: {
+            topic: proxy_topic
+          }
+        }
+
+        assert_equal [[expected]], schedule_calls
+      end
+
+      it "expect to dispatch the envelope in the same batch as the job running now" do
+        dispatcher.dispatch_many(jobs)
+
+        assert_equal [[[jobs_messages[0], proxy_message]]], producer_produce_many_async_calls
+      end
+
+      it "expect to keep the partitioner details of the future job" do
+        job_class.karafka_options(partitioner: ->(job) { job.job_id })
+
+        dispatcher.dispatch_many(jobs)
+
+        expected = {
+          key: scheduled_job.job_id,
+          topic: scheduled_job.queue_name,
+          payload: ActiveSupport::JSON.encode(scheduled_job.serialize)
+        }
+
+        assert_equal 1, schedule_calls.size
+        assert_equal expected, schedule_calls.first.first[:message]
+      end
+    end
+
+    context "when a future job uses its own dispatch many method" do
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:scheduled_job) { job_class2.new }
+      let(:jobs) { [scheduled_job] }
+
+      before do
+        job_class2.karafka_options(scheduled_messages_topic: proxy_topic)
+        scheduled_job.scheduled_at = current_time + 3_600
+        Karafka::Pro::ScheduledMessages.stubs(:schedule).with { |*args| schedule_calls << args }.returns(proxy_message)
+        Karafka.producer.stubs(:produce_many_sync).with { |*args| produce_many_sync_calls << args }
+        Karafka.producer.stubs(:produce_many_async).with { |*args| producer_produce_many_async_calls << args }
+      end
+
+      it "expect to dispatch the envelope with it and not with the default one" do
+        dispatcher.dispatch_many(jobs)
+
+        assert_equal [[[proxy_message]]], produce_many_sync_calls
+        assert_empty producer_produce_many_async_calls
+      end
+    end
+
+    context "when a future job uses its own producer" do
+      let(:variant) { Karafka.producer.with(max_wait_timeout: 100) }
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [scheduled_job] }
+
+      before do
+        job_class.karafka_options(
+          scheduled_messages_topic: proxy_topic,
+          producer: ->(_) { variant }
+        )
+        scheduled_job.scheduled_at = current_time + 3_600
+        Karafka::Pro::ScheduledMessages.stubs(:schedule).with { |*args| schedule_calls << args }.returns(proxy_message)
+        Karafka.producer.stubs(:produce_many_async).with { |*args| producer_produce_many_async_calls << args }
+        # The variant is a delegator, so a Mocha stub would land on the producer
+        calls = variant_produce_many_async_calls
+        variant.define_singleton_method(:produce_many_async) { |*args| calls << args }
+      end
+
+      it "expect to dispatch the envelope with it" do
+        dispatcher.dispatch_many(jobs)
+
+        assert_equal [[[proxy_message]]], variant_produce_many_async_calls
+      end
+
+      it "expect not to use the default producer for the envelope" do
+        dispatcher.dispatch_many(jobs)
+
+        assert_empty producer_produce_many_async_calls
+      end
+    end
+
+    context "when every job in the batch is scheduled for the future" do
+      let(:proxy_topic) { "scheduled_jobs" }
+      let(:proxy_message) { { topic: proxy_topic, key: "envelope", payload: "envelope" } }
+      let(:jobs) { [job_class.new, job_class.new] }
+
+      before do
+        job_class.karafka_options(scheduled_messages_topic: proxy_topic)
+        jobs.each { |job| job.scheduled_at = current_time + 3_600 }
+        Karafka::Pro::ScheduledMessages.stubs(:schedule).with { |*args| schedule_calls << args }.returns(proxy_message)
+        Karafka.producer.stubs(:produce_many_async).with { |*args| producer_produce_many_async_calls << args }
+      end
+
+      it "expect to dispatch all the envelopes in one batch" do
+        dispatcher.dispatch_many(jobs)
+
+        assert_equal [[[proxy_message, proxy_message]]], producer_produce_many_async_calls
+      end
+    end
+
+    context "when a job in the batch is scheduled in the past" do
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before do
+        scheduled_job.scheduled_at = current_time - 3_600
+        Karafka::Pro::ScheduledMessages.stubs(:schedule).with { |*args| schedule_calls << args }
+        Karafka.producer.stubs(:produce_many_async).with { |*args| producer_produce_many_async_calls << args }
+      end
+
+      it "expect to dispatch it as an ordinary job, without an envelope" do
+        dispatcher.dispatch_many(jobs)
+
+        assert_empty schedule_calls
+        assert_equal [[jobs_messages]], producer_produce_many_async_calls
+      end
+    end
+
+    context "when a future job has no scheduled messages topic" do
+      let(:scheduled_job) { job_class.new }
+      let(:jobs) { [job_class.new, scheduled_job] }
+
+      before do
+        scheduled_job.scheduled_at = current_time + 3_600
+        Karafka.producer.stubs(:produce_many_async).with { |*args| producer_produce_many_async_calls << args }
+      end
+
+      it "expect to refuse the batch before dispatching any of its jobs" do
+        assert_raises(Karafka::Errors::InvalidArgumentError) { dispatcher.dispatch_many(jobs) }
+
+        assert_empty producer_produce_many_async_calls
+      end
+    end
+
+    context "when the batch is empty" do
+      let(:jobs) { [] }
+
+      before { Karafka.producer.stubs(:produce_many_async).with { |*args| producer_produce_many_async_calls << args } }
+
+      it "expect not to dispatch anything" do
+        dispatcher.dispatch_many(jobs)
+
+        assert_empty producer_produce_many_async_calls
+      end
+    end
   end
 
   describe "#dispatch_at" do
