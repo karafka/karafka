@@ -104,7 +104,7 @@ module Karafka
         end
       end
 
-      # Resumes only the pause that started at the given time and yields while still holding the lock
+      # Resumes only the pause that started at the given time and yields while holding the lock
       #
       # @param started_at [Float, nil] start time of the pause that we want to resume
       # @note The notes of `#resume_expired` apply here as well
