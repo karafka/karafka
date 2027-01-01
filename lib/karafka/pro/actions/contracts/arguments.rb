@@ -104,7 +104,7 @@ module Karafka
             case type
             when :string then text?(value)
             when :integer then value.is_a?(Integer)
-            when :regexp then text?(value) && regexp?(value)
+            when :regexp then value.is_a?(String) && regexp?(value)
             else false
             end
           end
