@@ -180,7 +180,7 @@ module Karafka
               end
             end
 
-            Karafka::Admin.seek_consumer_group(segment_name, alignments)
+            seek_consumer_group(segment_name, alignments)
           end
         end
       end

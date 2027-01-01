@@ -60,29 +60,20 @@ Karafka::Pro::Processing::ConsumerGroups::VirtualPartitions::Estimator
 
 def run_cli(*args)
   ARGV.replace(args)
-  status = 0
 
-  output = capture_stdout do
-    Karafka::Cli.start
-  rescue SystemExit => e
-    status = e.status
-  end
-
-  [output, status]
+  capture_stdout { Karafka::Cli.start }
 end
 
-report, status = run_cli("vps", "report", target_file)
+report = run_cli("vps", "report", target_file)
 
-assert_equal 0, status
 assert report.include?("Virtual Partitions estimate for topic: #{DT.topic}")
 assert report.include?("concurrency: #{Karafka::App.config.concurrency}")
 assert report.include?("messages: 20")
 assert report.include?("Caveats:")
 assert !report.include?("\e[")
 
-report, status = run_cli("virtual_partitions", "report", target_file)
+report = run_cli("virtual_partitions", "report", target_file)
 
-assert_equal 0, status
 assert report.include?("Virtual Partitions estimate for topic: #{DT.topic}")
 
 missing = File.join(dir, "missing.json")
@@ -105,18 +96,22 @@ File.write(
     settings: "x"
   )
 )
-report, status = run_cli("vps", "report", malformed)
+error = nil
 
-assert_equal 1, status
+begin
+  run_cli("vps", "report", malformed)
+rescue Karafka::Errors::CommandValidationError => e
+  error = e
+end
+
 errors = {
   settings: "must be an object",
   partitions: "must be an object with an object per partition"
 }
 
-assert_equal "#{errors}\n", report
+assert_equal errors.to_s, error.message
 
-help, status = run_cli("vps", "help")
+help = run_cli("vps", "help")
 
-assert_equal 0, status
 assert help.match?(/^ +report \[path\] +#/)
 assert !help.include?("estimate-report")

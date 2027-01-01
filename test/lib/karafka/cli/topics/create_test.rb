@@ -72,7 +72,28 @@ describe_current do
       it "raises and does not create any topics" do
         Karafka::Admin.expects(:create_topic).never
 
-        assert_raises(Karafka::Errors::CommandValidationError) { create_topics.call }
+        raised = assert_raises(Karafka::Errors::CommandValidationError) { create_topics.call }
+
+        assert_equal(
+          "Topic topic_1 has configuration unknown to the cluster: retention.msx.",
+          raised.message
+        )
+      end
+    end
+
+    context "when creating a topic fails with a broker error" do
+      let(:existing_topics_names) { [] }
+      let(:error) { Rdkafka::RdkafkaError.new(29) }
+
+      before do
+        create_topics.unstub(:puts)
+        Karafka::Admin.stubs(:create_topic).raises(error)
+      end
+
+      it "prints the failed operation and raises the broker error" do
+        assert_output(/Creating topic topic_0 .*failed/) do
+          assert_same error, assert_raises(Rdkafka::RdkafkaError) { create_topics.call }
+        end
       end
     end
 
@@ -88,10 +109,10 @@ describe_current do
         Karafka::Admin::Configs.stubs(:describe).raises(error)
       end
 
-      it "raises a validation error and does not create any topics" do
+      it "raises the broker error and does not create any topics" do
         Karafka::Admin.expects(:create_topic).never
 
-        assert_raises(Karafka::Errors::CommandValidationError) { create_topics.call }
+        assert_same error, assert_raises(Rdkafka::RdkafkaError) { create_topics.call }
       end
     end
   end

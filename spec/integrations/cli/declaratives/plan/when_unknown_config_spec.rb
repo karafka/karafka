@@ -23,11 +23,11 @@ ARGV[1] = "plan"
 
 results = capture_stdout do
   Karafka::Cli.start
-rescue SystemExit => e
-  DT[:status] = e.status
+rescue Karafka::Errors::CommandValidationError => e
+  DT[:error] = e.message
 end
 
-assert_equal 1, DT[:status]
+assert DT[:error].include?("has configuration unknown to the cluster")
 assert results.include?("Following topics configuration is unknown to the cluster")
 assert results.include?('retention.msx: "86400000"')
 assert results.include?("Following topics will have configuration changes:")

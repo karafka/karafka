@@ -4,6 +4,12 @@
 
 set -e
 
+# Test runs on other Ruby versions collect no coverage
+if ! ruby -e 'exit(RUBY_ENGINE == "ruby" && RUBY_VERSION.start_with?("4.1."))'; then
+  echo "Coverage is checked only on Ruby 4.1, skipping"
+  exit 0
+fi
+
 bundle exec ruby -e '
   require "json"
   require "simplecov"
