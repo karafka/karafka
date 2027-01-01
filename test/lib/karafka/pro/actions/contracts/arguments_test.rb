@@ -55,7 +55,7 @@ describe_current do
   context "when a text argument is not valid UTF-8" do
     %i[name pattern fields].each do |name|
       it "expect to reject #{name}" do
-        assert_equal({ name => "has a wrong type or format" }, contract.call({ name: "x", name => "\xFF" }).errors)
+        assert_equal({ name => "has a wrong type or format" }, contract.call({ name: "x" }.merge(name => "\xFF")).errors)
       end
     end
 
