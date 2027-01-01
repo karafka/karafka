@@ -117,8 +117,10 @@ module Karafka
           end
 
           # @return [Boolean] is the active pause the one made for `#eofed`
+          # @note Runs on each `#resume`, so it does not use `#paused?`, which locks. There is no
+          #   start time without an active pause
           def eofed_pause?
-            paused? && pause_tracker.started_at == @eofed_paused_at
+            !@eofed_paused_at.nil? && pause_tracker.started_at == @eofed_paused_at
           end
 
           # Releases one eofed job and after the last one ends the pause that was made for them
