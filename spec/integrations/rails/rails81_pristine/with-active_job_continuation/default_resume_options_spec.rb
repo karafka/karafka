@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # In OSS, a Continuation resume with the default `resume_options` (a wait) cannot be scheduled.
-# Karafka should report `NotImplementedError` with the `resume_options` hint
+# Karafka should report `ProFeatureRequiredError` with the `resume_options` hint
 
 ENV["KARAFKA_CLI"] = "true"
 
@@ -59,5 +59,5 @@ start_karafka_and_wait_until do
   DT[:errors].size >= 2
 end
 
-assert_equal [NotImplementedError], DT[:errors].map(&:class).uniq
+assert_equal [Karafka::Errors::ProFeatureRequiredError], DT[:errors].map(&:class).uniq
 assert DT[:errors].first.message.include?("self.resume_options = { wait: 0 }")
