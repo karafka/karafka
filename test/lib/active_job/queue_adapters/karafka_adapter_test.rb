@@ -8,7 +8,7 @@ describe_current do
 
   describe "#enqueue_at" do
     it "expect to indicate, that it is not supported" do
-      assert_raises(NotImplementedError) { adapter.enqueue_at(job, 5.minutes.from_now) }
+      assert_raises(Karafka::Errors::ProFeatureRequiredError) { adapter.enqueue_at(job, 5.minutes.from_now) }
     end
   end
 
