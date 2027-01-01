@@ -384,6 +384,34 @@ describe_current do
       end
     end
 
+    context "when we only validate a valid value on a consumer group" do
+      let(:config_name) { "consumer.heartbeat.interval.ms" }
+      let(:resources) { [described_class::Resource.new(type: :group, name: SecureRandom.uuid)] }
+
+      before { resources.first.set(config_name, 6_000) }
+
+      it "expect not to change it" do
+        assert_equal "5000", described_config.call
+        described_class.alter(*resources, validate_only: true)
+        sleep(0.1)
+        assert_equal "5000", described_config.call
+      end
+    end
+
+    context "when we only validate an out of bounds value on a consumer group" do
+      let(:resources) { [described_class::Resource.new(type: :group, name: SecureRandom.uuid)] }
+
+      before { resources.first.set("consumer.session.timeout.ms", 1) }
+
+      it "expect to reject the value" do
+        error = assert_raises(Rdkafka::RdkafkaError) do
+          described_class.alter(*resources, validate_only: true)
+        end
+
+        assert_match(/group\.consumer\.min\.session\.timeout\.ms/, error.message)
+      end
+    end
+
     context "when we want to set a valid value on a broker" do
       let(:config_name) { "background.threads" }
       let(:broker_name) { "1" }
