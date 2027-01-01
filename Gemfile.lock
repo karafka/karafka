@@ -59,29 +59,29 @@ GEM
     karafka-core (2.6.11)
       karafka-rdkafka (>= 0.20.0)
       logger (>= 1.6.0)
-    karafka-rdkafka (0.32.3)
+    karafka-rdkafka (0.32.4)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
       mini_portile2 (~> 2.6)
       rake (> 12)
-    karafka-rdkafka (0.32.3-aarch64-linux-gnu)
+    karafka-rdkafka (0.32.4-aarch64-linux-gnu)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-    karafka-rdkafka (0.32.3-aarch64-linux-musl)
+    karafka-rdkafka (0.32.4-aarch64-linux-musl)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-    karafka-rdkafka (0.32.3-arm64-darwin)
+    karafka-rdkafka (0.32.4-arm64-darwin)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-    karafka-rdkafka (0.32.3-x86_64-linux-gnu)
+    karafka-rdkafka (0.32.4-x86_64-linux-gnu)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
-    karafka-rdkafka (0.32.3-x86_64-linux-musl)
+    karafka-rdkafka (0.32.4-x86_64-linux-musl)
       ffi (~> 1.17.1)
       json (> 2.0)
       logger
@@ -129,18 +129,18 @@ GEM
       rspec-support (~> 3.13.0)
     rspec-support (3.13.8)
     securerandom (0.4.1)
-    simplecov (1.3.2)
-    stringio (3.2.0)
+    simplecov (1.3.3)
+    stringio (3.2.3)
     tilt (2.10.0)
     tzinfo (2.0.6)
       concurrent-ruby (~> 1.0)
     uri (1.1.2)
     warning (1.6.0)
-    waterdrop (2.10.12)
+    waterdrop (2.10.13)
       karafka-core (>= 2.6.8, < 3.0.0)
-      karafka-rdkafka (>= 0.32.0)
+      karafka-rdkafka (>= 0.32.3)
       zeitwerk (~> 2.3)
-    zeitwerk (2.8.3)
+    zeitwerk (2.8.4)
 
 PLATFORMS
   aarch64-linux-gnu
@@ -202,12 +202,12 @@ CHECKSUMS
   json (3.2.0) sha256=4a4e222a9ee6ffb296ab3171b6b39d85fec83afc4e7b57eee17edf68c74aec87
   karafka (2.6.2.alpha2)
   karafka-core (2.6.11) sha256=a1bd9c51b66f3754d8da2c02dbe7b9c1a026fbaa4b135bc74484057f775aa8a0
-  karafka-rdkafka (0.32.3) sha256=db76154e98ac830b89fc03868a434ced080a40367039b4d0aa66361c3da2ca9a
-  karafka-rdkafka (0.32.3-aarch64-linux-gnu) sha256=cb54667c77b9db57ec2ddfd5c057318a050241b693aca514574b4ea5e37a060d
-  karafka-rdkafka (0.32.3-aarch64-linux-musl) sha256=6341d32c5cf4d6177e542a35bfceac5a0f6f16c776ff062f3a50ae76c0282b4c
-  karafka-rdkafka (0.32.3-arm64-darwin) sha256=17fd01c8aaecb74c83703fd83a2366b76ee7a6c917d8b0e05e04c28f013d39d3
-  karafka-rdkafka (0.32.3-x86_64-linux-gnu) sha256=12078e109b4bcbd0e45ed0789ba6473d3f2830801a70792ffd4a5560b3fc24d1
-  karafka-rdkafka (0.32.3-x86_64-linux-musl) sha256=1b0cadc8a927b31a9b930b9aabd1f881c95fff93d02a1f7e1c8cd68c9c5f1294
+  karafka-rdkafka (0.32.4) sha256=84d17c69bdf91cf2a6f6b113273e43fed91eff06a99fbf17d0f0d29efc798220
+  karafka-rdkafka (0.32.4-aarch64-linux-gnu) sha256=7bebb4f01fdf0c3ecef50d6192b97587da092755bc137fa7b516aa795ac3ae91
+  karafka-rdkafka (0.32.4-aarch64-linux-musl) sha256=58f745854f3eeeda77e78d29e505c4a519867751cb3d7c22a1a823e9a6f48315
+  karafka-rdkafka (0.32.4-arm64-darwin) sha256=57fb0f17022da093a14407b48f0453a14d462ef08e13609ea6f0c5b594c250f2
+  karafka-rdkafka (0.32.4-x86_64-linux-gnu) sha256=1b31b42d56e2f29a364f77ac73529717cd83d7bb32d4fc9541543fd52d1591ee
+  karafka-rdkafka (0.32.4-x86_64-linux-musl) sha256=ec2ff9678b08283307efe2fae1a16154d67f286ddc39adeb1f60999e0c925fed
   karafka-testing (2.6.5) sha256=d306043b02ba9f3bbaa485cd9fad5301f355d1e3e1477f41849e68531fd83c18
   karafka-web (1.0.1) sha256=1d507cbe978998b20a81040751b8e79b6611f17d88756cefc2982ff479e5192a
   logger (1.7.0) sha256=196edec7cc44b66cfb40f9755ce11b392f21f7967696af15d274dde7edff0203
@@ -234,14 +234,14 @@ CHECKSUMS
   rspec-mocks (3.13.9) sha256=ea5c7ff3054a6098ca6039aacef80aec69d5a8a3ef80be8fc88337359b672a30
   rspec-support (3.13.8) sha256=e4160030309b7e3e9d9863dfe720a35dfcc577162f5402cd68fc8c5258a0ffd6
   securerandom (0.4.1) sha256=cc5193d414a4341b6e225f0cb4446aceca8e50d5e1888743fac16987638ea0b1
-  simplecov (1.3.2) sha256=2a22ec1759f1b8db60881a2e038758956fc69ef93ed669be0bde0678de6d0e85
-  stringio (3.2.0) sha256=c37cb2e58b4ffbd33fe5cd948c05934af997b36e0b6ca6fdf43afa234cf222e1
+  simplecov (1.3.3) sha256=a24750402d426b580bcc84f65058b2e290bbc230b90122dbadc685af81a3a427
+  stringio (3.2.3) sha256=a1efa290dd9230be713d21ea2108c34683e18b9a3e1a35c0dda62d9cda760be3
   tilt (2.10.0) sha256=b8c832e193e7e1c70a05d1c7154702499982d383c510c89d53127be468bba4f7
   tzinfo (2.0.6) sha256=8daf828cc77bcf7d63b0e3bdb6caa47e2272dcfaf4fbfe46f8c3a9df087a829b
   uri (1.1.2) sha256=89292e98eabbef6248b0a0ed5e7e398e152f83f17560023a6d94a7f492b169fb
   warning (1.6.0) sha256=a49cdfae19fb77d19afff2efbe45f8ab759e9cd25b4e4ce2c79dbaf46bdb6c9e
-  waterdrop (2.10.12) sha256=cbc27dff55cfa71e8300a773fa1d062909bee93959497c135681c4dbdef2baa2
-  zeitwerk (2.8.3) sha256=2c85125a8467ce069e20123d1e709a08955c9d29c118c25b46b7b7fafdbb92e5
+  waterdrop (2.10.13) sha256=677d8592c1dafc6c0e90329e2faa1499b593676b28f77ecb5bbb6eb1c439ee9c
+  zeitwerk (2.8.4) sha256=f400b6ff8361e23f594b17853d8a122a18a48666c8e7f68213db426b3b2681d2
 
 BUNDLED WITH
   4.0.17
