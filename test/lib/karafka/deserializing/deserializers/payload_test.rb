@@ -15,8 +15,8 @@ describe_current do
     )
   end
 
-  describe ".call" do
-    context "when we can deserialize given raw_payload" do
+  describe "#call" do
+    context "when deserializing valid JSON raw_payload" do
       let(:content_source) { { rand.to_s => rand.to_s } }
       let(:raw_payload) { content_source.to_json }
 

@@ -103,6 +103,10 @@ en:
         swarm.nodes_format: 'must be an integer bigger than 0'
         swarm.node_format: must be false or node instance
 
+        deserializing.parallel.active_format: must be true or false
+        deserializing.parallel.concurrency_format: must be an integer bigger than 0
+        deserializing.parallel.min_payloads_format: must be an integer bigger than 0
+
     cli:
       server:
         missing: must be present
@@ -201,6 +205,7 @@ en:
         deserializers.payload_format: 'must respond to #call'
         deserializers.key_format: 'must respond to #call'
         deserializers.headers_format: 'must respond to #call'
+        deserializers.parallel_format: 'must be true or false'
 
       consumer_group:
         missing: must be present

@@ -7,7 +7,10 @@ require "minitest/test_task"
 specs_type = ENV.fetch("SPECS_TYPE", "regular")
 
 # Forking tests run in their own process, so they do not crash because of librdkafka
-fork_tests = %w[test/lib/karafka/swarm/node_test.rb]
+fork_tests = %w[
+  test/lib/karafka/deserializing/parallel/pool_fork_test.rb
+  test/lib/karafka/swarm/node_test.rb
+]
 
 Minitest::TestTask.create(:test) do |t|
   t.libs << "test"

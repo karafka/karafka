@@ -22,7 +22,7 @@ describe_current do
   end
 
   describe "#id" do
-    let(:executor2) { described_class.new(group_id, client, topic) }
+    let(:executor2) { described_class.new(group_id, client, coordinator) }
 
     it { assert_kind_of String, executor.id }
 
@@ -64,6 +64,40 @@ describe_current do
       executor.before_schedule_consume(messages)
 
       assert_equal [[]], calls
+    end
+
+    context "when parallel deserialization is off" do
+      it "expect not to dispatch to the pool" do
+        executor.before_schedule_consume(messages)
+
+        assert_nil consumer.messages.metadata.deserialization
+      end
+    end
+
+    context "when parallel deserialization is on" do
+      let(:pool) { Karafka::Deserializing::Parallel::Pool.instance }
+      let(:immediate) { Karafka::Deserializing::Parallel::Immediate.instance }
+
+      before do
+        topic.deserializing.stubs(:parallel?).returns(true)
+        pool.stubs(:dispatch_async).returns(immediate)
+      end
+
+      it "expect to dispatch to the pool and store the result" do
+        executor.before_schedule_consume(messages)
+
+        assert_equal immediate, consumer.messages.metadata.deserialization
+      end
+
+      context "when a message is already deserialized" do
+        before { messages.first.payload = {} }
+
+        it "expect not to dispatch to the pool" do
+          pool.expects(:dispatch_async).never
+
+          executor.before_schedule_consume(messages)
+        end
+      end
     end
   end
 

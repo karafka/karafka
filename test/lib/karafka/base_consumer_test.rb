@@ -46,7 +46,8 @@ describe_current do
       metadata: Karafka::Messages::BatchMetadata.new(
         topic: topic.name,
         partition: 0,
-        processed_at: Time.now
+        processed_at: Time.now,
+        deserialization: Karafka::Deserializing::Parallel::Immediate.instance
       )
     ).responds_like_instance_of(Karafka::Messages::Messages)
   end

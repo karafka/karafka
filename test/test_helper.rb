@@ -14,6 +14,7 @@ Warning.process do |warning|
   # Allow OpenStruct usage only in tests
   next if warning.include?("OpenStruct use") && warning.include?("/test/")
   next if warning.include?("vendor/")
+  next if warning.include?("Ractor") && warning.include?("experimental")
   # Mocha keeps its mock in `@mocha` on each object it stubs, so the stubbed clients get instance
   # variable layouts that the code itself never creates
   next if warning.include?("class Karafka::Connection::ConsumerGroups::Client reached")
@@ -59,6 +60,13 @@ SimpleCov.start do
   # CLI commands are also checked via integrations
   skip "/cli/topics.rb"
   skip "/vendors/"
+
+  # Ractor-based parallel deserialization requires Ruby 4.0+ APIs
+  # These files are fully covered on the Ruby 4.0 CI run and integration tests
+  if RUBY_VERSION < "4.0"
+    skip "/lib/karafka/deserializing/parallel/pool.rb"
+    skip "/lib/karafka/deserializing/parallel/future.rb"
+  end
 
   # Distinct per run, so bin/check_coverage can merge the results of all the runs
   command_name "minitest-#{SPECS_TYPE}"

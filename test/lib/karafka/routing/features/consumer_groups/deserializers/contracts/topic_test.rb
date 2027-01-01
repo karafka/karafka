@@ -9,7 +9,8 @@ describe_current do
         active: true,
         payload: payload_deserializer,
         headers: headers_deserializer,
-        key: key_deserializer
+        key: key_deserializer,
+        parallel: false
       }
     }
   end
@@ -44,5 +45,15 @@ describe_current do
     before { config[:deserializers][:key] = "not_a_proc" }
 
     it { refute_predicate validation, :success? }
+  end
+
+  context "when parallel is not a boolean" do
+    before { config[:deserializers][:parallel] = "yes" }
+
+    it { refute_predicate validation, :success? }
+
+    it "reports the parallel format error" do
+      assert_equal({ "deserializers.parallel": "must be true or false" }, validation.errors)
+    end
   end
 end
