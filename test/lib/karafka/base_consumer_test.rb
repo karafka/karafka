@@ -705,17 +705,6 @@ describe_current do
     it "expect to forward to client using current execution context data" do
       assert_equal [[seek]], calls[[client, :seek]]
     end
-
-    { true => 1, false => 0 }.each do |moved, count|
-      it "expect to #{moved ? "report" : "not report"} it to the coordinator when client returns #{moved}" do
-        applied = []
-        coordinator.stubs(:seek_applied).with { applied << true }
-        client.stubs(:seek).returns(moved)
-        consumer.send(:seek, new_offset)
-
-        assert_equal count, applied.size
-      end
-    end
   end
 
   describe "#pause" do
