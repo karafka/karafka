@@ -28,7 +28,6 @@ ENV["KARAFKA_ENV"] = "test"
   singleton
   factory_bot
   ostruct
-  simplecov
   tempfile
   zlib
   fugit
@@ -39,30 +38,35 @@ end
 # Are we running regular tests or pro tests
 SPECS_TYPE = ENV.fetch("SPECS_TYPE", "default")
 
-# Don't include unnecessary stuff into rcov
-SimpleCov.start do
-  skip "/vendor/"
-  skip "/gems/"
-  skip "/.bundle/"
-  skip "/doc/"
-  skip "/test/"
-  skip "/config/"
-  skip "/lib/karafka/railtie"
-  skip "/lib/karafka/patches"
-  # We do not test strategies here. We do it via integration test suite
-  skip "/lib/karafka/cli/topics/align"
-  skip "/lib/karafka/cli/topics/base"
-  skip "/lib/karafka/cli/topics/plan"
-  skip "/processing/consumer_groups/strategies"
-  # Consumers are tested in integrations
-  skip "/consumer"
-  # CLI commands are also checked via integrations
-  skip "/cli/topics.rb"
-  skip "/vendors/"
+# Coverage runs only on Ruby 4.1. The Gemfile does not install SimpleCov on other versions
+if RUBY_ENGINE == "ruby" && RUBY_VERSION.start_with?("4.1.")
+  require "simplecov"
 
-  # Distinct per run, so bin/check_coverage can merge the results of all the runs
-  command_name "minitest-#{SPECS_TYPE}"
-  merge_timeout 3600
+  # Don't include unnecessary stuff into rcov
+  SimpleCov.start do
+    skip "/vendor/"
+    skip "/gems/"
+    skip "/.bundle/"
+    skip "/doc/"
+    skip "/test/"
+    skip "/config/"
+    skip "/lib/karafka/railtie"
+    skip "/lib/karafka/patches"
+    # We do not test strategies here. We do it via integration test suite
+    skip "/lib/karafka/cli/topics/align"
+    skip "/lib/karafka/cli/topics/base"
+    skip "/lib/karafka/cli/topics/plan"
+    skip "/processing/consumer_groups/strategies"
+    # Consumers are tested in integrations
+    skip "/consumer"
+    # CLI commands are also checked via integrations
+    skip "/cli/topics.rb"
+    skip "/vendors/"
+
+    # Distinct per run, so bin/check_coverage can merge the results of all the runs
+    command_name "minitest-#{SPECS_TYPE}"
+    merge_timeout 3600
+  end
 end
 
 require "minitest/autorun"
