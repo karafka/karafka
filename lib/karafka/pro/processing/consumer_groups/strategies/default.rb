@@ -301,7 +301,7 @@ module Karafka
             # @raise [Rdkafka::RdkafkaError] when marking failed and we still own the partition
             # @note A cooperative member keeps its partitions while it joins the next generation, so
             #   the offset can still carry the previous one and get rejected. We repeat the whole
-            #   transaction then, with the same limits as `Connection::Proxy#commit_offsets`.
+            #   transaction then, with the settings that `Connection::Proxy#commit_offsets` uses.
             def mark_with_transaction(message, offset_metadata, async)
               retry_until ||= nil
 
@@ -312,8 +312,8 @@ module Karafka
               transaction do
                 mark_in_transaction(message, offset_metadata, async)
 
-                # Kafka checks only the generation, so with the new one it would accept the offset
-                # of a partition that was revoked while we were waiting
+                # Kafka does not check who owns the partition, so with the new generation it would
+                # accept the offset also when the partition was revoked while we were waiting
                 if retry_until && !client.cooperatively_assigned?(topic.name, partition)
                   raise Errors::AssignmentLostError
                 end

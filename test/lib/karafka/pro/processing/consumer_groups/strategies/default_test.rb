@@ -237,7 +237,7 @@ describe_current do
           mark_results(illegal_generation)
 
           error = assert_raises(Rdkafka::RdkafkaError) do
-            consumer.send(:transaction) { consumer.public_send(marking_method, marked_message) }
+            consumer.transaction { consumer.public_send(marking_method, marked_message) }
           end
 
           assert_equal :illegal_generation, error.code

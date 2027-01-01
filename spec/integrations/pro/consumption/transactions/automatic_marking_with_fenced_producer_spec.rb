@@ -42,7 +42,7 @@ Karafka.monitor.subscribe("error.occurred") do |event|
   DT[:errors] << event[:error].code
 end
 
-# Takes over the transactional id, so the default producer can no longer commit
+# A second producer with the same transactional id fences the default one
 def fence_default_producer
   producer = WaterDrop::Producer.new do |config|
     config.kafka = {
