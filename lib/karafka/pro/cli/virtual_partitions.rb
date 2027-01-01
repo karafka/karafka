@@ -37,11 +37,6 @@ module Karafka
 
         aliases :vps
 
-        # Exit code when the command fails
-        ERROR_EXIT_CODE = 1
-
-        private_constant :ERROR_EXIT_CODE
-
         # @param action [String] action we want to take
         def call(action = "report")
           case action
@@ -55,9 +50,6 @@ module Karafka
               action
             )
           end
-        rescue Karafka::Errors::CommandValidationError => e
-          puts e.message
-          exit(ERROR_EXIT_CODE)
         end
 
         private

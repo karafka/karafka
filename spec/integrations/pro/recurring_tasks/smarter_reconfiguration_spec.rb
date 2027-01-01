@@ -46,8 +46,8 @@ end
 
 begin
   Karafka::Cli::Topics::Create.new.call
-rescue Karafka::Errors::CommandValidationError => e
-  code = e.cause.code
+rescue Rdkafka::RdkafkaError => e
+  code = e.code
 end
 
 assert_equal :invalid_replication_factor, code

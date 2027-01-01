@@ -293,6 +293,20 @@ describe_current do
         end
       end
     end
+
+    context "when the segment origin consumer group has active members" do
+      before do
+        Karafka::Admin
+          .stubs(:seek_consumer_group)
+          .raises(Karafka::Errors::ConsumerGroupNotEmptyError.new(segment_origin))
+      end
+
+      it "raises a validation error that tells to stop them" do
+        error = assert_raises(Karafka::Errors::CommandValidationError) { command.call }
+
+        assert_match(/Consumer group .*#{segment_origin}.* has active members/, error.message)
+      end
+    end
   end
 
   describe "integration with Admin API" do
