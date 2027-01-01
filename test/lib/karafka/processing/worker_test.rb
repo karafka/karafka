@@ -155,6 +155,8 @@ describe_current do
         downscale_pool.stubs(:deregister).with { |*args| downscale_deregistered << args }
         downscale_queue.stubs(:complete).with { |*args| downscale_completed << args }
         downscale_queue.pool = downscale_pool
+        # Read before the threads start: `let` is not thread safe in Minitest
+        downscale_deregistered
         worker_with_pool
       end
 

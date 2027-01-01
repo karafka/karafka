@@ -98,6 +98,13 @@ module Karafka
               nested(:commit) do
                 required(:max_attempts) { |val| val.is_a?(Integer) && val.positive? }
                 required(:wait_time) { |val| val.is_a?(Integer) && val.positive? }
+
+                nested(:generation) do
+                  required(:max_wait_time) { |val| val.is_a?(Integer) && val.positive? }
+                  required(:retryable_errors) do |val|
+                    val.is_a?(Array) && val.all?(Symbol)
+                  end
+                end
               end
 
               # All of them have the same requirements
