@@ -789,4 +789,193 @@ describe_current do
       end
     end
   end
+
+  describe "same-named subscription groups of two consumer groups" do
+    let(:done) { false }
+    let(:assignments) { {} }
+    let(:family_a) { listeners.first(3) }
+    let(:family_b) { listeners.to_a.last(3) }
+
+    let(:listeners) do
+      groups = %w[group-a group-b].to_h do |group_name|
+        group = build(:routing_consumer_group, name: group_name)
+        [group, build_family(group)]
+      end
+
+      app.stubs(:subscription_groups).returns(groups)
+      Karafka::Connection::ListenersBatch.new(jobs_queue)
+    end
+
+    before { app.stubs(done?: done, assignments: assignments) }
+
+    # @param group [Karafka::Routing::ConsumerGroup]
+    # @return [Array<Karafka::Routing::SubscriptionGroup>] 3 subscription groups of the same name
+    def build_family(group)
+      Array.new(3) do
+        topic = build(:routing_topic, group: group)
+        build(:routing_subscription_group, name: "mx", topics: [topic])
+      end
+    end
+
+    # @param family [Array<Karafka::Connection::ConsumerGroups::Listener>]
+    # @param min [Integer]
+    # @param max [Integer]
+    # @param boot [Integer]
+    def multiplex(family, min:, max:, boot:)
+      family.each do |listener|
+        multiplexing = listener.subscription_group.multiplexing
+        multiplexing.active = true
+        multiplexing.min = min
+        multiplexing.max = max
+        multiplexing.boot = boot
+        multiplexing.scale_delay = 0
+      end
+    end
+
+    # Registers all the listeners and brings the given ones to a running and stable state
+    # @param running [Array<Karafka::Connection::ConsumerGroups::Listener>]
+    def register_with(running)
+      manager.register(listeners)
+
+      running.each do |listener|
+        listener.running!
+        manager.notice(listener.subscription_group.id, statistics)
+      end
+    end
+
+    # @param listener [Karafka::Connection::ConsumerGroups::Listener]
+    # @return [Karafka::Routing::Topic] topic this listener subscribes to
+    def topic_of(listener)
+      listener.subscription_group.topics.first
+    end
+
+    # @param family [Array<Karafka::Connection::ConsumerGroups::Listener>]
+    # @param transition [Symbol] status method
+    # @return [Array<Integer>] how many times each listener of the family got this call
+    def counts_of(family, transition)
+      family.map { |listener| count_of(listener, transition) }
+    end
+
+    describe "#register" do
+      context "when both are dynamic" do
+        before do
+          multiplex(family_a, min: 1, max: 3, boot: 1)
+          multiplex(family_b, min: 1, max: 3, boot: 2)
+          manager.register(listeners)
+        end
+
+        it "expect each to start its own boot set" do
+          assert_equal [1, 0, 0], counts_of(family_a, :start!)
+          assert_equal [1, 1, 0], counts_of(family_b, :start!)
+        end
+      end
+
+      context "when the first is dynamic and the second is static" do
+        before do
+          multiplex(family_a, min: 1, max: 3, boot: 1)
+          multiplex(family_b, min: 3, max: 3, boot: 3)
+          manager.register(listeners)
+        end
+
+        it "expect each to follow its own config" do
+          assert_equal [1, 0, 0], counts_of(family_a, :start!)
+          assert_equal [1, 1, 1], counts_of(family_b, :start!)
+        end
+      end
+
+      context "when the first is static and the second is dynamic" do
+        before do
+          multiplex(family_a, min: 3, max: 3, boot: 3)
+          multiplex(family_b, min: 1, max: 3, boot: 1)
+          manager.register(listeners)
+        end
+
+        it "expect each to follow its own config" do
+          assert_equal [1, 1, 1], counts_of(family_a, :start!)
+          assert_equal [1, 0, 0], counts_of(family_b, :start!)
+        end
+      end
+    end
+
+    describe "#scale_up" do
+      before { manager.stubs(:scale_down) }
+
+      context "when only the second has an assignment with many partitions" do
+        let(:assignments) { { topic_of(family_a[0]) => [0], topic_of(family_b[0]) => [0, 1] } }
+
+        before do
+          multiplex(family_a, min: 1, max: 3, boot: 1)
+          multiplex(family_b, min: 1, max: 3, boot: 1)
+          register_with([family_a[0], family_b[0]])
+          manager.control
+        end
+
+        it "expect to upscale only the second" do
+          assert_equal [1, 0, 0], counts_of(family_a, :start!)
+          assert_equal [1, 1, 0], counts_of(family_b, :start!)
+        end
+      end
+
+      context "when both have many partitions but the first is at its max" do
+        let(:assignments) { { topic_of(family_a[0]) => [0, 1], topic_of(family_b[0]) => [0, 1] } }
+
+        before do
+          multiplex(family_a, min: 1, max: 2, boot: 2)
+          multiplex(family_b, min: 1, max: 3, boot: 2)
+          register_with(family_a.first(2) + family_b.first(2))
+          manager.control
+        end
+
+        it "expect to upscale only the one below its own max" do
+          assert_equal [1, 1, 0], counts_of(family_a, :start!)
+          assert_equal [1, 1, 1], counts_of(family_b, :start!)
+        end
+      end
+    end
+
+    describe "#scale_down" do
+      let(:assignments) { { topic_of(family_a[0]) => [0], topic_of(family_b[0]) => [0] } }
+
+      before do
+        manager.stubs(:scale_up)
+        multiplex(family_a, min: 2, max: 3, boot: 2)
+        multiplex(family_b, min: 1, max: 3, boot: 2)
+        register_with(family_a.first(2) + family_b.first(2))
+        manager.control
+      end
+
+      it "expect to downscale only the one above its own min" do
+        assert_equal [0, 0, 0], counts_of(family_a, :stop!)
+        assert_equal [0, 1, 0], counts_of(family_b, :stop!)
+      end
+    end
+
+    describe "#shutdown" do
+      let(:done) { true }
+
+      before do
+        app.stubs(quieting?: false, quiet?: false)
+        multiplex(family_a, min: 1, max: 3, boot: 1)
+        multiplex(family_b, min: 1, max: 3, boot: 1)
+        register_with([family_a[0], family_b[0]])
+
+        manager.control
+        family_a[0].quieted!
+        manager.control
+      end
+
+      it "expect to stop the first without waiting for the second" do
+        assert_equal [1, 0, 0], counts_of(family_a, :stop!)
+        assert_equal [0, 0, 0], counts_of(family_b, :stop!)
+      end
+
+      it "expect to stop the second when it becomes quiet after the first was stopped" do
+        family_a[0].stopped!
+        family_b[0].quieted!
+        manager.control
+
+        assert_equal [1, 0, 0], counts_of(family_b, :stop!)
+      end
+    end
+  end
 end

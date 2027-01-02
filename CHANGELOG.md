@@ -5,7 +5,7 @@
 - **[EOL]** Drop Rails 7.0 and 7.1 compatibility; require Rails 7.2+.
 - **[Feature]** Add `Instrumentation::Vendors::NewRelic::MetricsListener` for publishing Karafka metrics to New Relic. Context is encoded in the metric name, as New Relic custom metrics do not support tags (svyatmuzyka).
 - **[Feature]** Add `karafka info --extended`, printing the routing tree, global app config and effective Kafka config, with sensitive values redacted.
-- **[Feature]** Add `Kubernetes::ReadinessListener`, serving a readiness probe that reports healthy once all subscription groups poll and not-ready on shutdown or quieting, so pods drain before exiting.
+- **[Feature]** Add `Kubernetes::ReadinessListener`, serving a readiness probe that reports healthy once all started subscription groups poll and not-ready on shutdown or quieting, so pods drain before exiting.
 - **[Feature]** Allow the `--include`/`--exclude` CLI server filters to accept wildcard patterns (e.g. `--exclude-consumer-groups app-a-*`), including topics discovered at runtime by Pro routing patterns.
 - **[Feature]** Add `Karafka::Admin.list_consumer_groups` to list every consumer group in the cluster with its state, with UTF-8 ids. Requires karafka-rdkafka `>= 0.31.0`.
 - **[Feature]** Add `Karafka::Admin.describe_consumer_groups` to read consumer groups' state, protocol type (`:classic`, KIP-848 `:consumer` or `:unknown`), coordinator, assignor and members, with UTF-8 ids. A non-UTF-8 or null-byte id raises `Karafka::Errors::InvalidConfigurationError`. Requires karafka-rdkafka `>= 0.31.0`.
@@ -158,6 +158,7 @@
 - [Fix] [Pro] Resume a throttled partition once its oldest batch leaves the `throttle` window, instead of pausing for a full `interval` after the latest batch. Batches may be smaller and polls more frequent.
 - [Fix] [Pro] Stop losing messages held back by a filter (e.g. `delay_by`) when user code, such as a `worker.process` subscriber or the consumer `#wrap`, raises before Karafka moves the partition back to them.
 - [Fix] [Pro] Keep the `partition_key` set in a scheduled message envelope when the message has a `partition`, instead of replacing it with that partition. Schedules that set both can now go to another partition, the one a cancel with that `partition_key` reaches.
+- [Fix] [Pro] Scale, start and stop dynamic multiplexing per consumer group when several (e.g. parallel segments) use the same subscription group name. All but the first could start no connections and consume nothing, without any error. Affected setups open more connections after the upgrade.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.

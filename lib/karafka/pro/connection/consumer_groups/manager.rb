@@ -170,7 +170,9 @@ module Karafka
               next unless active_sg_listeners.all?(&:quiet?)
 
               # Do not stop the same family twice
-              once(:stop!, first_subscription_group.name) { active_sg_listeners.each(&:stop!) }
+              once(:stop!, family_key(first_subscription_group)) do
+                active_sg_listeners.each(&:stop!)
+              end
             end
 
             return unless @listeners.active.all?(&:stopped?)
@@ -232,7 +234,7 @@ module Karafka
               .assignments
               .select { |_, partitions| partitions.size > 1 }
               .keys
-              .map { |sg| sg.subscription_group.name }
+              .map { |topic| family_key(topic.subscription_group) }
               .uniq
 
             # Select connections for scaling up
@@ -247,7 +249,7 @@ module Karafka
               next if sg_listeners.count(&:active?) >= multiplexing.max
 
               sg_listeners.each do |sg_listener|
-                next unless multi_part_sgs_families.include?(sg_listener.subscription_group.name)
+                next unless multi_part_sgs_families.include?(family_key(sg_listener.subscription_group))
                 # Skip already active connections
                 next unless sg_listener.pending? || sg_listener.stopped?
                 # Ensure that the listener thread under which we operate is already stopped and
@@ -339,7 +341,7 @@ module Karafka
           #   family
           # @yieldparam [Array<Listener>] listeners of a single subscription group
           def in_sg_families
-            grouped = @listeners.group_by { |listener| listener.subscription_group.name }
+            grouped = @listeners.group_by { |listener| family_key(listener.subscription_group) }
 
             grouped.each_value do |listeners|
               listener = listeners.first
@@ -349,6 +351,13 @@ module Karafka
                 listeners
               )
             end
+          end
+
+          # @param subscription_group [Karafka::Routing::SubscriptionGroup]
+          # @return [Array<String>] key of the multiplexed family. Subscription group names are
+          #   unique only within a consumer group, so the name alone is not enough
+          def family_key(subscription_group)
+            [subscription_group.consumer_group.id, subscription_group.name]
           end
         end
       end
