@@ -278,7 +278,7 @@ describe_current do
         producer.stubs(:produce_many_sync).raises(delivery_failure)
       end
 
-      it "expect to produce no tombstones, yield nothing and return the error" do
+      it "expect to produce no tombstones, yield nothing and report the error" do
         yielded = []
 
         errors = []
@@ -604,6 +604,7 @@ describe_current do
         assert_empty errors
       end
     end
+
     context "when the batch fails inline on a message that is not the last" do
       let(:delivery_failure) { produce_many_error([], Rdkafka::RdkafkaError.new(10)) }
 

@@ -53,11 +53,10 @@ Karafka.producer.produce_sync(topic: DT.topics[1], payload: "warm", key: "warm")
 now = Time.now.to_i
 
 # The bad schedule is the oldest, so it is always first in the dispatch batch
-schedules = Array.new(3) do |i|
-  [
-    { topic: DT.topics[1], key: "good#{i}", payload: "g" },
-    now - 5 + i
-  ]
+schedules = [[{ topic: DT.topics[1], key: "bad", payload: "x", partition: 7 }, now - 10]]
+
+Array.new(3) do |i|
+  schedules << [{ topic: DT.topics[1], key: "good#{i}", payload: "g" }, now - 5 + i]
 end
 
 Karafka.producer.produce_many_sync(
