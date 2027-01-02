@@ -14,6 +14,7 @@ module Karafka
           # @return [Idle]
           def initialize(executor)
             @executor = executor
+            @called = false
             super()
           end
 
@@ -22,8 +23,17 @@ module Karafka
             executor.before_schedule_idle
           end
 
+          # Runs the house-keeping also when user code prevented `#call`. Without it the partition
+          # would not go back to the messages that the filters removed and they would be lost
+          def wrap(&)
+            super
+          ensure
+            call unless @called
+          end
+
           # Run the idle work via the executor
           def call
+            @called = true
             executor.idle
           end
         end

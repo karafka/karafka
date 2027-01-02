@@ -182,9 +182,12 @@ module Karafka
 
             proxy_message[:key] = "#{message[:topic]}-#{SecureRandom.uuid}"
 
+            # Do not overwrite if explicitely set by the user
+            return if proxy_message[:partition_key]
+
             PARTITION_KEY_BASE_ATTRIBUTES.each do |attribute|
               next unless message.key?(attribute)
-              # Do not overwrite if explicitely set by the user
+
               next if proxy_message.key?(attribute)
 
               proxy_message[:partition_key] = message.fetch(attribute).to_s

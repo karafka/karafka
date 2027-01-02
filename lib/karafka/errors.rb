@@ -156,6 +156,9 @@ module Karafka
     # is not supported in a given configuration
     UnsupportedOptionError = Class.new(BaseError)
 
+    # Raised when a feature available only in Karafka Pro is used without it
+    ProFeatureRequiredError = Class.new(BaseError)
+
     # Raised when the routing describes a share group (KIP-932 / Queues for Kafka) and we attempt
     # to actually run it. Share groups can be declared in the routing today, but their runtime is
     # not implemented yet. Inherits from `NotImplementedError` so it reads correctly and can be
