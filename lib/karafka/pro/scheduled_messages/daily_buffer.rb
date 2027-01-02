@@ -100,6 +100,14 @@ module Karafka
         def delete(key)
           @accu.delete(key)
         end
+
+        # @param key [String]
+        # @return [Integer, nil] offset of the message currently buffered under this key or
+        #   nil when this key holds no schedule
+        def offset(key)
+          _, message = @accu[key]
+          message&.offset
+        end
       end
     end
   end

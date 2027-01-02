@@ -90,6 +90,17 @@ module Karafka
           @buffer << Proxy.tombstone(message: message)
         end
 
+        # Forgets confirmed targets of schedules that no longer wait for their tombstone.
+        # Called once the consumer has loaded its day: a schedule the daily buffer does not
+        # hold with the same source offset was cancelled, moved to a later day, skipped after
+        # a reload, or its tombstone landed although its delivery report failed. Keeping such
+        # entries would grow this dispatcher's memory without a bound on a long assignment.
+        #
+        # @param buffer [DailyBuffer] daily buffer with the schedules loaded for today
+        def prune(buffer)
+          @delivered.keep_if { |key, offset| buffer.offset(key).to_s == offset }
+        end
+
         # Builds and dispatches the state report message with schedules details
         #
         # @param tracker [Tracker]

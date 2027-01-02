@@ -526,6 +526,98 @@ describe_current do
     end
   end
 
+  describe "#prune" do
+    let(:daily_buffer) { Karafka::Pro::ScheduledMessages::DailyBuffer.new }
+
+    let(:due_headers) do
+      raw_headers.merge(
+        "schedule_source_type" => "schedule",
+        "schedule_target_epoch" => Time.now.to_i
+      )
+    end
+
+    let(:due_message) do
+      create(
+        :messages_message,
+        topic: topic,
+        partition: partition,
+        raw_key: "k0",
+        raw_headers: due_headers,
+        offset: 10
+      )
+    end
+
+    let(:delivery_failure) do
+      produce_many_error([handle(Rdkafka::RdkafkaError.new(10))], Rdkafka::RdkafkaError.new(10))
+    end
+
+    # Leave the dispatcher with the target of due_message confirmed but its tombstone missing
+    before do
+      dispatcher.buffer.clear
+      dispatcher << due_message
+
+      producer.stubs(:produce_many_sync).returns(nil).then.raises(delivery_failure)
+
+      dispatcher.flush { |_keys| nil }
+    end
+
+    it "expect to keep the entry of a schedule still buffered with the same offset" do
+      daily_buffer << due_message
+
+      dispatcher.prune(daily_buffer)
+
+      produce_many_sync_calls.clear
+      producer.stubs(:produce_many_sync).returns(nil)
+
+      dispatcher << due_message
+      dispatcher.flush { |_keys| nil }
+
+      # Only the missing tombstone goes out: the confirmed target is not sent a second time
+      assert_equal 1, produce_many_sync_calls.size
+      tombstones = produce_many_sync_calls.map(&:first).first
+      assert_equal [due_message.key], tombstones.map { |message| message[:key] }
+    end
+
+    it "expect to drop the entry of a schedule no longer buffered" do
+      dispatcher.prune(daily_buffer)
+
+      produce_many_sync_calls.clear
+      producer.stubs(:produce_many_sync).returns(nil)
+
+      dispatcher << due_message
+      dispatcher.flush { |_keys| nil }
+
+      # The schedule is unknown again, so its target goes out once more
+      assert_equal 2, produce_many_sync_calls.size
+    end
+
+    it "expect to drop the entry when a newer schedule re-uses the key" do
+      newer = create(
+        :messages_message,
+        topic: topic,
+        partition: partition,
+        raw_key: "k0",
+        raw_headers: due_headers,
+        offset: 20
+      )
+
+      daily_buffer << newer
+
+      dispatcher.prune(daily_buffer)
+
+      produce_many_sync_calls.clear
+      producer.stubs(:produce_many_sync).returns(nil)
+
+      dispatcher << newer
+      dispatcher.flush { |_keys| nil }
+
+      targets, = produce_many_sync_calls.map(&:first)
+
+      assert_equal 2, produce_many_sync_calls.size
+      assert_equal 1, targets.size
+    end
+  end
+
   describe "#state" do
     before do
       serializer.stubs(:state).with(tracker).returns(serializer_result)
