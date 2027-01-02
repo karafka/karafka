@@ -130,6 +130,9 @@ module Karafka
           # @note Needs to run also when `#eofed` did not, as otherwise the pause would never end
           def finish_eofed
             return unless decrement(:eofed).zero?
+            # The listener may still be in its last poll. Resuming now would let it fetch new data
+            # and start `#consume` after the stop or quiet request
+            return if Karafka::App.done?
 
             pause_tracker.resume_started_at(@eofed_paused_at) do
               # librdkafka reports the eof again after each resume, also without any new data.

@@ -136,6 +136,17 @@ describe_current do
       assert_same true, pause_tracker.paused?
       assert_same false, coordinator.skip_eof!
     end
+
+    it "expect to release all the jobs but keep the pause when done before the last job" do
+      coordinator.finish_eofed { yielded << true }
+      Karafka::App.stubs(:done?).returns(true)
+      coordinator.finish_eofed { yielded << true }
+
+      assert_empty yielded
+      assert_same true, pause_tracker.paused?
+      assert_same false, coordinator.skip_eof!
+      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:eofed) }
+    end
   end
 
   describe "#skip_eof!" do
