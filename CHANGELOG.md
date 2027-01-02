@@ -1,6 +1,7 @@
 # Karafka Framework Changelog
 
 ## 2.6.2 (Unreleased)
+- **[Breaking]** [Pro] Refuse at boot a routing pattern whose syntax the engine evaluating its subscription reads differently than Ruby, raising `InvalidConfigurationError` and naming a safe form (e.g. `[0-9]` for `\d`), because such a group would reset on the topics it wrongly matches.
 - **[EOL]** Drop Ruby 3.2 support; require Ruby 3.3+.
 - **[EOL]** Drop Rails 7.0 and 7.1 compatibility; require Rails 7.2+.
 - **[Feature]** Add `Instrumentation::Vendors::NewRelic::MetricsListener` for publishing Karafka metrics to New Relic. Context is encoded in the metric name, as New Relic custom metrics do not support tags (svyatmuzyka).
