@@ -27,14 +27,15 @@ describe_current do
 
   # Stub the server listeners the gate resolves the expected subscription groups from.
   def stub_listeners(active: [], inactive: [])
-    listeners = { true => active, false => inactive }.flat_map do |state, group_ids|
-      group_ids.map do |group_id|
-        stub(active?: state, subscription_group: build_subscription_group(group_id))
-          .responds_like_instance_of(Karafka::Connection::ConsumerGroups::Listener)
-      end
-    end
+    listeners = active.map { |group_id| build_listener(group_id, true) }
+    listeners += inactive.map { |group_id| build_listener(group_id, false) }
 
     Karafka::Server.stubs(:listeners).returns(listeners)
+  end
+
+  def build_listener(group_id, active)
+    stub(active?: active, subscription_group: build_subscription_group(group_id))
+      .responds_like_instance_of(Karafka::Connection::ConsumerGroups::Listener)
   end
 
   # These tests unit-test the listener's own readiness gate, not its reaction to the process
