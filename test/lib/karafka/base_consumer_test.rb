@@ -584,6 +584,25 @@ describe_current do
       end
     end
 
+    context "when the after consume flow raises for a batch that failed before #consume" do
+      before { consumer.stubs(:handle_after_consume).raises(StandardError, "dispatch") }
+
+      it "expect to report both errors and retry the batch when #wrap raised" do
+        define_wrap { |_block| raise(StandardError) }
+        run_job
+
+        assert_consumption_failed
+        assert_equal %w[consumer.after_consume.error consumer.wrap.error], error_types
+      end
+
+      it "expect to report both errors and retry the batch when other user code raised" do
+        run_job(before: -> { raise(StandardError) })
+
+        assert_consumption_failed
+        assert_equal %w[consumer.after_consume.error consumer.wrap.error], error_types
+      end
+    end
+
     context "when a user #wrap raises while it handles an error from its block" do
       before do
         define_wrap do |block|
