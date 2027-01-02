@@ -221,6 +221,10 @@ module Karafka
       #   used for anything consumption related but only for setting up state that that Karafka
       #   code may need outside of user code.
       #
+      # @note It must always `yield`. When it raises before the `yield` or does not `yield` for
+      #   `:consume`, the batch is handled as after an error in `#consume`: retried after the
+      #   backoff or moved to the DLQ.
+      #
       # @example Redefine to use a producer from a pool for consume
       #   def wrap(action)
       #     # Do not checkout producer for any other actions
@@ -231,9 +235,9 @@ module Karafka
       #     $producers.with do |producer|
       #       self.producer = producer
       #       yield
+      #     ensure
+      #       self.producer = default_producer
       #     end
-      #
-      #     self.producer = default_producer
       #   end
       def wrap(_action)
         yield
