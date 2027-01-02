@@ -28,40 +28,42 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# When a `worker.process` subscriber raises for a periodic job, `#tick` should still run later
+# When the consumer `#wrap` raises for a periodic job on a Long-Running Jobs topic, `#tick` must
+# keep running on that partition. Partition 0 is the clock: we stop once it ticked ten times
+# after the fault
 
 setup_karafka(allow_errors: %w[consumer.wrap.error])
 
 class Consumer < Karafka::BaseConsumer
-  def consume
+  def wrap(action)
+    if action == :tick && partition == 1 && DT[:failed].empty?
+      DT[:failed] << true
+
+      raise "wrap error"
+    end
+
+    super
   end
 
   def tick
-    DT[:ticks] << true
+    DT[:ticks] << [partition, DT[:failed].any?]
   end
-end
-
-Karafka.monitor.subscribe("worker.process") do |event|
-  next unless event[:job].is_a?(Karafka::Pro::Processing::ConsumerGroups::Jobs::Periodic)
-  next unless DT[:failed].empty?
-
-  DT[:failed] << true
-
-  raise "subscriber error"
 end
 
 draw_routes do
   topic DT.topic do
+    config(partitions: 2)
     consumer Consumer
     periodic interval: 100
+    long_running_job true
   end
 end
 
-started_at = Time.now
-
 start_karafka_and_wait_until do
-  DT[:ticks].size >= 3 || Time.now - started_at > 20
+  DT[:ticks].count { |tick_partition, after_fault| tick_partition == 0 && after_fault } >= 10
 end
 
 assert_equal [true], DT[:failed]
-assert DT[:ticks].size >= 3
+
+p1_ticks = DT[:ticks].count { |tick_partition, after_fault| tick_partition == 1 && after_fault }
+assert p1_ticks >= 3

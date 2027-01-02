@@ -28,20 +28,22 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# When a `worker.process` subscriber raises for an idle job, the messages removed by the filters should
-# not be lost
+# When a `worker.process` subscriber raises for a periodic job, `#tick` must keep running on that
+# partition. Partition 0 is the clock: we stop once it ticked ten times after the fault
 
 setup_karafka(allow_errors: %w[consumer.wrap.error])
 
 class Consumer < Karafka::BaseConsumer
-  def consume
-    messages.each { |message| DT[:consumed] << message.offset }
+  def tick
+    DT[:ticks] << [partition, DT[:failed].any?]
   end
 end
 
 Karafka.monitor.subscribe("worker.process") do |event|
-  next unless event[:job].is_a?(Karafka::Processing::ConsumerGroups::Jobs::Idle)
-  next unless DT[:failed].empty?
+  job = event[:job]
+  next unless job.is_a?(Karafka::Pro::Processing::ConsumerGroups::Jobs::Periodic)
+  next unless job.executor.partition == 1
+  next if DT[:failed].any?
 
   DT[:failed] << true
 
@@ -50,26 +52,17 @@ end
 
 draw_routes do
   topic DT.topic do
+    config(partitions: 2)
     consumer Consumer
-    delay_by(2_000)
+    periodic interval: 100
   end
 end
 
-produce_many(DT.topic, DT.uuids(3))
-
-started_at = Time.now
-more = false
-
 start_karafka_and_wait_until do
-  if DT[:failed].any? && !more
-    more = true
-    sleep(1)
-    produce_many(DT.topic, DT.uuids(3))
-  end
-
-  DT[:consumed].include?(5) || Time.now - started_at > 30
+  DT[:ticks].count { |tick_partition, after_fault| tick_partition == 0 && after_fault } >= 10
 end
 
 assert_equal [true], DT[:failed]
-assert_equal [0, 1, 2, 3, 4, 5], DT[:consumed]
-assert_equal 6, fetch_next_offset
+
+p1_ticks = DT[:ticks].count { |tick_partition, after_fault| tick_partition == 1 && after_fault }
+assert p1_ticks >= 3
