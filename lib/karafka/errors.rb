@@ -144,6 +144,9 @@ module Karafka
     # This does not affect producer only transactions, hence we raise it only on offset storage
     AssignmentLostError = Class.new(BaseError)
 
+    # Raised when a user defined consumer `#wrap` did not `yield` for `:consume`
+    WrapWithoutYieldError = Class.new(BaseError)
+
     # Raised if optional dependencies like karafka-web are required in a version that is not
     # supported by the current framework version or when an optional dependency is missing.
     #

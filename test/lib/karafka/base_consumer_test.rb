@@ -420,6 +420,332 @@ describe_current do
     end
   end
 
+  describe "#on_wrap" do
+    let(:errors) { collect_events("error.occurred") }
+    let(:error_types) { errors.map { |event| event.payload[:type] } }
+    let(:pauses) { calls[[client, :pause]] }
+
+    # Same order of operations as in the worker. The hooks raise in the places of user code
+    def run_job(before: nil, around_start: nil, around_end: nil, after: nil)
+      consumer.on_wrap(:consume) do
+        before&.call
+        consumer.on_before_consume
+        around_start&.call
+        consumer.on_consume
+        around_end&.call
+        consumer.on_after_consume
+        after&.call
+      end
+    end
+
+    def define_wrap(&code)
+      consumer.define_singleton_method(:wrap) { |_action, &block| code.call(block) }
+    end
+
+    def assert_consumption_failed
+      assert_same true, coordinator.failure?
+      assert_equal 1, coordinator.pause_tracker.attempt
+      assert_equal [[topic.name, first_message.partition, offset, 1_000]], pauses
+      assert_job_released
+    end
+
+    def assert_consumption_succeeded
+      assert_same false, coordinator.failure?
+      assert_same true, coordinator.success?
+      assert_equal 0, coordinator.pause_tracker.attempt
+      assert_empty pauses
+      assert_job_released
+    end
+
+    # The coordinator refuses to release a job that is already released
+    def assert_job_released
+      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) do
+        coordinator.decrement(:consume)
+      end
+    end
+
+    before do
+      errors
+      coordinator.seek_offset = offset
+      consumer.client = client
+      consumer.messages = messages
+      consumer.singleton_class.include(Karafka::Processing::ConsumerGroups::Strategies::Mom)
+    end
+
+    context "when nothing raises" do
+      it "expect to consume the batch and report nothing" do
+        run_job
+
+        assert_consumption_succeeded
+        assert_empty errors
+      end
+    end
+
+    context "when a user #wrap raises before the yield" do
+      before { define_wrap { |_block| raise(StandardError, "wrap") } }
+
+      it "expect to fail the consumption and report the error once" do
+        run_job
+
+        assert_consumption_failed
+        assert_equal ["consumer.wrap.error"], error_types
+        assert_equal "wrap", errors.first.payload[:error].message
+        assert_same consumer, errors.first.payload[:caller]
+      end
+
+      it "expect to record the error as the cause of the failure" do
+        run_job
+
+        assert_same errors.first.payload[:error], coordinator.consumption(consumer).cause
+      end
+    end
+
+    context "when a user #wrap raises a non-StandardError before the yield" do
+      before { define_wrap { |_block| raise(NotImplementedError) } }
+
+      it "expect to fail the consumption and leave the reporting to the worker" do
+        assert_raises(NotImplementedError) { run_job }
+
+        assert_consumption_failed
+        assert_empty errors
+      end
+    end
+
+    context "when a user #wrap does not yield" do
+      before { define_wrap { |_block| nil } }
+
+      it "expect to fail the consumption and report the missing yield" do
+        run_job
+
+        assert_consumption_failed
+        assert_equal ["consumer.wrap.error"], error_types
+        assert_kind_of Karafka::Errors::WrapWithoutYieldError, errors.first.payload[:error]
+        assert_equal consumer.class.to_s, errors.first.payload[:error].message
+      end
+    end
+
+    %i[before around_start].each do |place|
+      context "when other user code raises in #{place}" do
+        it "expect to fail the consumption and report the error once" do
+          run_job(place => -> { raise(StandardError, "user code") })
+
+          assert_consumption_failed
+          assert_equal ["consumer.wrap.error"], error_types
+          assert_equal "user code", errors.first.payload[:error].message
+        end
+
+        it "expect to fail the consumption on a non-StandardError and leave it to the worker" do
+          assert_raises(NotImplementedError) do
+            run_job(place => -> { raise(NotImplementedError) })
+          end
+
+          assert_consumption_failed
+          assert_empty errors
+        end
+
+        it "expect to fail the consumption within the user #wrap and not raise in it" do
+          failed_in_wrap = nil
+
+          define_wrap do |block|
+            block.call
+            failed_in_wrap = pauses.size
+          end
+
+          assert_raises(NotImplementedError) do
+            run_job(place => -> { raise(NotImplementedError) })
+          end
+
+          assert_equal 1, failed_in_wrap
+        end
+      end
+    end
+
+    %i[around_end after].each do |place|
+      context "when other user code raises in #{place} of a consumed batch" do
+        it "expect to only report it" do
+          run_job(place => -> { raise(StandardError) })
+
+          assert_consumption_succeeded
+          assert_equal ["consumer.wrap.error"], error_types
+        end
+      end
+    end
+
+    context "when #on_before_consume itself raises" do
+      before { consumer.stubs(:handle_before_consume).raises(StandardError) }
+
+      it "expect to fail the consumption and report the error once" do
+        run_job
+
+        assert_same true, coordinator.failure?
+        assert_equal 1, pauses.size
+        assert_job_released
+        assert_equal ["consumer.wrap.error"], error_types
+      end
+    end
+
+    context "when the after consume flow raises for a batch that failed before #consume" do
+      before { consumer.stubs(:handle_after_consume).raises(StandardError, "dispatch") }
+
+      it "expect to report both errors and retry the batch when #wrap raised" do
+        define_wrap { |_block| raise(StandardError) }
+        run_job
+
+        assert_consumption_failed
+        assert_equal %w[consumer.after_consume.error consumer.wrap.error], error_types
+      end
+
+      it "expect to report both errors and retry the batch when other user code raised" do
+        run_job(before: -> { raise(StandardError) })
+
+        assert_consumption_failed
+        assert_equal %w[consumer.after_consume.error consumer.wrap.error], error_types
+      end
+    end
+
+    context "when a user #wrap raises after the yield" do
+      before do
+        define_wrap do |block|
+          block.call
+          raise StandardError
+        end
+      end
+
+      it "expect to only report it, as the batch was processed" do
+        run_job
+
+        assert_consumption_succeeded
+        assert_equal ["consumer.wrap.error"], error_types
+      end
+
+      it "expect to report also the error that stopped the flow, if any" do
+        run_job(before: -> { raise(NotImplementedError) })
+
+        assert_consumption_failed
+        assert_equal(
+          [NotImplementedError, StandardError],
+          errors.map { |event| event.payload[:error].class }
+        )
+        assert_equal ["consumer.wrap.error"] * 2, error_types
+      end
+    end
+
+    context "when a user #wrap rescues its error raised after the yield and yields again" do
+      before do
+        define_wrap do |block|
+          block.call
+          raise StandardError
+        rescue
+          block.call
+        end
+      end
+
+      it "expect not to run the flow of a consumed batch again" do
+        runs = 0
+
+        run_job(before: -> { runs += 1 })
+
+        assert_equal 1, runs
+        assert_consumption_succeeded
+        assert_empty errors
+      end
+
+      it "expect not to run the flow of a failed batch again" do
+        runs = 0
+
+        run_job(
+          before: lambda do
+            runs += 1
+            raise(StandardError, "user code")
+          end
+        )
+
+        assert_equal 1, runs
+        assert_consumption_failed
+        assert_equal ["user code"], errors.map { |event| event.payload[:error].message }
+      end
+    end
+
+    context "when an error subscriber raises on the wrap error" do
+      before do
+        define_wrap { |_block| raise(StandardError) }
+        Karafka.monitor.subscribe("error.occurred") { |_event| raise(StandardError, "subscriber") }
+      end
+
+      it "expect to fail the consumption" do
+        assert_raises(StandardError) { run_job }
+
+        assert_consumption_failed
+      end
+    end
+
+    context "when #consume raises and its error subscriber raises as well" do
+      let(:working_class) do
+        ClassBuilder.inherit(described_class) do
+          def consume
+            raise StandardError
+          end
+        end
+      end
+
+      before do
+        Karafka.monitor.subscribe("error.occurred") do |event|
+          raise(StandardError) if event[:type] == "consumer.consume.error"
+        end
+      end
+
+      it "expect to pause on the batch" do
+        run_job
+
+        assert_consumption_failed
+      end
+    end
+
+    context "when the same consumer gets another batch after a failed one" do
+      let(:next_metadata) do
+        Karafka::Messages::BatchMetadata.new(
+          topic: topic.name,
+          partition: 0,
+          processed_at: Time.now
+        )
+      end
+
+      before do
+        run_job(before: -> { raise(StandardError) })
+        pauses.clear
+        coordinator.start([first_message])
+        coordinator.increment(:consume)
+        consumer.messages = Karafka::Messages::Messages.new([last_message], next_metadata)
+      end
+
+      it "expect to consume a good one" do
+        run_job
+
+        assert_consumption_succeeded
+      end
+
+      it "expect to fail also the next one that did not start" do
+        run_job(before: -> { raise(StandardError) })
+
+        assert_same true, coordinator.failure?
+        assert_equal 2, coordinator.pause_tracker.attempt
+        assert_equal 1, pauses.size
+        assert_job_released
+      end
+    end
+
+    context "when a user #wrap does not yield for an action other than consume" do
+      before { define_wrap { |_block| nil } }
+
+      it "expect not to fail the consumption" do
+        consumer.on_wrap(:shutdown) { nil }
+
+        assert_empty errors
+        assert_same false, coordinator.failure?
+      end
+    end
+  end
+
   describe "#on_revoked" do
     before { consumer.coordinator.increment(:revoked) }
 

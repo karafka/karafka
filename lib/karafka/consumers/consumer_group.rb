@@ -12,9 +12,65 @@ module Karafka
     class ConsumerGroup < Base
       def_delegators :@coordinator, :eofed?, :seek_offset, :seek_offset=
 
+      # Creates new consumer with no consume flow stage reached
+      def initialize
+        super
+        @consume_stage = nil
+      end
+
       # @return [Symbol] group type
       def group_type
         :consumer
+      end
+
+      # Executes the wrapping flow. When user code stops the `:consume` flow before `#consume`, the
+      # batch is handled as if `#consume` raised the same error.
+      #
+      # @private
+      #
+      # @param action [Symbol]
+      def on_wrap(action, &)
+        return super unless action == :consume
+
+        @consume_stage = nil
+        yielded = false
+        failure = nil
+
+        handle_wrap(action) do
+          # `#wrap` can rescue its own error raised after the `yield` and yield again. The batch is
+          # already handled then and its job must not be released twice
+          next if yielded
+
+          yielded = true
+          yield
+        # Same as with an error in `#consume`, the DLQ dispatch needs to run within the user `#wrap`
+        # and the error must not reach it. It could abort a transaction with the dispatched message
+        rescue Exception => e
+          failure = e
+          fail_consume(e)
+        end
+
+        raise failure if failure
+        raise Errors::WrapWithoutYieldError, self.class.to_s unless yielded
+      # Same containment rationale as in `#on_consume`. The flow is finished prior to the reporting,
+      # so an error subscriber that raises cannot prevent the retry
+      rescue Exception => e
+        fail_consume(e)
+
+        # `#wrap` itself can also raise after an error from its block
+        report_wrap_error(failure) if failure && !failure.equal?(e)
+
+        # The worker reports those
+        raise unless e.is_a?(StandardError)
+
+        report_wrap_error(e)
+      end
+
+      # @private
+      # @see Base#on_before_consume
+      def on_before_consume
+        @consume_stage = :before_consume
+        super
       end
 
       # Executes the default consumer flow.
@@ -27,6 +83,7 @@ module Karafka
       #   that may not yet kick in when error occurs. That way we pause always on the last processed
       #   message.
       def on_consume
+        @consume_stage = :consume
         handle_consume
       # Containment is intentionally broader than StandardError: any error escaping this method
       # would bypass `#on_after_consume` in the worker, skipping the retry/pause flow entirely.
@@ -57,6 +114,7 @@ module Karafka
       #   flow could fail if it was not able to dispatch the DLQ message. Other "non-user" based
       #   flows do not interact with external systems and their errors are expected to bubble up
       def on_after_consume
+        @consume_stage = :after_consume
         handle_after_consume
       # Same containment rationale as in `#on_consume`: an error escaping this method would skip
       # the retry below and the next successful batch would auto-mark its offsets, committing
@@ -114,6 +172,35 @@ module Karafka
       end
 
       private
+
+      # Runs the stages of the `:consume` flow that did not run because of the given error
+      #
+      # @param error [Exception] error that stopped the flow
+      def fail_consume(error)
+        on_before_consume unless @consume_stage
+
+        if @consume_stage == :before_consume
+          @consume_stage = :consume
+
+          begin
+            coordinator.failure!(self, error)
+          ensure
+            coordinator.decrement(:consume)
+          end
+        end
+
+        on_after_consume if @consume_stage == :consume
+      end
+
+      # @param error [Exception] error that stopped the wrapping flow
+      def report_wrap_error(error)
+        monitor.instrument(
+          "error.occurred",
+          error: error,
+          caller: self,
+          type: "consumer.wrap.error"
+        )
+      end
 
       # Pauses processing on a given offset or consecutive offset for the current topic partition
       #
