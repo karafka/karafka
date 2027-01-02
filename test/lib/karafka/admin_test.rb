@@ -195,6 +195,20 @@ describe_current do
     end
   end
 
+  describe "#isolation_level" do
+    let(:levels) { Karafka::Admin::IsolationLevels }
+    let(:custom_kafka) { { "isolation.level": "read_uncommitted" } }
+
+    it "expect to read committed by default" do
+      assert_equal levels::READ_COMMITTED, described_class.isolation_level
+      assert_equal levels::READ_COMMITTED, described_class.new.isolation_level
+    end
+
+    it "expect an instance to follow its custom kafka" do
+      assert_equal levels::READ_UNCOMMITTED, described_class.new(kafka: custom_kafka).isolation_level
+    end
+  end
+
   describe "#delete_records" do
     let(:specs) { { topic_name => [{ partition: 0, offset: 10 }] } }
 

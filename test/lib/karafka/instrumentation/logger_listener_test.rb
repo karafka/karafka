@@ -868,6 +868,15 @@ describe_current do
       it { assert_includes logs[:error], [log_message] }
     end
 
+    context "when it is an action.execute.error" do
+      let(:type) { "action.execute.error" }
+      let(:log_message) { "Action execution error occurred: #{error}" }
+      let(:error) { StandardError.new.tap { |e| e.set_backtrace(%w[a.rb:1 b.rb:2]) } }
+
+      it { assert_includes logs[:error], [log_message] }
+      it { assert_includes logs[:error], ["a.rb:1\nb.rb:2"] }
+    end
+
     context "when it is a virtual_partitions.partitioner.error" do
       let(:type) { "virtual_partitions.partitioner.error" }
       let(:log_message) { "Virtual partitions partitioner error occurred: #{error}" }

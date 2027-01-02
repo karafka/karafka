@@ -1529,4 +1529,22 @@ describe_current do
 
     # Successful case is tested in integration specs since it requires proper routing setup
   end
+
+  describe "#isolation_level" do
+    it "expect to read committed by default" do
+      assert_equal(Karafka::Admin::IsolationLevels::READ_COMMITTED, described_class.new.isolation_level)
+    end
+
+    it "expect to follow the custom kafka isolation level" do
+      admin = described_class.new(kafka: { "isolation.level": "read_uncommitted" })
+
+      assert_equal(Karafka::Admin::IsolationLevels::READ_UNCOMMITTED, admin.isolation_level)
+    end
+  end
+
+  describe ".isolation_level" do
+    it "expect to read committed by default" do
+      assert_equal(Karafka::Admin::IsolationLevels::READ_COMMITTED, described_class.isolation_level)
+    end
+  end
 end

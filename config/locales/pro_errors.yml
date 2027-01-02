@@ -203,3 +203,12 @@ en:
       start_offset_format: must be a non-negative integer or a time
       end_offset_format: must be nil or a non-negative integer
       required_with_custom_kafka: producer must be provided with a custom kafka configuration
+
+    actions:
+      unknown: is not an argument of this action
+      missing: must be present
+      format: has a wrong type or format
+      range: must be between %{minimum} and %{maximum}
+      minimum: must be %{minimum} or more
+      maximum: must be %{maximum} or less
+      fields: "must be one or more of: %{names}"
