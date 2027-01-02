@@ -90,7 +90,7 @@ module Karafka
           @buffer << Proxy.tombstone(message: message)
         end
 
-        # Forgets confirmed targets of schedules that no longer wait for their tombstone.
+        # Drops the confirmed targets of schedules that stopped waiting for their tombstone.
         # Called once the consumer has loaded its day: a schedule the daily buffer does not
         # hold with the same source offset was cancelled, moved to a later day, skipped after
         # a reload, or its tombstone landed although its delivery report failed. Keeping such
