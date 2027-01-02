@@ -149,7 +149,13 @@ describe_current do
       messages = dispatcher.buffer.dup
       yielded = []
 
-      errors = dispatcher.flush { |keys| yielded << keys }
+      errors = []
+
+      dispatcher.flush do |keys, chunk_errors|
+        yielded << keys unless keys.empty?
+
+        errors.concat(chunk_errors)
+      end
 
       assert_equal [[messages[0]], [messages[1]]], produce_many_sync_calls.map(&:first)
       assert_equal [[key]], yielded
@@ -170,7 +176,13 @@ describe_current do
         messages = dispatcher.buffer.dup
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         assert_equal [[messages]], produce_many_sync_calls
         assert_equal [[key]], yielded
@@ -181,7 +193,7 @@ describe_current do
         producer.stubs(:produce_many_sync).raises("boom")
         yielded = []
 
-        error = assert_raises(RuntimeError) { dispatcher.flush { |keys| yielded << keys } }
+        error = assert_raises(RuntimeError) { dispatcher.flush { |keys, chunk_errors| yielded << keys unless keys.empty? } }
 
         assert_equal "boom", error.message
         assert_empty yielded
@@ -202,7 +214,9 @@ describe_current do
 
       it "expect never to split a message's target from its own tombstone across chunks" do
         yielded = []
-        dispatcher.flush { |keys| yielded << keys }
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+        end
 
         assert_equal [[message1.key], [message2.key]], yielded
       end
@@ -221,7 +235,9 @@ describe_current do
 
       it "yields the keys of each chunk once it is confirmed delivered" do
         yielded = []
-        dispatcher.flush { |keys| yielded << keys }
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+        end
 
         assert_equal [[message1.key], [message2.key]], yielded
       end
@@ -232,7 +248,7 @@ describe_current do
 
         yielded = []
 
-        error = assert_raises(RuntimeError) { dispatcher.flush { |keys| yielded << keys } }
+        error = assert_raises(RuntimeError) { dispatcher.flush { |keys, chunk_errors| yielded << keys unless keys.empty? } }
 
         assert_equal "boom", error.message
 
@@ -265,7 +281,13 @@ describe_current do
       it "expect to produce no tombstones, yield nothing and return the error" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         assert_equal 1, produce_many_sync_calls.size
         assert_empty yielded
@@ -293,7 +315,13 @@ describe_current do
       it "expect to tombstone and yield only the delivered schedule" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         targets, tombstones = produce_many_sync_calls.map(&:first)
 
@@ -318,7 +346,13 @@ describe_current do
       it "expect to tombstone only the target that reached the broker" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         _targets, tombstones = produce_many_sync_calls.map(&:first)
 
@@ -344,7 +378,13 @@ describe_current do
       it "expect to tombstone only the delivered target" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         _targets, tombstones = produce_many_sync_calls.map(&:first)
 
@@ -371,7 +411,13 @@ describe_current do
       it "expect to stop the flush and not dispatch the next chunk" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         assert_equal 1, produce_many_sync_calls.size
         assert_empty yielded
@@ -399,7 +445,13 @@ describe_current do
       it "expect to stop the flush and not dispatch the next chunk" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         assert_equal 1, produce_many_sync_calls.size
         assert_empty yielded
@@ -425,7 +477,13 @@ describe_current do
       it "expect to dispatch the next chunk" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         # Chunk 1 targets (failed), then chunk 2 targets and tombstones
         assert_equal 3, produce_many_sync_calls.size
@@ -447,7 +505,13 @@ describe_current do
       it "expect the next flush to send only the tombstone" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         assert_empty yielded
         assert_equal [delivery_failure], errors
@@ -458,7 +522,11 @@ describe_current do
         produce_many_sync_calls.clear
 
         yielded = []
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+          errors.concat(chunk_errors)
+        end
 
         assert_equal [[message1.key]], yielded
         assert_empty errors
@@ -483,7 +551,13 @@ describe_current do
       it "expect to yield only the key of the confirmed tombstone" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         assert_equal [[message1.key]], yielded
         assert_equal [delivery_failure], errors
@@ -504,7 +578,7 @@ describe_current do
         producer.stubs(:produce_many_sync).returns(nil).then.raises(delivery_failure).then.returns(nil)
 
         # First flush: the target is delivered but its tombstone fails
-        dispatcher.flush { |_keys| nil }
+        dispatcher.flush { |_keys, _errors| nil }
 
         dispatcher << newer
         produce_many_sync_calls.clear
@@ -513,7 +587,13 @@ describe_current do
       it "expect to send the new target" do
         yielded = []
 
-        errors = dispatcher.flush { |keys| yielded << keys }
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+
+          errors.concat(chunk_errors)
+        end
 
         targets, tombstones = produce_many_sync_calls.map(&:first)
 
@@ -523,6 +603,78 @@ describe_current do
         assert_equal [[newer.key]], yielded
         assert_empty errors
       end
+    end
+    context "when the batch fails inline on a message that is not the last" do
+      let(:delivery_failure) { produce_many_error([], Rdkafka::RdkafkaError.new(10)) }
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        # WaterDrop stops at the message it cannot dispatch: no handle for it and nothing
+        # behind it produced. Here the first message is the bad one.
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.returns(nil).then.returns(nil)
+      end
+
+      it "expect to skip the bad message and produce the ones behind it" do
+        yielded = []
+        errors = []
+
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+          errors.concat(chunk_errors)
+        end
+
+        targets_retry, tombstones = produce_many_sync_calls.map(&:first)
+
+        # First attempt held both targets, the retry only the good one, then its tombstone
+        assert_equal 2, targets_retry.size
+        assert_equal 1, tombstones.size
+        assert_equal [[message2.key]], yielded
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    context "when a later chunk raises after an earlier chunk failed" do
+      let(:delivery_failure) do
+        produce_many_error([handle(Rdkafka::RdkafkaError.new(10))], Rdkafka::RdkafkaError.new(10))
+      end
+
+      before do
+        # One message per chunk, so chunk 1 fails and chunk 2 raises
+        Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(2)
+
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.raises("boom")
+      end
+
+      it "expect to report the first chunk's error before the raise propagates" do
+        errors = []
+
+        assert_raises(RuntimeError) do
+          dispatcher.flush do |_keys, chunk_errors|
+            errors.concat(chunk_errors)
+          end
+        end
+
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    it "expect to send the target again when a fully dispatched schedule is flushed again" do
+      # A completed schedule leaves no delivered entry behind, so a schedule re-buffered from
+      # the daily buffer (e.g. on a topic that never reaches EOF) dispatches once more
+      dispatcher.flush { |_keys, _errors| nil }
+
+      produce_many_sync_calls.clear
+      dispatcher << scheduled_message
+      dispatcher.flush { |_keys, _errors| nil }
+
+      assert_equal 2, produce_many_sync_calls.size
     end
   end
 
@@ -558,7 +710,7 @@ describe_current do
 
       producer.stubs(:produce_many_sync).returns(nil).then.raises(delivery_failure)
 
-      dispatcher.flush { |_keys| nil }
+      dispatcher.flush { |_keys, _errors| nil }
     end
 
     it "expect to keep the entry of a schedule still buffered with the same offset" do
@@ -570,7 +722,7 @@ describe_current do
       producer.stubs(:produce_many_sync).returns(nil)
 
       dispatcher << due_message
-      dispatcher.flush { |_keys| nil }
+      dispatcher.flush { |_keys, _errors| nil }
 
       # Only the missing tombstone goes out: the confirmed target is not sent a second time
       assert_equal 1, produce_many_sync_calls.size
@@ -585,7 +737,7 @@ describe_current do
       producer.stubs(:produce_many_sync).returns(nil)
 
       dispatcher << due_message
-      dispatcher.flush { |_keys| nil }
+      dispatcher.flush { |_keys, _errors| nil }
 
       # The schedule is unknown again, so its target goes out once more
       assert_equal 2, produce_many_sync_calls.size
@@ -609,7 +761,7 @@ describe_current do
       producer.stubs(:produce_many_sync).returns(nil)
 
       dispatcher << newer
-      dispatcher.flush { |_keys| nil }
+      dispatcher.flush { |_keys, _errors| nil }
 
       targets, = produce_many_sync_calls.map(&:first)
 

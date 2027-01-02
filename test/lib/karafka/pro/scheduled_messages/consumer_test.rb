@@ -54,7 +54,7 @@ describe_current do
 
     Karafka::Pro::ScheduledMessages::Dispatcher.stubs(:new).returns(dispatcher)
     dispatcher.stubs(:<<).with { |message| dispatched << message }
-    dispatcher.stubs(:flush).yields([]).returns([])
+    dispatcher.stubs(:flush).yields([], [])
     dispatcher.stubs(:evict)
 
     consumer.stubs(:topic).returns(topic)
@@ -180,6 +180,19 @@ describe_current do
   end
 
   describe "#tick" do
+    it "expect the first tick of a new assignment to reload from the earliest offset" do
+      fresh = Karafka::Pro::ScheduledMessages::Consumer.new
+      fresh.stubs(:topic).returns(topic)
+      fresh.stubs(:partition).returns(1)
+      fresh.stubs(:mark_as_consumed).returns(nil)
+      fresh.stubs(:eofed?).returns(false)
+      fresh.initialized
+      # Without a fresh state the first tick would resume from the committed offset and a
+      # schedule that failed to dispatch before the restart would never be re-loaded
+      fresh.expects(:seek).with(:earliest).once
+      fresh.tick
+    end
+
     context "when the dispatcher reports delivery failures" do
       let(:error) { StandardError.new("delivery failed") }
       let(:instrument_calls) { [] }
@@ -198,7 +211,7 @@ describe_current do
       end
 
       it "expect to instrument each error, not raise and still report state" do
-        dispatcher.stubs(:flush).returns([error])
+        dispatcher.stubs(:flush).yields([], [error])
 
         Time.stubs(:now).returns(Time.at(day_end))
         consumer.tick
@@ -218,7 +231,7 @@ describe_current do
       end
 
       it "expect to evict the confirmed keys and not dispatch them again" do
-        dispatcher.stubs(:flush).yields(["key1"]).returns([])
+        dispatcher.stubs(:flush).yields(["key1"], [])
 
         Time.stubs(:now).returns(Time.at(day_end))
         consumer.tick

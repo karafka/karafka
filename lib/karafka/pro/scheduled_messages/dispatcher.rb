@@ -129,11 +129,13 @@ module Karafka
         #
         # @yieldparam [Array<String>] keys of the schedules confirmed dispatched: the whole chunk
         #   with a transactional producer; with a non-transactional one only the schedules whose
-        #   target and tombstone are both confirmed. Yielded after each chunk's confirmations, so
-        #   the caller can evict those keys from the daily buffer incrementally.
-        # @return [Array<WaterDrop::Errors::ProduceManyError>] delivery failures this method
-        #   handled instead of raising: the schedules they concern stay in the daily buffer and
-        #   are retried on the next tick. Always empty with a transactional producer.
+        #   target and tombstone are both confirmed. Yielded after each chunk, so the caller can
+        #   evict those keys from the daily buffer incrementally.
+        # @yieldparam [Array<WaterDrop::Errors::ProduceManyError>] delivery failures this flush
+        #   handled instead of raising, reported for each chunk before the next one runs, so a
+        #   later chunk raising still leaves the earlier failures observable. The schedules they
+        #   concern stay in the daily buffer and are retried on the next tick. Always empty with
+        #   a transactional producer.
         # @raise [Errors::InvalidFlushError] when called without a block, since a caller that
         #   cannot observe per-chunk confirmations cannot evict incrementally and would
         #   reintroduce the whole-flush-or-nothing duplicate-dispatch window this method exists
@@ -142,8 +144,6 @@ module Karafka
           unless block_given?
             raise Errors::InvalidFlushError, "#flush requires a block to report per-chunk confirmations"
           end
-
-          errors = []
 
           until @buffer.empty?
             batch_size = config.flush_batch_size
@@ -163,21 +163,20 @@ module Karafka
             if config.producer.transactional?
               config.producer.produce_many_sync(chunk)
 
-              yield(chunk.each_slice(2).map { |_, tombstone| tombstone[:key] })
+              yield(chunk.each_slice(2).map { |_, tombstone| tombstone[:key] }, [])
 
               next
             end
 
-            chunk_errors = flush_chunk(chunk) { |keys| yield(keys) }
-            errors.concat(chunk_errors)
+            dispatched, chunk_errors = flush_chunk(chunk)
+            yield(dispatched, chunk_errors) unless dispatched.empty? && chunk_errors.empty?
 
             # A delivery timeout means the broker is unreachable or too slow and each further
             # chunk could block for the full delivery timeout, so stop here. What is left in the
-            # buffer stays scheduled and goes out on the next tick.
+            # buffer stays scheduled; while the timeout keeps repeating, later chunks wait until
+            # the broker answers again.
             break if chunk_errors.any? { |error| timed_out?(error) }
           end
-
-          errors
         ensure
           # Whether flush finished normally (buffer already empty here, so this is a no-op) or
           # raised partway through, drop anything left. Those messages are still in the daily
@@ -194,8 +193,8 @@ module Karafka
         # either half leaves it in the daily buffer for the next tick.
         #
         # @param chunk [Array<Hash>] alternating target and tombstone message hashes
-        # @yieldparam [Array<String>] keys of the schedules this chunk confirmed dispatched
-        # @return [Array<WaterDrop::Errors::ProduceManyError>] failures of the two produce calls
+        # @return [Array(Array<String>, Array<WaterDrop::Errors::ProduceManyError>)] the keys of
+        #   the schedules this chunk confirmed dispatched and the failures of its produce calls
         def flush_chunk(chunk)
           errors = []
           targets = []
@@ -213,8 +212,8 @@ module Karafka
             tombstones << [key, offset, tombstone]
           end
 
-          confirmed, error = produce(targets)
-          errors << error if error
+          confirmed, target_errors = produce(targets)
+          errors.concat(target_errors)
 
           # Record before any tombstone goes out: a tombstone may only be produced once its
           # target is confirmed, or a failure between the two calls would lose the schedule
@@ -222,42 +221,66 @@ module Karafka
 
           ready = tombstones.select { |key, offset, _| @delivered[key] == offset }
 
-          confirmed, error = produce(ready)
-          errors << error if error
+          confirmed, tombstone_errors = produce(ready)
+          errors.concat(tombstone_errors)
 
           dispatched = confirmed.map do |key, _, _|
             @delivered.delete(key)
             key
           end
 
-          yield(dispatched) unless dispatched.empty?
-
-          errors
+          [dispatched, errors]
         end
 
         # Produces a batch of messages in a sync way, keeping each message's identity alongside
         # so the caller can tell which entries were confirmed when the batch fails.
         #
+        # When the batch fails before a message is dispatched (an inline rejection, like a
+        # message for a partition that does not exist), that message is skipped and the ones
+        # behind it are produced anyway: the skipped entry stays in the daily buffer and is
+        # retried on the next tick, so it cannot starve the rest of the batch.
+        #
         # @param entries [Array<Array>] one entry per message: [key, source offset, message]
-        # @return [Array(Array, WaterDrop::Errors::ProduceManyError)] the entries confirmed
-        #   delivered and the `ProduceManyError` that failed the batch, nil when there was none
+        # @return [Array(Array, Array<WaterDrop::Errors::ProduceManyError>)] the entries
+        #   confirmed delivered and the errors that failed the attempts, empty when all landed
         def produce(entries)
-          return [[], nil] if entries.empty?
+          confirmed = []
+          errors = []
+          rest = entries
 
-          config.producer.produce_many_sync(entries.map { |_, _, message| message })
+          until rest.empty?
+            begin
+              config.producer.produce_many_sync(rest.map { |_, _, message| message })
+              # A return means every message in the batch reached a final successful delivery
+              # report
+              confirmed.concat(rest)
+              break
+            rescue WaterDrop::Errors::ProduceManyError => e
+              errors << e
 
-          # A return means every message in the batch reached a final successful delivery report
-          [entries, nil]
-        rescue WaterDrop::Errors::ProduceManyError => e
-          # `#dispatched` holds the delivery handles in message order: a shorter prefix when the
-          # batch failed inline, the full set when a delivery report carried the error. Handles
-          # are in final state, except when the wait itself timed out.
-          confirmed = entries.select.with_index do |_, index|
-            handle = e.dispatched[index]
-            handle && !handle.pending? && handle.create_result.error.nil?
+              # `#dispatched` holds the delivery handles in message order: a shorter prefix
+              # when the batch failed inline, the full set when a delivery report carried the
+              # error. Handles are in final state, except when the wait itself timed out.
+              confirmed.concat(
+                rest.select.with_index do |_, index|
+                  handle = e.dispatched[index]
+                  handle && !handle.pending? && handle.create_result.error.nil?
+                end
+              )
+
+              # The broker is unreachable or too slow: producing the rest now could block for
+              # the delivery timeout again, so stop and let the flush decide what to do.
+              break if timed_out?(e)
+
+              # An inline rejection stops WaterDrop before the failing message is dispatched,
+              # so the handle count is the index of the message that never left. Skip it and
+              # try the messages behind it. A failed delivery report means every message was
+              # dispatched: those stay for the next tick, there is nothing to retry here.
+              rest = (e.dispatched.size < rest.size) ? rest[(e.dispatched.size + 1)..] : []
+            end
           end
 
-          [confirmed, e]
+          [confirmed, errors]
         end
 
         # Tells whether a failed produce was stopped by a delivery timeout, as opposed to a

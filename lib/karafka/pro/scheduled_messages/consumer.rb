@@ -52,10 +52,9 @@ module Karafka
           # whose tombstone is not confirmed yet, so a reload does not send them a second time
           @dispatcher = dispatcher_class.new(topic.name, partition)
           clear!
-          # Max epoch is always moving forward with the time. Never backwards, hence we do not
-          # reset it at all.
-          @max_epoch = MaxEpoch.new
-          @state = State.new
+          # A new assignment must load the day from the start of the topic like a reload does,
+          # and `#reload!` only seeks to the earliest while the state is still fresh
+          @state.fresh!
           @reloads = 0
         end
 
@@ -128,24 +127,27 @@ module Karafka
           # key leaves the daily buffer only once its message and its tombstone are both
           # confirmed delivered, so a failure on either half keeps the schedule for the next
           # tick: at-least-once with a non-transactional producer (a target confirmed just
-          # before the process stopped can be sent again) and exactly-once with a transactional
-          # one. Delivery failures the dispatcher handled internally are reported here, not
-          # raised, so one undeliverable schedule does not stop the others from being dispatched.
+          # before the process stopped or the partition moved can be sent again) and
+          # exactly-once with a transactional one. Delivery failures the dispatcher handled
+          # internally are reported here, not raised, so one undeliverable schedule does not
+          # stop the others from being dispatched. A failure WaterDrop raises before producing
+          # (an invalid message, a middleware error) or a broker-wide delivery timeout still
+          # stops the tick and is retried on the next one.
           @daily_buffer.for_dispatch do |message|
             @dispatcher << message
           end
 
-          errors = @dispatcher.flush do |dispatched_keys|
+          @dispatcher.flush do |dispatched_keys, errors|
             dispatched_keys.each { |key| @daily_buffer.delete(key) }
-          end
 
-          errors.each do |error|
-            Karafka.monitor.instrument(
-              "error.occurred",
-              error: error,
-              caller: self,
-              type: "consumer.tick.error"
-            )
+            errors.each do |error|
+              Karafka.monitor.instrument(
+                "error.occurred",
+                error: error,
+                caller: self,
+                type: "consumer.tick.error"
+              )
+            end
           end
 
           @states_reporter.call
@@ -250,6 +252,10 @@ module Karafka
         def clear!
           @daily_buffer = DailyBuffer.new
           @today = Day.new
+          # The reload reads the schedules topic from the beginning like a restart does, so the
+          # max epoch starts over: a schedule that failed to be delivered yesterday must not be
+          # skipped today as too old.
+          @max_epoch = MaxEpoch.new
           @tracker = Tracker.new
           @state = State.new
           @state.loading!
