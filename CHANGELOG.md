@@ -156,6 +156,7 @@
 - [Fix] Retry `destroy_broker` in watermark and offset queries, so they no longer fail at once when the only reachable broker dies mid-request during a cluster outage (e.g. `Admin.read_topic`, the Web UI topic explorer).
 - [Fix] [Pro] A job scheduled for the future in an ActiveJob `perform_all_later` batch now runs at its scheduled time, like a `perform_later` job. A future job with no `scheduled_messages_topic` now fails the whole batch with `Karafka::Errors::InvalidArgumentError`, sending none of its jobs.
 - [Fix] [Pro] Resume a throttled partition once its oldest batch leaves the `throttle` window, instead of pausing for a full `interval` after the latest batch. Batches may be smaller and polls more frequent.
+- [Fix] [Pro] Stop losing messages held back by a filter (e.g. `delay_by`) when user code, such as a `worker.process` subscriber or the consumer `#wrap`, raises before Karafka moves the partition back to them.
 - [Fix] [Pro] Keep the `partition_key` set in a scheduled message envelope when the message has a `partition`, instead of replacing it with that partition. Schedules that set both can now go to another partition, the one a cancel with that `partition_key` reaches.
 
 ## 2.6.1 (2026-08-24)

@@ -14,6 +14,7 @@ module Karafka
           # @return [Eofed]
           def initialize(executor)
             @executor = executor
+            @called = false
             super()
           end
 
@@ -22,9 +23,25 @@ module Karafka
             executor.before_schedule_eofed
           end
 
+          # Releases the job also when user code prevented `#call`. Otherwise the count would stay
+          # above zero, the partition would look active and `#tick` would never run again
+          def wrap(&)
+            super
+          ensure
+            release unless @called
+          end
+
           # Runs the eofed job via an executor.
           def call
+            @called = true
             executor.eofed
+          end
+
+          private
+
+          # Releases the job in the coordinator
+          def release
+            executor.coordinator.decrement(:eofed)
           end
         end
       end
