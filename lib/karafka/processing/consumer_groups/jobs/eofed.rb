@@ -39,6 +39,7 @@ module Karafka
 
           private
 
+          # Releases the job in the coordinator
           def release
             executor.coordinator.decrement(:eofed)
           end

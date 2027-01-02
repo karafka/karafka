@@ -76,11 +76,11 @@ describe_current do
 
     it "expect to release the job and re-raise when user code raised" do
       coordinator.increment(:periodic)
-      executor.stubs(:wrap).raises(StandardError, 'user error')
+      executor.stubs(:wrap).raises(StandardError, "user error")
 
       error = assert_raises(StandardError) { fresh_job.wrap { fresh_job.call } }
 
-      assert_equal 'user error', error.message
+      assert_equal "user error", error.message
       assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:periodic) }
     end
 

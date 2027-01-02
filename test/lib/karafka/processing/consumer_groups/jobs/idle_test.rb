@@ -44,11 +44,11 @@ describe_current do
     end
 
     it "expect to run idle and re-raise when user code raised" do
-      executor.stubs(:wrap).raises(StandardError, 'user error')
+      executor.stubs(:wrap).raises(StandardError, "user error")
 
       error = assert_raises(StandardError) { fresh_job.wrap { fresh_job.call } }
 
-      assert_equal 'user error', error.message
+      assert_equal "user error", error.message
       assert_equal 1, calls.size
     end
 
