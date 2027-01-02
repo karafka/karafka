@@ -30,7 +30,7 @@
 
 # Karafka should be able to dispatch jobs via scheduled messages
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 setup_active_job
 
 draw_routes do

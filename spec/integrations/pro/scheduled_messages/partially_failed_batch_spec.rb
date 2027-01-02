@@ -35,7 +35,7 @@
 # the failing chunk must not stop the later chunks of the same tick, and its retries must not
 # re-dispatch the confirmed ones.
 
-setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error])
+setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error]) { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 # One scheduled message per flush chunk (target + tombstone), so the oversized one sits in a
 # chunk of its own ahead of the good ones

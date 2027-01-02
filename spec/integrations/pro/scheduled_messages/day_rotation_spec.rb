@@ -31,7 +31,7 @@
 # When day ends, we should rotate it and move on
 # Moving on should not trigger a second dispatch of already dispatched or cancelled events
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 class MonitoringConsumer < Karafka::BaseConsumer
   def consume

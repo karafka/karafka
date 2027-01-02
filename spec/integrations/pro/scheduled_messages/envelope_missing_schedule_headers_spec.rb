@@ -31,7 +31,7 @@
 # Schedules with envelope headers missing any of the schedule headers should be rejected before
 # they reach Kafka, while a schedule with complete envelope headers should be dispatched
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 class TrackConsumer < Karafka::BaseConsumer
   def consume

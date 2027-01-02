@@ -31,7 +31,7 @@
 # When there are messages for dispatch but they were already dispatched (tombstone exists),
 # we should not dispatch them again. We should only dispatch the once that were not
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_routes do
   scheduled_messages(DT.topics[0])

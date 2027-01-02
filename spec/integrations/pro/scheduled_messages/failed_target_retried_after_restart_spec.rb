@@ -33,7 +33,9 @@
 # deletes the schedule on the next reload, so the message is never dispatched even after the
 # failure cause is removed. The tombstone may only go out once its target is confirmed.
 
-setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error])
+setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error]) do |config|
+  config.scheduled_messages.group_id = "#{DT.group}-sched"
+end
 
 draw_routes do
   scheduled_messages(DT.topics[0])
@@ -65,7 +67,7 @@ start_karafka_and_wait_until(reset_status: true) do
 end
 
 # Re-setup so we get a fresh producer (the previous one was closed on shutdown)
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 # The scheduled messages dispatcher still points at the closed producer, re-bind it
 Karafka::App.config.scheduled_messages.producer = Karafka.producer
 

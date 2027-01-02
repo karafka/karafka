@@ -34,6 +34,7 @@
 # still go through in the same run.
 
 setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error]) do |config|
+  config.scheduled_messages.group_id = "#{DT.group}-sched"
   config.kafka[:"transactional.id"] = SecureRandom.uuid
 end
 

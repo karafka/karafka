@@ -30,7 +30,7 @@
 
 # When there are no messages at all, we should publish nothing except an empty state
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_routes do
   scheduled_messages(DT.topics[0])

@@ -31,7 +31,7 @@
 # Scheduled messages with past timestamps should be handled gracefully - either
 # executed immediately or properly discarded based on configuration.
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_routes do
   scheduled_messages(DT.topics[0])

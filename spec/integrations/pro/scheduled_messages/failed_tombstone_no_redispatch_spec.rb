@@ -32,7 +32,7 @@
 # must send only the tombstone: the target was confirmed and must not be produced a second
 # time. The middleware raises once on the tombstone, after the target already landed.
 
-setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error])
+setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error]) { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_routes do
   scheduled_messages(DT.topics[0])

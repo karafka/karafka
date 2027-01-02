@@ -34,7 +34,7 @@
 # second chunk (message 1's target), so the first chunk (message 0) is fully confirmed while the
 # second chunk delivers nothing. Message 0 must then be delivered exactly once.
 
-setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error])
+setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error]) { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 # target + tombstone per message => one scheduled message per flush chunk
 Karafka::App.config.scheduled_messages.flush_batch_size = 2

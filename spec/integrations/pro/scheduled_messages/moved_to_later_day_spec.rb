@@ -31,7 +31,7 @@
 # When an already loaded schedule is moved to a later day (same key, new epoch), the old message
 # should not go out and the new one should go out on its day
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 class TrackConsumer < Karafka::BaseConsumer
   def consume

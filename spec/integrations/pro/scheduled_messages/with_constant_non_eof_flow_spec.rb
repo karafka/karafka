@@ -31,7 +31,7 @@
 # When there are constantly published messages, the state should be switched within acceptable time
 # after the messages reach the current time. This should happen even when EOF is not triggered.
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_routes do
   scheduled_messages(DT.topics[0])

@@ -32,6 +32,7 @@
 # for offset reset
 
 setup_karafka do |config|
+  config.scheduled_messages.group_id = "#{DT.group}-sched"
   config.kafka[:"auto.offset.reset"] = "latest"
 end
 

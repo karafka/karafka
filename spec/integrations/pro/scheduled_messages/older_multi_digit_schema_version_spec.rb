@@ -34,7 +34,7 @@
 # versions were compared as strings and such a message was rejected as incompatible, breaking
 # all older scheduled messages after a consumer upgrade past a two-digit schema segment.
 
-setup_karafka(allow_errors: true)
+setup_karafka(allow_errors: true) { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 class Listener
   def on_error_occurred(event)
