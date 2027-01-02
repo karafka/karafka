@@ -83,14 +83,12 @@ describe_current do
   # A ProduceManyError the way WaterDrop raises it: `#cause` is the original failure and
   # `#dispatched` holds the handles of the messages that reached the broker, in message order
   def produce_many_error(handles, cause)
+    raise cause
+  rescue
     begin
-      raise cause
-    rescue StandardError
-      begin
-        raise WaterDrop::Errors::ProduceManyError.new(handles, "produce failed")
-      rescue WaterDrop::Errors::ProduceManyError => e
-        e
-      end
+      raise WaterDrop::Errors::ProduceManyError.new(handles, "produce failed")
+    rescue WaterDrop::Errors::ProduceManyError => e
+      e
     end
   end
 
