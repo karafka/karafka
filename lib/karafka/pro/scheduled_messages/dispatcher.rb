@@ -97,7 +97,7 @@ module Karafka
         # entries would grow this dispatcher's memory without a bound on a long assignment.
         #
         # @param buffer [DailyBuffer] daily buffer with the schedules loaded for today
-        def prune(buffer)
+        def evict(buffer)
           @delivered.keep_if { |key, offset| buffer.offset(key).to_s == offset }
         end
 

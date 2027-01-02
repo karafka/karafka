@@ -55,7 +55,7 @@ describe_current do
     Karafka::Pro::ScheduledMessages::Dispatcher.stubs(:new).returns(dispatcher)
     dispatcher.stubs(:<<).with { |message| dispatched << message }
     dispatcher.stubs(:flush).yields([]).returns([])
-    dispatcher.stubs(:prune)
+    dispatcher.stubs(:evict)
 
     consumer.stubs(:topic).returns(topic)
     consumer.stubs(:partition).returns(1)
@@ -247,15 +247,15 @@ describe_current do
   end
 
   describe "#eofed" do
-    it "expect to prune the dispatcher with the loaded daily buffer" do
-      pruned = []
-      dispatcher.stubs(:prune).with { |buffer| pruned << buffer }
+    it "expect to evict from the dispatcher once the day is loaded" do
+      evicted = []
+      dispatcher.stubs(:evict).with { |buffer| evicted << buffer }
 
       consume(schedule(10, "key1", today))
       consumer.eofed
 
-      assert_equal 1, pruned.size
-      assert_instance_of Karafka::Pro::ScheduledMessages::DailyBuffer, pruned.first
+      assert_equal 1, evicted.size
+      assert_instance_of Karafka::Pro::ScheduledMessages::DailyBuffer, evicted.first
     end
   end
 end

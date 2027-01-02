@@ -526,7 +526,7 @@ describe_current do
     end
   end
 
-  describe "#prune" do
+  describe "#evict" do
     let(:daily_buffer) { Karafka::Pro::ScheduledMessages::DailyBuffer.new }
 
     let(:due_headers) do
@@ -564,7 +564,7 @@ describe_current do
     it "expect to keep the entry of a schedule still buffered with the same offset" do
       daily_buffer << due_message
 
-      dispatcher.prune(daily_buffer)
+      dispatcher.evict(daily_buffer)
 
       produce_many_sync_calls.clear
       producer.stubs(:produce_many_sync).returns(nil)
@@ -579,7 +579,7 @@ describe_current do
     end
 
     it "expect to drop the entry of a schedule no longer buffered" do
-      dispatcher.prune(daily_buffer)
+      dispatcher.evict(daily_buffer)
 
       produce_many_sync_calls.clear
       producer.stubs(:produce_many_sync).returns(nil)
@@ -603,7 +603,7 @@ describe_current do
 
       daily_buffer << newer
 
-      dispatcher.prune(daily_buffer)
+      dispatcher.evict(daily_buffer)
 
       produce_many_sync_calls.clear
       producer.stubs(:produce_many_sync).returns(nil)

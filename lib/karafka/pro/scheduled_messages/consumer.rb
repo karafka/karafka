@@ -239,7 +239,7 @@ module Karafka
           # Only schedules still held by the daily buffer can still be waiting for their
           # tombstone. Forget the confirmed targets of everything else, so the dispatcher
           # does not remember them without a bound on a long assignment.
-          @dispatcher.prune(@daily_buffer)
+          @dispatcher.evict(@daily_buffer)
           tags.add(:state, @state.to_s)
           @states_reporter.call!
         end
