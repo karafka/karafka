@@ -61,4 +61,54 @@ describe_current do
       assert_equal 1, before_schedule_periodic_calls.size
     end
   end
+
+  describe "#wrap" do
+    let(:fresh_job) { described_class.new(executor) }
+    let(:coordinator) { executor.coordinator }
+
+    it "expect to release the job when user code prevented the call" do
+      coordinator.increment(:periodic)
+      executor.stubs(:wrap)
+      fresh_job.wrap { fresh_job.call }
+
+      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:periodic) }
+    end
+
+    it "expect to release the job and re-raise when user code raised" do
+      coordinator.increment(:periodic)
+      executor.stubs(:wrap).raises(StandardError, 'user error')
+
+      error = assert_raises(StandardError) { fresh_job.wrap { fresh_job.call } }
+
+      assert_equal 'user error', error.message
+      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:periodic) }
+    end
+
+    it "expect to release the job and re-raise a non-standard error raised by user code" do
+      coordinator.increment(:periodic)
+      executor.stubs(:wrap).raises(NotImplementedError)
+
+      assert_raises(NotImplementedError) { fresh_job.wrap { fresh_job.call } }
+
+      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:periodic) }
+    end
+
+    it "expect not to release the job when the call did run" do
+      coordinator.increment(:periodic)
+      executor.stubs(:wrap).yields
+      fresh_job.wrap { fresh_job.call }
+
+      assert_equal 0, coordinator.decrement(:periodic)
+    end
+
+    it "expect not to release the job again when the call ran and raised" do
+      coordinator.increment(:periodic)
+      executor.stubs(:wrap).yields
+      executor.stubs(:periodic).raises(NotImplementedError)
+
+      assert_raises(NotImplementedError) { fresh_job.wrap { fresh_job.call } }
+
+      assert_equal 0, coordinator.decrement(:periodic)
+    end
+  end
 end

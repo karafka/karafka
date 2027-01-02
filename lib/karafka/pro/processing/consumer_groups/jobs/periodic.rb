@@ -43,6 +43,7 @@ module Karafka
             #   is suppose to run a given job
             def initialize(executor)
               @executor = executor
+              @called = false
               super()
             end
 
@@ -51,8 +52,17 @@ module Karafka
               executor.before_schedule_periodic
             end
 
+            # Releases the job also when user code prevented `#call`. Otherwise the count would stay
+            # above zero, the partition would look active and never `#tick` again
+            def wrap(&)
+              super
+            ensure
+              executor.coordinator.decrement(:periodic) unless @called
+            end
+
             # Runs the executor periodic action
             def call
+              @called = true
               executor.periodic
             end
           end
