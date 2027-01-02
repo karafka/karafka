@@ -158,6 +158,7 @@
 - [Fix] [Pro] Resume a throttled partition once its oldest batch leaves the `throttle` window, instead of pausing for a full `interval` after the latest batch. Batches may be smaller and polls more frequent.
 - [Fix] [Pro] Stop losing messages held back by a filter (e.g. `delay_by`) when user code, such as a `worker.process` subscriber or the consumer `#wrap`, raises before Karafka moves the partition back to them.
 - [Fix] [Pro] Keep the `partition_key` set in a scheduled message envelope when the message has a `partition`, instead of replacing it with that partition. Schedules that set both can now go to another partition, the one a cancel with that `partition_key` reaches.
+- [Fix] [Pro] Stop losing a scheduled message when its delivery fails with a non-transactional producer. It is now retried until delivered or cancelled.
 
 ## 2.6.1 (2026-08-24)
 - **[Feature]** [Pro] Add an opt-in envelope encryption mode for Messages At Rest (`config.encryption.mode = :envelope`, requires openssl `>= 3.0`) without the RSA payload size limit. Upgrade all consuming processes before enabling.
