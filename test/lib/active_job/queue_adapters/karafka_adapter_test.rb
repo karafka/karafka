@@ -39,4 +39,12 @@ describe_current do
   describe ".enqueue_after_transaction_commit?" do
     it { assert_same true, adapter.enqueue_after_transaction_commit? }
   end
+
+  describe "#stopping?" do
+    it "expect to accept the job, which Rails 8.2 passes" do
+      Karafka::App.stubs(:done?).returns(true)
+
+      assert_same true, adapter.stopping?(job)
+    end
+  end
 end
