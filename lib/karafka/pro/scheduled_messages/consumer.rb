@@ -51,6 +51,8 @@ module Karafka
           # Built once per assignment, not per day reload: it tracks targets confirmed delivered
           # whose tombstone is not confirmed yet, so a reload does not send them a second time
           @dispatcher = dispatcher_class.new(topic.name, partition)
+          @daily_buffer = DailyBuffer.new
+          @max_epoch = MaxEpoch.new
           clear!
           # A new assignment must load the day from the start of the topic like a reload does,
           # and `#reload!` only seeks to the earliest while the state is still fresh
@@ -250,12 +252,14 @@ module Karafka
         # The dispatcher is not reset: it keeps the targets confirmed delivered whose tombstone
         # is not confirmed yet, so a day reload does not send them a second time.
         def clear!
+          # The max epoch lets the reload skip the schedules already dispatched instead of loading
+          # all of them into memory. It starts over only when it would also skip a schedule that
+          # still waits for its dispatch.
+          oldest_epoch = @daily_buffer.oldest_epoch
+          @max_epoch = MaxEpoch.new if oldest_epoch && oldest_epoch < @max_epoch.to_i
+
           @daily_buffer = DailyBuffer.new
           @today = Day.new
-          # The reload reads the schedules topic from the beginning like a restart does, so the
-          # max epoch starts over: a schedule that failed to be delivered yesterday must not be
-          # skipped today as too old.
-          @max_epoch = MaxEpoch.new
           @tracker = Tracker.new
           @state = State.new
           @state.loading!

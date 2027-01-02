@@ -606,33 +606,212 @@ describe_current do
     end
 
     context "when the batch fails inline on a message that is not the last" do
-      let(:delivery_failure) { produce_many_error([], Rdkafka::RdkafkaError.new(10)) }
+      let(:messages) do
+        Array.new(5) do |i|
+          create(
+            :messages_message,
+            topic: topic,
+            partition: partition,
+            raw_key: "k#{i}",
+            raw_headers: raw_headers,
+            offset: 10 + i
+          )
+        end
+      end
+
+      let(:rejection) { Rdkafka::RdkafkaError.new(-190) }
+      let(:too_large) { Rdkafka::RdkafkaError.new(10) }
+      let(:timeout) { Rdkafka::AbstractHandle::WaitTimeoutError.new("timed out") }
+      let(:delivery_failure) { produce_many_error([handle], rejection) }
+      # Order of the dispatches and waits that follow the failed batch
+      let(:events) { [] }
+      let(:yielded) { [] }
+      let(:errors) { [] }
+
+      before do
+        dispatcher.buffer.clear
+        messages.each { |message| dispatcher << message }
+
+        # The first message is delivered and the second one rejected, so the last three are skipped
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.returns(nil)
+      end
+
+      # Sets what `#produce_async` does for each skipped message: an error raised on the dispatch
+      # or a handle
+      def skipped_outcomes(*outcomes)
+        expectation = producer.stubs(:produce_async)
+        expectation.with { |message| events << [:dispatch, message[:headers]["schedule_source_key"]] }
+        outcomes.each_with_index do |outcome, i|
+          expectation = expectation.then if i.positive?
+          expectation = outcome.is_a?(Exception) ? expectation.raises(outcome) : expectation.returns(outcome)
+        end
+      end
+
+      # A handle of a skipped message, `#wait` raises the error if given
+      def skipped_handle(error = nil)
+        stub.tap do |result|
+          expectation = result.stubs(:wait).with { |args| events << [:wait, args[:max_wait_timeout_ms]] }
+          expectation.raises(error) if error
+        end
+      end
+
+      def flush
+        dispatcher.flush do |keys, chunk_errors|
+          yielded << keys unless keys.empty?
+          errors.concat(chunk_errors)
+        end
+      end
+
+      def tombstone_keys
+        produce_many_sync_calls.last.first.map { |message| message[:key] }
+      end
+
+      # A ProduceError the way WaterDrop raises it, with the original failure as the `#cause`
+      def produce_error(cause)
+        raise cause
+      rescue
+        begin
+          raise WaterDrop::Errors::ProduceError, "produce failed"
+        rescue WaterDrop::Errors::ProduceError => e
+          e
+        end
+      end
+
+      it "expect to dispatch all the skipped messages before waiting for any of them" do
+        skipped_outcomes(skipped_handle, skipped_handle, skipped_handle)
+        flush
+
+        wait = [:wait, producer.config.max_wait_timeout]
+
+        assert_equal [[:dispatch, "k2"], [:dispatch, "k3"], [:dispatch, "k4"], wait, wait, wait], events
+        assert_equal [%w[k0 k2 k3 k4]], yielded
+        assert_equal [delivery_failure], errors
+      end
+
+      it "expect not to repeat the batch for each further rejected message" do
+        rejected = Array.new(2) { produce_error(rejection) }
+        skipped_outcomes(rejected[0], rejected[1], skipped_handle)
+        flush
+
+        # One batch of the targets and one of the tombstones
+        assert_equal 2, produce_many_sync_calls.size
+        assert_equal 1, events.count { |type, _| type == :wait }
+        assert_equal %w[k0 k4], tombstone_keys
+        assert_equal [%w[k0 k4]], yielded
+        assert_equal [delivery_failure, *rejected], errors
+      end
+
+      it "expect to keep the schedule of a skipped message that is not delivered" do
+        skipped_outcomes(skipped_handle, skipped_handle(too_large), skipped_handle)
+        flush
+
+        assert_equal %w[k0 k2 k4], tombstone_keys
+        assert_equal [%w[k0 k2 k4]], yielded
+        assert_equal [delivery_failure, too_large], errors
+      end
+
+      it "expect to keep track of the messages in flight when a dispatch raises other error" do
+        broken = StandardError.new("middleware")
+        skipped_outcomes(skipped_handle, broken, skipped_handle)
+        flush
+
+        assert_equal [%w[k0 k2 k4]], yielded
+        assert_equal [delivery_failure, broken], errors
+      end
+
+      it "expect to wait the full time only once when the delivery wait times out" do
+        skipped_outcomes(skipped_handle(timeout), skipped_handle, skipped_handle)
+        flush
+
+        waits = events.last(3).map(&:last)
+
+        assert_equal [producer.config.max_wait_timeout, 0, 0], waits
+        assert_equal [%w[k0 k3 k4]], yielded
+        assert_equal [delivery_failure, timeout], errors
+      end
+
+      it "expect to stop dispatching when the producer queue stays full" do
+        full = produce_error(Rdkafka::RdkafkaError.new(-184))
+        skipped_outcomes(skipped_handle, full, skipped_handle)
+        flush
+
+        assert_equal [[:dispatch, "k2"], [:dispatch, "k3"]], events.first(2)
+        assert_equal [%w[k0 k2]], yielded
+        assert_equal [delivery_failure, full], errors
+      end
+
+      it "expect not to dispatch the next chunk after a skipped message times out" do
+        # All the five schedules of this chunk, so the sixth one is in the next chunk
+        Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(10)
+        dispatcher << scheduled_message
+
+        skipped_outcomes(skipped_handle, skipped_handle, skipped_handle(timeout))
+        flush
+
+        assert_equal 2, produce_many_sync_calls.size
+        assert_equal [%w[k0 k2 k3]], yielded
+      end
+
+      context "when the batch itself timed out" do
+        let(:delivery_failure) { produce_many_error([pending_handle], timeout) }
+
+        it "expect not to dispatch the skipped messages" do
+          skipped_outcomes(skipped_handle, skipped_handle, skipped_handle)
+          flush
+
+          assert_empty events
+          assert_empty yielded
+          assert_equal [delivery_failure], errors
+        end
+      end
+    end
+
+    context "when the delivery wait of a tombstone times out" do
+      let(:delivery_failure) { produce_many_error([pending_handle], Rdkafka::AbstractHandle::WaitTimeoutError.new) }
+
+      before do
+        # One message per chunk, so there is a next chunk that must not run
+        Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(2)
+
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).returns(nil).then.raises(delivery_failure).then.returns(nil)
+      end
+
+      it "expect not to dispatch the next chunk" do
+        errors = []
+        dispatcher.flush { |_keys, chunk_errors| errors.concat(chunk_errors) }
+
+        assert_equal 2, produce_many_sync_calls.size
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    context "when the tombstones raise after some targets failed" do
+      let(:delivery_failure) do
+        produce_many_error(
+          [handle, handle(Rdkafka::RdkafkaError.new(10))],
+          Rdkafka::RdkafkaError.new(10)
+        )
+      end
 
       before do
         dispatcher.buffer.clear
         dispatcher << message1
         dispatcher << message2
 
-        # WaterDrop stops at the message it cannot dispatch: no handle for it and nothing
-        # behind it produced. Here the first message is the bad one.
-        producer.stubs(:produce_many_sync).raises(delivery_failure).then.returns(nil).then.returns(nil)
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.raises("boom")
       end
 
-      it "expect to skip the bad message and produce the ones behind it" do
-        yielded = []
+      it "expect to report the target failure before the raise propagates" do
         errors = []
 
-        dispatcher.flush do |keys, chunk_errors|
-          yielded << keys unless keys.empty?
-          errors.concat(chunk_errors)
+        assert_raises(RuntimeError) do
+          dispatcher.flush { |_keys, chunk_errors| errors.concat(chunk_errors) }
         end
 
-        targets_retry, tombstones = produce_many_sync_calls.map(&:first)
-
-        # First attempt held both targets, the retry only the good one, then its tombstone
-        assert_equal 2, targets_retry.size
-        assert_equal 1, tombstones.size
-        assert_equal [[message2.key]], yielded
         assert_equal [delivery_failure], errors
       end
     end

@@ -257,6 +257,44 @@ describe_current do
         assert_empty builds
       end
     end
+
+    context "when the day reloads after later schedules were dispatched" do
+      let(:old) { now.to_i - 7_200 }
+      let(:loaded) { [] }
+
+      # Reads the topic again on the next day and returns the keys loaded for it
+      def reload(*messages)
+        Time.stubs(:now).returns(Time.at(day_end + 1))
+        consumer.tick
+        dispatcher.stubs(:evict).with { |buffer| buffer.for_dispatch { |message| loaded << message.key } }
+        consume(*messages)
+        consumer.eofed
+        loaded.uniq
+      end
+
+      it "expect not to load the already dispatched schedules" do
+        consume(schedule(10, "key1", old), tombstone(11, "key1", old), tombstone(12, "key2", now.to_i))
+        consumer.eofed
+
+        # Without the tombstone of key1, as the schedule must be skipped before it is read
+        assert_equal [], reload(schedule(10, "key1", old))
+      end
+
+      it "expect not to load them when a recent schedule still waits for its dispatch" do
+        consume(schedule(10, "key1", old), tombstone(11, "key1", old))
+        consume(schedule(12, "key2", now.to_i), tombstone(13, "key3", now.to_i))
+        consumer.eofed
+
+        assert_equal %w[key2], reload(schedule(10, "key1", old), schedule(12, "key2", now.to_i))
+      end
+
+      it "expect to load a schedule that still waits for its dispatch" do
+        consume(schedule(10, "key1", old), tombstone(12, "key2", now.to_i))
+        consumer.eofed
+
+        assert_equal %w[key1], reload(schedule(10, "key1", old))
+      end
+    end
   end
 
   describe "#eofed" do

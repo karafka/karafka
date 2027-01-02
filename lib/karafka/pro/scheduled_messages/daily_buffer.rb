@@ -108,6 +108,11 @@ module Karafka
           _, message = @accu[key]
           message&.offset
         end
+
+        # @return [Integer, nil] lowest epoch of the buffered schedules or nil when there are none
+        def oldest_epoch
+          @accu.each_value.min_by(&:first)&.first
+        end
       end
     end
   end

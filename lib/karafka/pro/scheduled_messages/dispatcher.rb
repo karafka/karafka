@@ -129,13 +129,12 @@ module Karafka
         #
         # @yieldparam [Array<String>] keys of the schedules confirmed dispatched: the whole chunk
         #   with a transactional producer; with a non-transactional one only the schedules whose
-        #   target and tombstone are both confirmed. Yielded after each chunk, so the caller can
-        #   evict those keys from the daily buffer incrementally.
-        # @yieldparam [Array<WaterDrop::Errors::ProduceManyError>] delivery failures this flush
-        #   handled instead of raising, reported for each chunk before the next one runs, so a
-        #   later chunk raising still leaves the earlier failures observable. The schedules they
-        #   concern stay in the daily buffer and are retried on the next tick. Always empty with
-        #   a transactional producer.
+        #   target and tombstone are both confirmed. Yielded as soon as they are known, so the
+        #   caller can evict those keys from the daily buffer incrementally.
+        # @yieldparam [Array<StandardError>] delivery failures this flush handled instead of
+        #   raising, reported before anything else is produced, so a later raise still leaves the
+        #   earlier failures observable. The schedules they concern stay in the daily buffer and
+        #   are retried on the next tick. Always empty with a transactional producer.
         # @raise [Errors::InvalidFlushError] when called without a block, since a caller that
         #   cannot observe per-chunk confirmations cannot evict incrementally and would
         #   reintroduce the whole-flush-or-nothing duplicate-dispatch window this method exists
@@ -168,14 +167,13 @@ module Karafka
               next
             end
 
-            dispatched, chunk_errors = flush_chunk(chunk)
-            yield(dispatched, chunk_errors) unless dispatched.empty? && chunk_errors.empty?
+            errors = flush_chunk(chunk) { |keys, failures| yield(keys, failures) }
 
             # A delivery timeout means the broker is unreachable or too slow and each further
             # chunk could block for the full delivery timeout, so stop here. What is left in the
             # buffer stays scheduled; while the timeout keeps repeating, later chunks wait until
             # the broker answers again.
-            break if chunk_errors.any? { |error| timed_out?(error) }
+            break if errors.any? { |error| timed_out?(error) }
           end
         ensure
           # Whether flush finished normally (buffer already empty here, so this is a no-op) or
@@ -193,10 +191,10 @@ module Karafka
         # either half leaves it in the daily buffer for the next tick.
         #
         # @param chunk [Array<Hash>] alternating target and tombstone message hashes
-        # @return [Array(Array<String>, Array<WaterDrop::Errors::ProduceManyError>)] the keys of
-        #   the schedules this chunk confirmed dispatched and the failures of its produce calls
+        # @yieldparam [Array<String>] keys of the schedules confirmed dispatched
+        # @yieldparam [Array<StandardError>] failures of the produce calls
+        # @return [Array<StandardError>] all the failures of this chunk
         def flush_chunk(chunk)
-          errors = []
           targets = []
           tombstones = []
 
@@ -213,87 +211,107 @@ module Karafka
           end
 
           confirmed, target_errors = produce(targets)
-          errors.concat(target_errors)
 
           # Record before any tombstone goes out: a tombstone may only be produced once its
           # target is confirmed, or a failure between the two calls would lose the schedule
           confirmed.each { |key, offset, _| @delivered[key] = offset }
 
+          yield([], target_errors) unless target_errors.empty?
+
           ready = tombstones.select { |key, offset, _| @delivered[key] == offset }
 
           confirmed, tombstone_errors = produce(ready)
-          errors.concat(tombstone_errors)
 
           dispatched = confirmed.map do |key, _, _|
             @delivered.delete(key)
             key
           end
 
-          [dispatched, errors]
+          yield(dispatched, tombstone_errors) unless dispatched.empty? && tombstone_errors.empty?
+
+          target_errors + tombstone_errors
         end
 
         # Produces a batch of messages in a sync way, keeping each message's identity alongside
         # so the caller can tell which entries were confirmed when the batch fails.
         #
-        # When the batch fails before a message is dispatched (an inline rejection, like a
-        # message for a partition that does not exist), that message is skipped and the ones
-        # behind it are produced anyway: the skipped entry stays in the daily buffer and is
-        # retried on the next tick, so it cannot starve the rest of the batch.
+        # When WaterDrop rejects a message before dispatching it (like one for a partition that
+        # does not exist), it also skips all the messages behind it. Those are produced anyway,
+        # so a schedule that can never be delivered does not starve the others.
         #
         # @param entries [Array<Array>] one entry per message: [key, source offset, message]
-        # @return [Array(Array, Array<WaterDrop::Errors::ProduceManyError>)] the entries
-        #   confirmed delivered and the errors that failed the attempts, empty when all landed
+        # @return [Array(Array<Array>, Array<StandardError>)] the entries confirmed delivered and
+        #   the failures
         def produce(entries)
+          return [[], []] if entries.empty?
+
+          config.producer.produce_many_sync(entries.map(&:last))
+
+          [entries, []]
+        rescue WaterDrop::Errors::ProduceManyError => e
+          # `#dispatched` holds the delivery handles in message order and ends before the message
+          # that was rejected. Handles are in final state, unless the wait itself timed out.
+          confirmed = entries.zip(e.dispatched).filter_map do |entry, handle|
+            entry if handle && !handle.pending? && handle.create_result.error.nil?
+          end
+
+          return [confirmed, [e]] if timed_out?(e)
+
+          skipped_confirmed, skipped_errors = produce_skipped(entries.drop(e.dispatched.size + 1))
+
+          [confirmed + skipped_confirmed, [e, *skipped_errors]]
+        end
+
+        # Produces the messages WaterDrop skipped because of a rejected one. They are dispatched
+        # one by one and awaited together: repeating the batch would cost a full wait for each
+        # further rejected message.
+        #
+        # @param entries [Array<Array>] one entry per message: [key, source offset, message]
+        # @return [Array(Array<Array>, Array<StandardError>)] the entries confirmed delivered and
+        #   the failures
+        def produce_skipped(entries)
+          producer = config.producer
           confirmed = []
           errors = []
-          rest = entries
+          handles = []
 
-          until rest.empty?
-            begin
-              config.producer.produce_many_sync(rest.map { |_, _, message| message })
-              # A return means every message in the batch reached a final successful delivery
-              # report
-              confirmed.concat(rest)
-              break
-            rescue WaterDrop::Errors::ProduceManyError => e
-              errors << e
+          entries.each do |entry|
+            handles << [entry, producer.produce_async(entry.last)]
+          rescue => e
+            # Any error is collected, as raising would lose track of the messages already in flight
+            errors << e
 
-              # `#dispatched` holds the delivery handles in message order: a shorter prefix
-              # when the batch failed inline, the full set when a delivery report carried the
-              # error. Handles are in final state, except when the wait itself timed out.
-              confirmed.concat(
-                rest.select.with_index do |_, index|
-                  handle = e.dispatched[index]
-                  handle && !handle.pending? && handle.create_result.error.nil?
-                end
-              )
+            break if timed_out?(e)
+          end
 
-              # The broker is unreachable or too slow: producing the rest now could block for
-              # the delivery timeout again, so stop and let the flush decide what to do.
-              break if timed_out?(e)
+          wait_timeout = producer.config.max_wait_timeout
 
-              # An inline rejection stops WaterDrop before the failing message is dispatched,
-              # so the handle count is the index of the message that never left. Skip it and
-              # try the messages behind it. A failed delivery report means every message was
-              # dispatched: those stay for the next tick, there is nothing to retry here.
-              rest = (e.dispatched.size < rest.size) ? rest[(e.dispatched.size + 1)..] : []
-            end
+          handles.each do |entry, handle|
+            handle.wait(max_wait_timeout_ms: wait_timeout)
+            confirmed << entry
+          rescue Rdkafka::AbstractHandle::WaitTimeoutError => e
+            errors << e
+            # The other messages had the same time to be delivered, so do not wait for them again
+            wait_timeout = 0
+          rescue Rdkafka::RdkafkaError => e
+            errors << e
           end
 
           [confirmed, errors]
         end
 
-        # Tells whether a failed produce was stopped by a delivery timeout, as opposed to a
-        # per-message rejection that does not slow down the following batches.
+        # Tells whether a failure means that the broker is unreachable or too slow, as opposed to
+        # a per-message rejection that does not slow down the following messages.
         #
-        # @param error [WaterDrop::Errors::ProduceManyError]
+        # @param error [StandardError]
         # @return [Boolean]
         def timed_out?(error)
-          cause = error.cause
+          [error, error.cause].any? do |failure|
+            next true if failure.is_a?(Rdkafka::AbstractHandle::WaitTimeoutError)
 
-          return true if cause.is_a?(Rdkafka::AbstractHandle::WaitTimeoutError)
-
-          cause.respond_to?(:code) && cause.code == :msg_timed_out
+            # WaterDrop waits for space in a full queue before it gives up
+            failure.is_a?(Rdkafka::RdkafkaError) && %i[msg_timed_out queue_full].include?(failure.code)
+          end
         end
 
         # @return [Karafka::Core::Configurable::Node] scheduled messages config node

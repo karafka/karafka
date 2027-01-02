@@ -28,10 +28,10 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# One undeliverable schedule must not starve the schedules behind it. A schedule targeting a
+# Undeliverable schedules must not starve the schedules behind them. A schedule targeting a
 # partition that does not exist is rejected by WaterDrop before that message is dispatched, so
-# the rest of the batch never leaves. The dispatcher must skip the rejected entry and produce
-# the ones behind it; the rejected one stays in the daily buffer and is retried on every tick.
+# the rest of the batch never leaves. The dispatcher must skip the rejected entries and produce
+# the ones behind them; the rejected ones stay in the daily buffer and are retried on every tick.
 
 setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error]) do |config|
   config.scheduled_messages.group_id = "#{DT.group}-sched"
@@ -40,7 +40,7 @@ end
 draw_routes do
   scheduled_messages(DT.topics[0])
 
-  # 1-partition target topic: partition 7 used by the bad schedule below does not exist
+  # 1-partition target topic: partition 7 used by the bad schedules below does not exist
   topic DT.topics[1] do
     active(false)
     config(partitions: 1)
@@ -52,12 +52,15 @@ Karafka.producer.produce_sync(topic: DT.topics[1], payload: "warm", key: "warm")
 
 now = Time.now.to_i
 
-# The bad schedule is the oldest, so it is always first in the dispatch batch
+# One bad schedule is the oldest, so it is always first in the dispatch batch, and the other one
+# is between the good ones
 schedules = [[{ topic: DT.topics[1], key: "bad", payload: "x", partition: 7 }, now - 10]]
 
 Array.new(3) do |i|
   schedules << [{ topic: DT.topics[1], key: "good#{i}", payload: "g" }, now - 5 + i]
 end
+
+schedules << [{ topic: DT.topics[1], key: "bad2", payload: "x", partition: 7 }, now - 4]
 
 Karafka.producer.produce_many_sync(
   schedules.map do |message, epoch|
@@ -79,5 +82,5 @@ keys = Karafka::Admin.read_topic(DT.topics[1], 0, 100).map(&:key)
 assert_equal(
   %w[good0 good1 good2 warm],
   keys.sort,
-  "the undeliverable schedule blocked the ones behind it"
+  "the undeliverable schedules blocked the ones behind them"
 )

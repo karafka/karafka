@@ -60,6 +60,10 @@ class DayReloadProducer
     false
   end
 
+  def config
+    Karafka.producer.config
+  end
+
   def produce_async(*)
     nil
   end
@@ -92,9 +96,8 @@ class DayReloadProducer
   end
 end
 
-# A schedule that failed to dispatch on the old day must still go out on the new one: the
-# reload reads the schedules topic from the beginning like a restart does, so the max epoch
-# that skips already-dispatched-old schedules must start over with it.
+# A schedule that failed to dispatch on the old day must still go out on the new one, although
+# the later schedules dispatched in the meantime raised the max epoch above it.
 describe Karafka::Pro::ScheduledMessages::Consumer do
   let(:start) { Time.utc(2026, 1, 15, 20) }
   let(:midnight) { Time.utc(2026, 1, 16, 0, 1) }
