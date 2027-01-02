@@ -16,9 +16,8 @@ module Karafka
         # * every expected subscription group has emitted at least one
         #   `connection.listener.fetch_loop` - a Karafka process runs one listener thread per
         #   subscription group, each emitting its own fetch loop, so waiting for all expected
-        #   groups reports Ready only once each of them has started polling. Expected means every
-        #   active group, except that with Pro dynamic multiplexing a multiplexed family
-        #   contributes only its boot set, because its other groups start only on an upscale; and
+        #   groups reports Ready only once each of them has started polling. Expected are the
+        #   subscription groups whose listeners were active when this set was first resolved; and
         # * the process is not in a `done?` state (`quieting`, `quiet`, `stopping`, `stopped` or
         #   `terminated`).
         #
@@ -65,8 +64,8 @@ module Karafka
             # every poll/probe, is logged once instead of on every tick.
             @discovery_error_reported = false
             # Memoized expected subscription-group id set, resolved lazily on first successful
-            # discovery. Routing is final once drawn, so caching it lets probes/polls after that
-            # skip the repeated `Karafka::App.subscription_groups` lookup and Set rebuild.
+            # discovery. Kept as first resolved, so connections scaled up or down later do not
+            # change what readiness waits for.
             @expected_group_ids = nil
             # Holds a single healthy? snapshot for the duration of a #status_body call so the HTTP
             # status code and the body's `ready` field agree; nil at all other times.
@@ -87,11 +86,10 @@ module Karafka
 
           # Record that a subscription group has polled. This runs on every poll iteration (the hot
           # path), so it is kept deliberately cheap: it only tracks the polled group id and does
-          # *not* evaluate the readiness gate here (which would call
-          # `Karafka::App.subscription_groups` and rebuild the expected set on every tick until
-          # latched). Latching of `@all_groups_polled` happens lazily the next time the probe calls
-          # `#healthy?` / `#status_body` - the only places the gate is actually observed - so moving
-          # it off the poll loop changes nothing an external caller can see.
+          # *not* evaluate the readiness gate here. Latching of `@all_groups_polled` happens lazily
+          # the next time the probe calls `#healthy?` / `#status_body` - the only places the gate is
+          # actually observed - so moving it off the poll loop changes nothing an external caller
+          # can see.
           # @param event [Karafka::Core::Monitoring::Event] carries the `:subscription_group`
           def on_connection_listener_fetch_loop(event)
             group_id = event[:subscription_group]&.id
@@ -138,7 +136,7 @@ module Karafka
 
             expected = expected_group_ids
 
-            # Expected set not determinable (routes not drawn yet, or a discovery error): live
+            # Expected set not determinable (no active listeners yet, or a discovery error): live
             # fallback so a discovery failure can never wedge a pod into never-ready, while never
             # latching on this incomplete picture.
             return @polled_groups.any? if expected.nil? || expected.empty?
@@ -147,27 +145,20 @@ module Karafka
             @all_groups_polled = expected.subset?(@polled_groups)
           end
 
-          # @return [Set<String>, nil] ids of the subscription groups this process expects to
-          #   poll, or nil when not yet determinable. `Karafka::App.subscription_groups` already
-          #   reflects the CLI `--include`/`--exclude` filtering and its ids match the ones carried
-          #   on each `connection.listener.fetch_loop` event, so comparing the polled set against
-          #   it is an accurate "all groups online" gate. Resolved lazily (not in `#initialize`)
-          #   because routing may not be drawn yet when the listener is constructed in
-          #   `karafka.rb`, then memoized on the first successful resolution: routing is final
-          #   once drawn, so later probes/polls return the cached set instead of rebuilding it
-          #   from `Karafka::App.subscription_groups` on every call. While it is still nil
-          #   (routes not drawn, or a discovery error) nothing is cached, so we keep retrying
-          #   until it resolves.
+          # @return [Set<String>, nil] ids of the subscription groups whose listeners were active
+          #   when the set was first resolved, or nil when not yet determinable.
+          #   `Karafka::Server.listeners` is assigned only after the connection manager started
+          #   its listeners, so the set is never a partially started one. Resolved lazily (not in
+          #   `#initialize`) because there are no listeners yet when this listener is constructed
+          #   in `karafka.rb`. While it is nil (no active listeners, or a discovery error) nothing
+          #   is cached, so we keep retrying until it resolves.
           # @note Caller must hold `@mutex` (reads and memoizes `@expected_group_ids`).
           def expected_group_ids
             return @expected_group_ids if @expected_group_ids
 
-            ids =
-              Karafka::App.subscription_groups.values.flatten
-                .group_by { |sg| sg.name }
-                .values
-                .flat_map { |family| booted_groups(family) }
-                .map(&:id)
+            ids = Karafka::Server.listeners.select(&:active?).map do |listener|
+              listener.subscription_group.id
+            end
             return nil if ids.empty?
 
             @expected_group_ids = Set.new(ids)
@@ -177,24 +168,6 @@ module Karafka
             # of being silently masked behind the fallback forever.
             report_discovery_error(e)
             nil
-          end
-
-          # Narrows a family of same-named subscription groups to the ones that start at boot.
-          # The Pro connection manager groups its listeners by name only, so a family can span
-          # consumer groups; this must match what it starts in its `#register`.
-          # @param family [Array<Karafka::Routing::SubscriptionGroup>] subscription groups
-          #   sharing the same name, in routing order
-          # @return [Array<Karafka::Routing::SubscriptionGroup>] groups expected to poll
-          def booted_groups(family)
-            subscription_group = family.first
-            # OSS has no multiplexing at all
-            return family unless subscription_group.respond_to?(:multiplexing?)
-
-            multiplexing = subscription_group.multiplexing
-            # static multiplexing (min == max) starts all its groups
-            return family unless multiplexing.dynamic?
-
-            family.first(multiplexing.boot)
           end
 
           # Log a subscription-group discovery error once (it recurs on every poll/probe while the

@@ -9,19 +9,32 @@ describe_current do
 
   # A `connection.listener.fetch_loop` event carries the subscription group that polled.
   def fetch_loop_event(group_id)
-    sg = stub(id: group_id).responds_like_instance_of(Karafka::Routing::SubscriptionGroup)
-    { subscription_group: sg }
+    build_event(build_subscription_group(group_id))
   end
 
-  # Stub the active subscription group set the gate compares against.
-  # `Karafka::App.subscription_groups` returns { consumer_group => [subscription_group, ...] }.
-  def stub_active_groups(*group_ids)
-    cg = stub(id: "cg").responds_like_instance_of(Karafka::Routing::ConsumerGroup)
-    sgs = group_ids.map do |id|
-      stub(id: id, name: id, group: cg)
-        .responds_like_instance_of(Karafka::Routing::SubscriptionGroup)
+  # @param subscription_group [Karafka::Routing::SubscriptionGroup, nil]
+  # @return [Karafka::Core::Monitoring::Event]
+  def build_event(subscription_group)
+    Karafka::Core::Monitoring::Event.new(
+      "connection.listener.fetch_loop",
+      { subscription_group: subscription_group }
+    )
+  end
+
+  def build_subscription_group(group_id)
+    stub(id: group_id).responds_like_instance_of(Karafka::Routing::SubscriptionGroup)
+  end
+
+  # Stub the server listeners the gate resolves the expected subscription groups from.
+  def stub_listeners(active: [], inactive: [])
+    listeners = { true => active, false => inactive }.flat_map do |state, group_ids|
+      group_ids.map do |group_id|
+        stub(active?: state, subscription_group: build_subscription_group(group_id))
+          .responds_like_instance_of(Karafka::Connection::ConsumerGroups::Listener)
+      end
     end
-    Karafka::App.stubs(:subscription_groups).returns({ cg => sgs })
+
+    Karafka::Server.stubs(:listeners).returns(listeners)
   end
 
   # These tests unit-test the listener's own readiness gate, not its reaction to the process
@@ -36,7 +49,7 @@ describe_current do
   end
 
   describe "#healthy? with a known active group set" do
-    before { stub_active_groups("sg_a", "sg_b") }
+    before { stub_listeners(active: %w[sg_a sg_b]) }
 
     it "is not ready before any group has polled" do
       assert_same false, listener.healthy?
@@ -61,14 +74,38 @@ describe_current do
     end
 
     it "ignores a fetch_loop event without a subscription group" do
-      listener.on_connection_listener_fetch_loop({})
+      listener.on_connection_listener_fetch_loop(build_event(nil))
       assert_empty polled_groups
       assert_same false, listener.healthy?
     end
   end
 
+  describe "#healthy? with inactive listeners" do
+    before { stub_listeners(active: %w[sg_a sg_b], inactive: %w[sg_c sg_d]) }
+
+    it "is not ready until every active one has polled" do
+      listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_a"))
+      assert_same false, listener.healthy?
+    end
+
+    it "is ready without waiting for the inactive ones" do
+      listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_a"))
+      listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_b"))
+      assert_same true, listener.healthy?
+    end
+
+    it "does not expect the ones that became active after the set was resolved" do
+      assert_same false, listener.healthy?
+
+      stub_listeners(active: %w[sg_a sg_b sg_c], inactive: %w[sg_d])
+      listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_a"))
+      listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_b"))
+      assert_same true, listener.healthy?
+    end
+  end
+
   describe "#healthy? the all-groups-polled latch is monotonic" do
-    before { stub_active_groups("sg_a") }
+    before { stub_listeners(active: %w[sg_a]) }
 
     it "stays ready if the poll tracking set is later emptied" do
       listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_a"))
@@ -81,7 +118,7 @@ describe_current do
   end
 
   describe "#healthy? while the process is shutting down or quieting" do
-    before { stub_active_groups("sg_a") }
+    before { stub_listeners(active: %w[sg_a]) }
 
     # Each of these states makes Karafka::App.done? true.
     %i[quieting? quiet? stopping? stopped? terminated?].each do |state|
@@ -107,8 +144,8 @@ describe_current do
   end
 
   describe "#healthy? fallback when the active set can't be determined" do
-    context "when subscription_groups is empty" do
-      before { Karafka::App.stubs(:subscription_groups).returns({}) }
+    context "when there are no listeners" do
+      before { stub_listeners }
 
       it "falls back to 'at least one group polled' so a pod is never wedged un-ready" do
         assert_same false, listener.healthy?
@@ -117,11 +154,26 @@ describe_current do
       end
     end
 
-    context "when subscription_groups raises" do
+    context "when all listeners are inactive" do
+      before { stub_listeners(inactive: %w[sg_a sg_b]) }
+
+      it "does not resolve the expected set until one becomes active" do
+        assert_same false, listener.healthy?
+
+        stub_listeners(active: %w[sg_a], inactive: %w[sg_b])
+        listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_b"))
+        assert_same false, listener.healthy?
+
+        listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_a"))
+        assert_same true, listener.healthy?
+      end
+    end
+
+    context "when Server.listeners raises" do
       let(:logged_errors) { [] }
 
       before do
-        Karafka::App.stubs(:subscription_groups).raises(StandardError)
+        Karafka::Server.stubs(:listeners).raises(StandardError)
         Karafka.logger.stubs(:error).with { |*args| logged_errors << args }
       end
 
@@ -148,15 +200,15 @@ describe_current do
     end
 
     context "when the expected set only becomes known after a fallback poll" do
-      it "does not latch on the fallback: the authoritative gate applies once routes are drawn" do
-        # Routes not drawn yet: fallback reports ready after one poll.
-        Karafka::App.stubs(:subscription_groups).returns({})
+      it "does not latch on the fallback: the authoritative gate applies once listeners are set" do
+        # Listeners not assigned yet: fallback reports ready after one poll.
+        stub_listeners
         listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_a"))
         assert_same true, listener.healthy?
 
-        # Routes are now drawn and reveal a second, not-yet-polled group. Because the fallback
+        # The assigned listeners reveal a second, not-yet-polled group. Because the fallback
         # never latched, readiness must drop back to not-ready until sg_b also polls.
-        stub_active_groups("sg_a", "sg_b")
+        stub_listeners(active: %w[sg_a sg_b])
         assert_same false, listener.healthy?
 
         listener.on_connection_listener_fetch_loop(fetch_loop_event("sg_b"))
@@ -166,7 +218,7 @@ describe_current do
   end
 
   describe "#status_body" do
-    before { stub_active_groups("sg_a", "sg_b") }
+    before { stub_listeners(active: %w[sg_a sg_b]) }
 
     it "preserves the base envelope fields from BaseListener#status_body" do
       body = listener.send(:status_body)
@@ -223,7 +275,7 @@ describe_current do
   end
 
   describe "thread safety (no-deadlock smoke check)" do
-    before { stub_active_groups("sg_a") }
+    before { stub_listeners(active: %w[sg_a]) }
 
     it "does not deadlock or raise when polled and probed concurrently" do
       # Built here, so the threads below do not build the lazy listener or Mocha stubs

@@ -28,11 +28,9 @@
 # License: https://karafka.io/docs/Pro-License-Comm/
 # Contact: contact@karafka.io
 
-# The Pro connection manager groups multiplexed listeners by subscription group name only,
-# across consumer groups. With the same multiplexed subscription group name in two consumer
-# groups, it starts the boot set of the merged family - all in the first consumer group -
-# and the groups of the second one never start. The readiness probe must become ready on
-# exactly that started set instead of waiting forever for the groups that never poll.
+# The same multiplexed subscription group name in two consumer groups is two separate families.
+# Each consumer group should start its own boot set and consume, and the readiness probe should
+# expect both boot sets.
 
 require "net/http"
 require "karafka/instrumentation/vendors/kubernetes/readiness_listener"
@@ -41,7 +39,7 @@ setup_karafka
 
 class Consumer < Karafka::BaseConsumer
   def consume
-    DT[:consumed] << true
+    DT[:consumed] << topic.name
   end
 end
 
@@ -85,9 +83,10 @@ produce(DT.topics[0], "1")
 produce(DT.topics[1], "1")
 
 start_karafka_and_wait_until do
-  DT[:probing].include?("200")
+  DT[:consumed].uniq.size >= 2 && DT[:probing].include?("200")
 end
 
+assert_equal DT.topics.first(2).sort, DT[:consumed].uniq.sort
 assert DT[:probing].include?("200")
 
 # Assert on a ready snapshot: the very last probe could race the shutdown transition, so we
@@ -98,7 +97,6 @@ last = ready.last
 assert !last.nil?
 assert_equal "healthy", last["status"]
 assert_equal true, last["ready"]
-# The merged "mx" family starts its two boot groups, both in consumer group a. The groups
-# of consumer group b never start, so they must not be expected.
-assert_equal 2, last["expected_subscription_groups"]
-assert_equal 2, last["polled_subscription_groups"]
+# Two booted groups of each consumer group
+assert_equal 4, last["expected_subscription_groups"]
+assert_equal 4, last["polled_subscription_groups"]

@@ -5,7 +5,7 @@
 - **[EOL]** Drop Rails 7.0 and 7.1 compatibility; require Rails 7.2+.
 - **[Feature]** Add `Instrumentation::Vendors::NewRelic::MetricsListener` for publishing Karafka metrics to New Relic. Context is encoded in the metric name, as New Relic custom metrics do not support tags (svyatmuzyka).
 - **[Feature]** Add `karafka info --extended`, printing the routing tree, global app config and effective Kafka config, with sensitive values redacted.
-- **[Feature]** Add `Kubernetes::ReadinessListener`, serving a readiness probe that reports healthy once every started subscription group polls (with Pro dynamic multiplexing, the boot set) and not-ready on shutdown or quieting, so pods drain before exiting.
+- **[Feature]** Add `Kubernetes::ReadinessListener`, serving a readiness probe that reports healthy once all started subscription groups poll and not-ready on shutdown or quieting, so pods drain before exiting.
 - **[Feature]** Allow the `--include`/`--exclude` CLI server filters to accept wildcard patterns (e.g. `--exclude-consumer-groups app-a-*`), including topics discovered at runtime by Pro routing patterns.
 - **[Feature]** Add `Karafka::Admin.list_consumer_groups` to list every consumer group in the cluster with its state, with UTF-8 ids. Requires karafka-rdkafka `>= 0.31.0`.
 - **[Feature]** Add `Karafka::Admin.describe_consumer_groups` to read consumer groups' state, protocol type (`:classic`, KIP-848 `:consumer` or `:unknown`), coordinator, assignor and members, with UTF-8 ids. A non-UTF-8 or null-byte id raises `Karafka::Errors::InvalidConfigurationError`. Requires karafka-rdkafka `>= 0.31.0`.

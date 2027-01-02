@@ -6,14 +6,38 @@ require "karafka/instrumentation/vendors/kubernetes/liveness_listener"
 describe_current do
   let(:listener) { described_class.new }
 
-  let(:event) { {} }
+  let(:fetch_loop_event) { build_event("connection.listener.fetch_loop") }
+  let(:consume_event) { build_event("consumer.consume") }
+  let(:consumed_event) { build_event("consumer.consumed") }
   let(:pollings) { listener.instance_variable_get(:@pollings) }
   let(:consumptions) { listener.instance_variable_get(:@consumptions) }
   let(:instabilities) { listener.instance_variable_get(:@instabilities) }
   let(:join_states) { listener.instance_variable_get(:@join_states) }
 
   def stats_event(join_state:, sg_id: "sg1")
-    { subscription_group_id: sg_id, statistics: { "cgrp" => { "join_state" => join_state } } }
+    statistics_event({ "cgrp" => { "join_state" => join_state } }, sg_id: sg_id)
+  end
+
+  def statistics_event(statistics, sg_id: "sg1")
+    build_event("statistics.emitted", { subscription_group_id: sg_id, statistics: statistics })
+  end
+
+  def after_fetch_loop_event(subscription_group)
+    build_event(
+      "connection.listener.after_fetch_loop",
+      { subscription_group: subscription_group }
+    )
+  end
+
+  def client_reset_event(subscription_group)
+    build_event("client.reset", { subscription_group: subscription_group })
+  end
+
+  # @param id [String] event id
+  # @param payload [Hash] event payload
+  # @return [Karafka::Core::Monitoring::Event]
+  def build_event(id, payload = {})
+    Karafka::Core::Monitoring::Event.new(id, payload)
   end
 
   describe "events mapping" do
@@ -27,12 +51,12 @@ describe_current do
 
       f1 = Fiber.new do
         fiber1_id = Fiber.current.object_id
-        listener.on_connection_listener_fetch_loop(event)
+        listener.on_connection_listener_fetch_loop(fetch_loop_event)
       end
 
       f2 = Fiber.new do
         fiber2_id = Fiber.current.object_id
-        listener.on_connection_listener_fetch_loop(event)
+        listener.on_connection_listener_fetch_loop(fetch_loop_event)
       end
 
       f1.resume
@@ -47,12 +71,12 @@ describe_current do
 
       f1 = Fiber.new do
         fiber1_id = Fiber.current.object_id
-        listener.on_consumer_consume(event)
+        listener.on_consumer_consume(consume_event)
       end
 
       f2 = Fiber.new do
         fiber2_id = Fiber.current.object_id
-        listener.on_consumer_consume(event)
+        listener.on_consumer_consume(consume_event)
       end
 
       f1.resume
@@ -63,13 +87,13 @@ describe_current do
 
     it "clearing in one fiber does not remove the other fibers timestamp" do
       f1 = Fiber.new do
-        listener.on_consumer_consume(event)
+        listener.on_consumer_consume(consume_event)
         Fiber.yield
-        listener.on_consumer_consumed(event)
+        listener.on_consumer_consumed(consumed_event)
       end
 
       f2 = Fiber.new do
-        listener.on_consumer_consume(event)
+        listener.on_consumer_consume(consume_event)
       end
 
       # Both fibers mark consumption
@@ -143,15 +167,14 @@ describe_current do
 
     context "when statistics have no cgrp key (producer-side stats)" do
       it "ignores the event" do
-        listener.on_statistics_emitted(subscription_group_id: "sg1", statistics: {})
+        listener.on_statistics_emitted(statistics_event({}))
         assert_empty instabilities
       end
     end
 
     context "when cgrp is present but join_state is nil" do
       it "ignores the event without starting an instability timer" do
-        event = { subscription_group_id: "sg1", statistics: { "cgrp" => { "join_state" => nil } } }
-        listener.on_statistics_emitted(event)
+        listener.on_statistics_emitted(stats_event(join_state: nil))
         assert_empty instabilities
       end
     end
@@ -204,7 +227,7 @@ describe_current do
 
     context "when event[:statistics] is nil (defensive)" do
       it "does not raise" do
-        listener.on_statistics_emitted(subscription_group_id: "sg1", statistics: nil)
+        listener.on_statistics_emitted(statistics_event(nil))
         assert_empty instabilities
       end
     end
@@ -216,7 +239,7 @@ describe_current do
     before { listener.on_statistics_emitted(stats_event(join_state: "wait-join")) }
 
     it "clears instability tracking for the stopped subscription group" do
-      listener.on_connection_listener_after_fetch_loop(subscription_group: sg1)
+      listener.on_connection_listener_after_fetch_loop(after_fetch_loop_event(sg1))
 
       assert_empty instabilities
       assert_empty join_states
@@ -224,14 +247,14 @@ describe_current do
 
     it "does not affect other subscription groups" do
       listener.on_statistics_emitted(stats_event(join_state: "wait-join", sg_id: "sg2"))
-      listener.on_connection_listener_after_fetch_loop(subscription_group: sg1)
+      listener.on_connection_listener_after_fetch_loop(after_fetch_loop_event(sg1))
 
       assert_equal ["sg2"], instabilities.keys
       assert_equal ["sg2"], join_states.keys
     end
 
     it "is a no-op when the event carries no subscription group" do
-      listener.on_connection_listener_after_fetch_loop({})
+      listener.on_connection_listener_after_fetch_loop(after_fetch_loop_event(nil))
 
       assert_equal ["sg1"], instabilities.keys
     end
@@ -372,7 +395,7 @@ describe_current do
     end
 
     def loop_event(subscription_group)
-      { subscription_group: subscription_group }
+      build_event("connection.listener.fetch_loop", { subscription_group: subscription_group })
     end
 
     context "when the option is off" do
@@ -476,7 +499,7 @@ describe_current do
         assert_same false, listener.healthy?
 
         at(2_000)
-        listener.on_statistics_emitted(subscription_group_id: "sg1", statistics: {})
+        listener.on_statistics_emitted(statistics_event({}))
 
         assert_same true, listener.healthy?
       end
@@ -490,7 +513,7 @@ describe_current do
         listener.on_connection_listener_fetch_loop(loop_event(sg1))
         assert_same false, listener.healthy?
 
-        listener.on_client_reset(subscription_group: sg1)
+        listener.on_client_reset(client_reset_event(sg1))
         assert_same true, listener.healthy?
 
         at(20_000)
@@ -508,7 +531,7 @@ describe_current do
         listener.on_connection_listener_fetch_loop(loop_event(sg1))
         assert_same false, listener.healthy?
 
-        listener.on_connection_listener_after_fetch_loop(loop_event(sg1))
+        listener.on_connection_listener_after_fetch_loop(after_fetch_loop_event(sg1))
 
         assert_same true, listener.healthy?
       end
@@ -525,7 +548,7 @@ describe_current do
         listener.on_connection_listener_fetch_loop(loop_event(sg2))
         assert_same false, listener.healthy?
 
-        listener.on_client_reset(subscription_group: sg2)
+        listener.on_client_reset(client_reset_event(sg2))
 
         assert_same false, listener.healthy?
       end
