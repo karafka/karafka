@@ -37,6 +37,10 @@ module Karafka
         failure = nil
 
         handle_wrap(action) do
+          # `#wrap` can rescue its own error raised after the `yield` and yield again. The batch is
+          # already handled then and its job must not be released twice
+          next if yielded
+
           yielded = true
           yield
         # Same as with an error in `#consume`, the DLQ dispatch needs to run within the user `#wrap`

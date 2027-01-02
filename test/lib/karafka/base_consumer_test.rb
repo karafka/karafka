@@ -630,6 +630,42 @@ describe_current do
       end
     end
 
+    context "when a user #wrap rescues its error raised after the yield and yields again" do
+      before do
+        define_wrap do |block|
+          block.call
+          raise StandardError
+        rescue
+          block.call
+        end
+      end
+
+      it "expect not to run the flow of a consumed batch again" do
+        runs = 0
+
+        run_job(before: -> { runs += 1 })
+
+        assert_equal 1, runs
+        assert_consumption_succeeded
+        assert_empty errors
+      end
+
+      it "expect not to run the flow of a failed batch again" do
+        runs = 0
+
+        run_job(
+          before: lambda do
+            runs += 1
+            raise(StandardError, "user code")
+          end
+        )
+
+        assert_equal 1, runs
+        assert_consumption_failed
+        assert_equal ["user code"], errors.map { |event| event.payload[:error].message }
+      end
+    end
+
     context "when an error subscriber raises on the wrap error" do
       before do
         define_wrap { |_block| raise(StandardError) }
