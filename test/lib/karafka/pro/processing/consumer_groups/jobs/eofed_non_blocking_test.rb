@@ -60,6 +60,15 @@ describe_current do
       assert_equal %i[after_eofed], steps
     end
 
+    it "expect not to release the job in the coordinator as well" do
+      coordinator = mock
+      coordinator.expects(:decrement).never
+      executor.stubs(:coordinator).returns(coordinator)
+      job.wrap { steps << :call }
+
+      assert_equal %i[after_eofed], steps
+    end
+
     it "expect to release the job and raise when wrapping raised" do
       executor.stubs(:wrap).raises(StandardError)
 

@@ -54,6 +54,12 @@ module Karafka
             ensure
               executor.after_eofed
             end
+
+            private
+
+            # Nothing to do, `#wrap` always releases this job
+            def release
+            end
           end
         end
       end
