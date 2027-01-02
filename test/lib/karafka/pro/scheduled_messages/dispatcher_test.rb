@@ -70,6 +70,30 @@ describe_current do
     serializer.class.stubs(:new).returns(serializer)
   end
 
+  # A delivery handle in its final state, successful unless an error is given
+  def handle(error = nil)
+    stub(pending?: false, create_result: Rdkafka::Producer::DeliveryReport.new(0, 0, topic, error))
+  end
+
+  # A delivery handle that was still waiting for its report when the batch failed
+  def pending_handle
+    stub(pending?: true, create_result: nil)
+  end
+
+  # A ProduceManyError the way WaterDrop raises it: `#cause` is the original failure and
+  # `#dispatched` holds the handles of the messages that reached the broker, in message order
+  def produce_many_error(handles, cause)
+    begin
+      raise cause
+    rescue StandardError
+      begin
+        raise WaterDrop::Errors::ProduceManyError.new(handles, "produce failed")
+      rescue WaterDrop::Errors::ProduceManyError => e
+        e
+      end
+    end
+  end
+
   describe "#<<" do
     let(:buffer) { dispatcher.buffer }
     let(:piped) { buffer[0] }
@@ -113,12 +137,25 @@ describe_current do
   end
 
   describe "#flush" do
+    let(:message1) do
+      create(:messages_message, topic: topic, partition: partition, raw_key: "k0", raw_headers: raw_headers, offset: 10)
+    end
+
+    let(:message2) do
+      create(:messages_message, topic: topic, partition: partition, raw_key: "k1", raw_headers: raw_headers, offset: 11)
+    end
+
     before { dispatcher << scheduled_message }
 
-    it "expect to dispatch all 3 messages" do
+    it "expect to dispatch the target first and its tombstone only once the target is confirmed" do
       messages = dispatcher.buffer.dup
-      dispatcher.flush { |_keys| nil }
-      assert_equal [[messages]], produce_many_sync_calls
+      yielded = []
+
+      errors = dispatcher.flush { |keys| yielded << keys }
+
+      assert_equal [[messages[0]], [messages[1]]], produce_many_sync_calls.map(&:first)
+      assert_equal [[key]], yielded
+      assert_empty errors
       assert_empty dispatcher.buffer
     end
 
@@ -128,22 +165,39 @@ describe_current do
       assert_match(/requires a block/, error.message)
     end
 
+    context "when the producer is transactional" do
+      before { producer.stubs(:transactional?).returns(true) }
+
+      it "expect to dispatch the whole chunk in one call and yield each key once" do
+        messages = dispatcher.buffer.dup
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        assert_equal [[messages]], produce_many_sync_calls
+        assert_equal [[key]], yielded
+        assert_empty errors
+      end
+
+      it "expect to raise and yield nothing when the transaction fails" do
+        producer.stubs(:produce_many_sync).raises("boom")
+        yielded = []
+
+        error = assert_raises(RuntimeError) { dispatcher.flush { |keys| yielded << keys } }
+
+        assert_equal "boom", error.message
+        assert_empty yielded
+        assert_empty dispatcher.buffer
+      end
+    end
+
     context "when flush_batch_size is odd" do
-      let(:message1) do
-        create(:messages_message, topic: topic, partition: partition, raw_key: "k0", raw_headers: raw_headers)
-      end
-
-      let(:message2) do
-        create(:messages_message, topic: topic, partition: partition, raw_key: "k1", raw_headers: raw_headers)
-      end
-
       before do
         # 1 would split every single target/tombstone pair across its own chunk if the dispatcher
         # did not round up to an even chunk size
         Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(1)
 
         dispatcher.buffer.clear
-        dispatcher.instance_variable_get(:@keys).clear
         dispatcher << message1
         dispatcher << message2
       end
@@ -152,26 +206,17 @@ describe_current do
         yielded = []
         dispatcher.flush { |keys| yielded << keys }
 
-        assert_equal [[message1.key, message1.key], [message2.key, message2.key]], yielded
+        assert_equal [[message1.key], [message2.key]], yielded
       end
     end
 
     context "when dispatching in multiple chunks" do
-      let(:message1) do
-        create(:messages_message, topic: topic, partition: partition, raw_key: "k0", raw_headers: raw_headers)
-      end
-
-      let(:message2) do
-        create(:messages_message, topic: topic, partition: partition, raw_key: "k1", raw_headers: raw_headers)
-      end
-
       before do
         # One message per chunk (each `<<` buffers a target + a tombstone => 2 entries)
         Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(2)
 
-        # Reset both the buffer and the aligned keys seeded by the outer `before`
+        # Reset the buffer seeded by the outer `before`
         dispatcher.buffer.clear
-        dispatcher.instance_variable_get(:@keys).clear
         dispatcher << message1
         dispatcher << message2
       end
@@ -180,11 +225,12 @@ describe_current do
         yielded = []
         dispatcher.flush { |keys| yielded << keys }
 
-        assert_equal [[message1.key, message1.key], [message2.key, message2.key]], yielded
+        assert_equal [[message1.key], [message2.key]], yielded
       end
 
       it "reports the confirmed chunk before a later chunk's failure propagates" do
-        producer.stubs(:produce_many_sync).returns(nil).then.raises("boom")
+        # Chunk 1 target ok, chunk 1 tombstone ok, chunk 2 target raises
+        producer.stubs(:produce_many_sync).returns(nil).then.returns(nil).then.raises("boom")
 
         yielded = []
 
@@ -192,13 +238,292 @@ describe_current do
 
         assert_equal "boom", error.message
 
-        # Only the first, successfully-produced chunk is reported, so the consumer evicts just
+        # Only the first, fully confirmed chunk is reported, so the consumer evicts just
         # those keys and does not re-dispatch them next tick
-        assert_equal [[message1.key, message1.key]], yielded
+        assert_equal [[message1.key]], yielded
 
         # The not-yet-produced entries are dropped so the next tick (which re-buffers them from the
         # daily buffer) does not dispatch them twice
         assert_empty dispatcher.buffer
+      end
+    end
+
+    context "when all target deliveries fail" do
+      let(:delivery_failure) do
+        produce_many_error(
+          [handle(Rdkafka::RdkafkaError.new(10)), handle(Rdkafka::RdkafkaError.new(10))],
+          Rdkafka::RdkafkaError.new(10)
+        )
+      end
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure)
+      end
+
+      it "expect to produce no tombstones, yield nothing and return the error" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        assert_equal 1, produce_many_sync_calls.size
+        assert_empty yielded
+        assert_equal [delivery_failure], errors
+        assert_empty dispatcher.buffer
+      end
+    end
+
+    context "when only some target deliveries fail" do
+      let(:delivery_failure) do
+        produce_many_error(
+          [handle, handle(Rdkafka::RdkafkaError.new(10))],
+          Rdkafka::RdkafkaError.new(10)
+        )
+      end
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.returns(nil)
+      end
+
+      it "expect to tombstone and yield only the delivered schedule" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        targets, tombstones = produce_many_sync_calls.map(&:first)
+
+        assert_equal 2, targets.size
+        assert_equal [message1.key], tombstones.map { |message| message[:key] }
+        assert_equal [[message1.key]], yielded
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    context "when the batch fails inline before all targets are dispatched" do
+      let(:delivery_failure) { produce_many_error([handle], Rdkafka::RdkafkaError.new(10)) }
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.returns(nil)
+      end
+
+      it "expect to tombstone only the target that reached the broker" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        _targets, tombstones = produce_many_sync_calls.map(&:first)
+
+        assert_equal [message1.key], tombstones.map { |message| message[:key] }
+        assert_equal [[message1.key]], yielded
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    context "when a target handle is still pending when the batch fails" do
+      let(:delivery_failure) do
+        produce_many_error([handle, pending_handle], Rdkafka::AbstractHandle::WaitTimeoutError.new)
+      end
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.returns(nil)
+      end
+
+      it "expect to tombstone only the delivered target" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        _targets, tombstones = produce_many_sync_calls.map(&:first)
+
+        assert_equal [message1.key], tombstones.map { |message| message[:key] }
+        assert_equal [[message1.key]], yielded
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    context "when the delivery wait times out" do
+      let(:delivery_failure) { produce_many_error([pending_handle], Rdkafka::AbstractHandle::WaitTimeoutError.new) }
+
+      before do
+        # One message per chunk, so there is a next chunk that must not run
+        Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(2)
+
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure)
+      end
+
+      it "expect to stop the flush and not dispatch the next chunk" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        assert_equal 1, produce_many_sync_calls.size
+        assert_empty yielded
+        assert_equal [delivery_failure], errors
+        assert_empty dispatcher.buffer
+      end
+    end
+
+    context "when the broker reports a message timeout" do
+      let(:delivery_failure) do
+        produce_many_error([handle(Rdkafka::RdkafkaError.new(-192))], Rdkafka::RdkafkaError.new(-192))
+      end
+
+      before do
+        # One message per chunk, so there is a next chunk that must not run
+        Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(2)
+
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure)
+      end
+
+      it "expect to stop the flush and not dispatch the next chunk" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        assert_equal 1, produce_many_sync_calls.size
+        assert_empty yielded
+        assert_equal [delivery_failure], errors
+        assert_empty dispatcher.buffer
+      end
+    end
+
+    context "when a chunk fails with a per-message rejection" do
+      let(:delivery_failure) { produce_many_error([handle(Rdkafka::RdkafkaError.new(10))], Rdkafka::RdkafkaError.new(10)) }
+
+      before do
+        # One message per chunk, so there is a next chunk that must still run
+        Karafka::App.config.scheduled_messages.stubs(:flush_batch_size).returns(2)
+
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).raises(delivery_failure).then.returns(nil)
+      end
+
+      it "expect to dispatch the next chunk" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        # Chunk 1 targets (failed), then chunk 2 targets and tombstones
+        assert_equal 3, produce_many_sync_calls.size
+        assert_equal [[message2.key]], yielded
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    context "when all tombstone deliveries fail" do
+      let(:delivery_failure) { produce_many_error([handle(Rdkafka::RdkafkaError.new(10))], Rdkafka::RdkafkaError.new(10)) }
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+
+        producer.stubs(:produce_many_sync).returns(nil).then.raises(delivery_failure).then.returns(nil)
+      end
+
+      it "expect the next flush to send only the tombstone" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        assert_empty yielded
+        assert_equal [delivery_failure], errors
+
+        # The schedule stays in the daily buffer, so the next tick re-buffers it and only the
+        # missing tombstone goes out
+        dispatcher << message1
+        produce_many_sync_calls.clear
+
+        yielded = []
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        assert_equal [[message1.key]], yielded
+        assert_empty errors
+        assert_equal 1, produce_many_sync_calls.size
+        assert_equal [message1.key], produce_many_sync_calls.map(&:first).first.map { |message| message[:key] }
+      end
+    end
+
+    context "when some tombstone deliveries fail" do
+      let(:delivery_failure) do
+        produce_many_error([handle, handle(Rdkafka::RdkafkaError.new(10))], Rdkafka::RdkafkaError.new(10))
+      end
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+        dispatcher << message2
+
+        producer.stubs(:produce_many_sync).returns(nil).then.raises(delivery_failure)
+      end
+
+      it "expect to yield only the key of the confirmed tombstone" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        assert_equal [[message1.key]], yielded
+        assert_equal [delivery_failure], errors
+      end
+    end
+
+    context "when a newer schedule re-uses the key of a delivered one" do
+      let(:newer) do
+        create(:messages_message, topic: topic, partition: partition, raw_key: "k0", raw_headers: raw_headers, offset: 20)
+      end
+
+      let(:delivery_failure) { produce_many_error([handle(Rdkafka::RdkafkaError.new(10))], Rdkafka::RdkafkaError.new(10)) }
+
+      before do
+        dispatcher.buffer.clear
+        dispatcher << message1
+
+        producer.stubs(:produce_many_sync).returns(nil).then.raises(delivery_failure).then.returns(nil)
+
+        # First flush: the target is delivered but its tombstone fails
+        dispatcher.flush { |_keys| nil }
+
+        dispatcher << newer
+        produce_many_sync_calls.clear
+      end
+
+      it "expect to send the new target" do
+        yielded = []
+
+        errors = dispatcher.flush { |keys| yielded << keys }
+
+        targets, tombstones = produce_many_sync_calls.map(&:first)
+
+        assert_equal 2, produce_many_sync_calls.size
+        assert_equal 1, targets.size
+        assert_equal [newer.key], tombstones.map { |message| message[:key] }
+        assert_equal [[newer.key]], yielded
+        assert_empty errors
       end
     end
   end

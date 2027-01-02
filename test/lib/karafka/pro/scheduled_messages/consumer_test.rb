@@ -54,7 +54,7 @@ describe_current do
 
     Karafka::Pro::ScheduledMessages::Dispatcher.stubs(:new).returns(dispatcher)
     dispatcher.stubs(:<<).with { |message| dispatched << message }
-    dispatcher.stubs(:flush).yields([])
+    dispatcher.stubs(:flush).yields([]).returns([])
 
     consumer.stubs(:topic).returns(topic)
     consumer.stubs(:partition).returns(1)
@@ -174,6 +174,73 @@ describe_current do
 
       it "expect to keep the loaded schedule" do
         assert_equal [10], dispatched_offsets
+      end
+    end
+  end
+
+  describe "#tick" do
+    context "when the dispatcher reports delivery failures" do
+      let(:error) { StandardError.new("delivery failed") }
+      let(:instrument_calls) { [] }
+      let(:state_calls) { [] }
+
+      before do
+        # Zero interval so the state report of this tick is observable
+        Karafka::App.config.internal.stubs(:tick_interval).returns(0)
+        consumer.initialized
+        consumer.tick
+        consume(schedule(10, "key1", today))
+        consumer.eofed
+
+        Karafka.monitor.stubs(:instrument).with { |*args| instrument_calls << args }
+        dispatcher.stubs(:state).with { |*args| state_calls << args }
+      end
+
+      it "expect to instrument each error, not raise and still report state" do
+        dispatcher.stubs(:flush).returns([error])
+
+        Time.stubs(:now).returns(Time.at(day_end))
+        consumer.tick
+
+        assert_equal(
+          [["error.occurred", { error: error, caller: consumer, type: "consumer.tick.error" }]],
+          instrument_calls
+        )
+        assert_equal 1, state_calls.size
+      end
+    end
+
+    context "when the flush confirms dispatched keys" do
+      before do
+        consume(schedule(10, "key1", today))
+        consumer.eofed
+      end
+
+      it "expect to evict the confirmed keys and not dispatch them again" do
+        dispatcher.stubs(:flush).yields(["key1"]).returns([])
+
+        Time.stubs(:now).returns(Time.at(day_end))
+        consumer.tick
+        consumer.tick
+
+        assert_equal [10], dispatched.map(&:offset)
+      end
+    end
+
+    context "when the day reloads" do
+      before do
+        consume(schedule(10, "key1", today))
+        consumer.eofed
+      end
+
+      it "expect to keep the dispatcher built at initialization" do
+        builds = []
+        Karafka::Pro::ScheduledMessages::Dispatcher.stubs(:new).with { |*args| builds << args }
+
+        Time.stubs(:now).returns(Time.at(day_end + 1))
+        consumer.tick
+
+        assert_empty builds
       end
     end
   end

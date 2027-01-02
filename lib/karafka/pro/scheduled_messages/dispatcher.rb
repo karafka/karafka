@@ -200,18 +200,16 @@ module Karafka
             tombstones << [key, offset, tombstone]
           end
 
-          confirmed, error, timed_out = produce(targets)
+          confirmed, error = produce(targets)
           errors << error if error
 
           # Record before any tombstone goes out: a tombstone may only be produced once its
           # target is confirmed, or a failure between the two calls would lose the schedule
           confirmed.each { |key, offset, _| @delivered[key] = offset }
 
-          return errors if timed_out
-
           ready = tombstones.select { |key, offset, _| @delivered[key] == offset }
 
-          confirmed, error, timed_out = produce(ready)
+          confirmed, error = produce(ready)
           errors << error if error
 
           dispatched = confirmed.map do |key, _, _|
@@ -228,16 +226,15 @@ module Karafka
         # so the caller can tell which entries were confirmed when the batch fails.
         #
         # @param entries [Array<Array>] one entry per message: [key, source offset, message]
-        # @return [Array(Array, WaterDrop::Errors::ProduceManyError, Boolean)] the entries
-        #   confirmed delivered, the `ProduceManyError` that failed the batch (nil when none)
-        #   and whether that failure was a delivery timeout
+        # @return [Array(Array, WaterDrop::Errors::ProduceManyError)] the entries confirmed
+        #   delivered and the `ProduceManyError` that failed the batch, nil when there was none
         def produce(entries)
-          return [[], nil, false] if entries.empty?
+          return [[], nil] if entries.empty?
 
           config.producer.produce_many_sync(entries.map { |_, _, message| message })
 
           # A return means every message in the batch reached a final successful delivery report
-          [entries, nil, false]
+          [entries, nil]
         rescue WaterDrop::Errors::ProduceManyError => e
           # `#dispatched` holds the delivery handles in message order: a shorter prefix when the
           # batch failed inline, the full set when a delivery report carried the error. Handles
@@ -247,7 +244,7 @@ module Karafka
             handle && !handle.pending? && handle.create_result.error.nil?
           end
 
-          [confirmed, e, timed_out?(e)]
+          [confirmed, e]
         end
 
         # Tells whether a failed produce was stopped by a delivery timeout, as opposed to a
