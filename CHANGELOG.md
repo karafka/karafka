@@ -58,6 +58,7 @@
 - [Change] In OSS, an ActiveJob `perform_all_later` batch with a job scheduled for the future now raises `Karafka::Errors::ProFeatureRequiredError` and sends none of its jobs, instead of silently running that job right away.
 - [Change] In OSS, scheduling a future Active Job raises `Karafka::Errors::ProFeatureRequiredError`, not `NotImplementedError`. It is a `StandardError`, so a plain `rescue => e` now catches it; code that rescues `NotImplementedError` must change.
 - [Change] Let errors of all `karafka` CLI commands propagate with a backtrace on stderr. `karafka topics` used to print broker and unknown config errors to stdout and hide the backtrace. The exit code stays 1. Broker errors are now raised as `Rdkafka::RdkafkaError`, not `CommandValidationError`.
+- [Change] [Pro] Raise when marking as consumed with a transactional producer fails and the consumer keeps the partition, instead of returning `false`, after which messages could be skipped. During a `cooperative-sticky` rebalance the marking is retried first.
 - [Maintenance] Foundational work for Kafka share groups (KIP-932) is in progress (routing layer, consumer class hierarchy, config seams). Not usable yet - share groups can be described in routing but cannot run. Pro `ScheduledMessages` schedule and cancel work with a share group in routing.
 - [Maintenance] 2.6.2.alpha1 was published without a Sigstore attestation because signing failed in the release workflow.
 - [Maintenance] Stop the release when gem signing fails, instead of publishing the gem without a Sigstore attestation.

@@ -67,6 +67,8 @@ module Karafka
             # @param offset_metadata [String, nil] offset metadata string or nil if nothing
             # @return [Boolean] true if we were able to mark the offset, false otherwise.
             #   False indicates that we were not able and that we have lost the partition.
+            # @raise [Rdkafka::RdkafkaError] when marking with a transactional producer failed and
+            #   we still own the partition
             #
             # @note We keep track of this offset in case we would mark as consumed and got error
             #   when processing another message. In case like this we do not pause on the message
@@ -124,6 +126,8 @@ module Karafka
             # @param offset_metadata [String, nil] offset metadata string or nil if nothing
             # @return [Boolean] true if we were able to mark the offset, false otherwise.
             #   False indicates that we were not able and that we have lost the partition.
+            # @raise [Rdkafka::RdkafkaError] when marking with a transactional producer failed and
+            #   we still own the partition
             def mark_as_consumed!(message, offset_metadata = @_current_offset_metadata)
               if @_in_transaction
                 mark_in_transaction(message, offset_metadata, false)
@@ -293,23 +297,56 @@ module Karafka
             # @param offset_metadata [String, nil] offset metadata or nil if none
             # @param async [Boolean] should we mark in async or sync way (applicable only to post
             #   transaction state synchronization usage as within transaction it is always sync)
-            # @return [Boolean] false if marking failed otherwise true
+            # @return [Boolean] true if the offset was committed, false if we lost the partition
+            # @raise [Rdkafka::RdkafkaError] when marking failed and we still own the partition
+            # @note A cooperative member keeps its partitions while it joins the next generation, so
+            #   the offset can still carry the previous one and get rejected. We repeat the whole
+            #   transaction then, with the settings that `Connection::Proxy#commit_offsets` uses.
             def mark_with_transaction(message, offset_metadata, async)
+              retry_until ||= nil
+
               # This flag is used by VPs to differentiate between user initiated transactions and
               # post-execution system transactions.
               @_transaction_internal = true
 
               transaction do
                 mark_in_transaction(message, offset_metadata, async)
+
+                # Kafka does not check who owns the partition, so with the new generation it would
+                # accept the offset also when the partition was revoked while we were waiting
+                if retry_until && !client.cooperatively_assigned?(topic.name, partition)
+                  raise Errors::AssignmentLostError
+                end
               end
 
               true
-            # We handle both cases here because this is a private API for internal usage and we want
-            # the post-user code execution marking with transactional producer to result in a
-            # boolean state of marking for further framework flow. This is a normalization to make it
-            # behave the same way as it would behave with a non-transactional one
-            rescue Rdkafka::RdkafkaError, Errors::AssignmentLostError
+            rescue Errors::AssignmentLostError
               false
+            rescue Rdkafka::RdkafkaError => e
+              commit_config = Karafka::App.config.internal.connection.proxy.commit
+
+              case e.code
+              when :illegal_generation
+                nil
+              when :unknown_member_id
+                return false
+              else
+                return false if revoked?
+                raise unless retry_until
+                raise unless commit_config.generation.retryable_errors.include?(e.code)
+              end
+
+              return false unless client.cooperatively_assigned?(topic.name, partition)
+
+              # Limited by time, because WaterDrop reloads the producer after each failed transaction
+              # and that alone can take longer than our wait
+              now = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :float_millisecond)
+              retry_until ||= now + (commit_config.max_attempts * commit_config.wait_time)
+
+              raise if now >= retry_until
+
+              sleep(commit_config.generation.max_wait_time / 1_000.0)
+              retry
             ensure
               @_transaction_internal = false
             end

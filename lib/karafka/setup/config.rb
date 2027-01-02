@@ -255,8 +255,9 @@ module Karafka
               # How long should we wait before next attempt in case of a failure
               setting :wait_time, default: 1_000
 
-              # Retries of a sync commit rejected with `illegal_generation` while we still own the
-              # partition. The total wait is limited by `max_attempts` and `wait_time` above
+              # Retries of a sync commit, or of marking with a transactional producer, rejected with
+              # `illegal_generation` while we still own the partition. The total wait is limited by
+              # `max_attempts` and `wait_time` above
               setting :generation do
                 # Longest wait between retries for the new generation. It usually arrives within
                 # milliseconds and the listener waits for our job, so a longer wait delays the
