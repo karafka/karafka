@@ -100,6 +100,94 @@ describe_current do
       it "expect to build a dynamic one" do
         assert_includes proxy[:key], "target_topic-#{uuid}"
       end
+
+      context "when the message has a partition and the envelope has a partition key" do
+        before do
+          scheduled_message.delete(:partition_key)
+          envelope[:partition_key] = "env"
+        end
+
+        it "expect to keep the envelope partition key" do
+          assert_equal "env", proxy[:partition_key]
+        end
+
+        it "expect to keep the message partition in the target partition header" do
+          assert_equal "2", proxy[:headers]["schedule_target_partition"]
+        end
+      end
+
+      context "when the message has a partition and a partition key and the envelope has a partition key" do
+        before { envelope[:partition_key] = "env" }
+
+        it "expect to keep the envelope partition key" do
+          assert_equal "env", proxy[:partition_key]
+        end
+      end
+
+      context "when the message has a partition and a partition key and the envelope has none" do
+        it "expect to use the message partition as the partition key" do
+          assert_equal "2", proxy[:partition_key]
+        end
+      end
+
+      context "when the message has only a partition key and the envelope has a partition key" do
+        before do
+          scheduled_message.delete(:partition)
+          envelope[:partition_key] = "env"
+        end
+
+        it "expect to keep the envelope partition key" do
+          assert_equal "env", proxy[:partition_key]
+        end
+      end
+
+      context "when the message has only a partition key and the envelope has none" do
+        before { scheduled_message.delete(:partition) }
+
+        it "expect to use the message partition key" do
+          assert_equal "pk", proxy[:partition_key]
+        end
+      end
+
+      context "when the envelope partition key is nil and the message has a partition" do
+        before do
+          scheduled_message.delete(:partition_key)
+          envelope[:partition_key] = nil
+        end
+
+        it "expect to use the message partition as the partition key" do
+          assert_equal "2", proxy[:partition_key]
+        end
+      end
+
+      context "when the envelope has a partition and the message has only a partition" do
+        before do
+          scheduled_message.delete(:partition_key)
+          envelope[:partition] = 0
+        end
+
+        it "expect not to build a partition key" do
+          refute proxy.key?(:partition_key)
+        end
+      end
+
+      context "when the envelope partition key is empty and the message has a partition" do
+        before { envelope[:partition_key] = "" }
+
+        it { assert_raises(WaterDrop::Errors::MessageInvalidError) { proxy } }
+      end
+
+      context "when the envelope partition key is a symbol and the message has a partition" do
+        before { envelope[:partition_key] = :sym }
+
+        it { assert_raises(WaterDrop::Errors::MessageInvalidError) { proxy } }
+      end
+
+      context "when the envelope partition key is an integer and the message has a partition" do
+        before { envelope[:partition_key] = 5 }
+
+        it { assert_raises(WaterDrop::Errors::MessageInvalidError) { proxy } }
+      end
     end
 
     context "when trying to dispatch in past" do
