@@ -31,7 +31,7 @@
 # When routing also has a share group drawn after the scheduled messages group, a scheduled
 # message should still be dispatched at its epoch
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_topics do
   topic DT.topics[0]

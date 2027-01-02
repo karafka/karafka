@@ -32,7 +32,7 @@
 # This gives us at-least once in case of non-transactional consumer and exactly-once in case of
 # the transactional one
 
-setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error])
+setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error]) { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 class TrackConsumer < Karafka::BaseConsumer
   def consume

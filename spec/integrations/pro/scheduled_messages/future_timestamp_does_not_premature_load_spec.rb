@@ -40,7 +40,7 @@
 # dynamically once the schedule is buffered. A correct consumer does not treat the future timestamp
 # as catch-up, so it reads the cancel before loading and never dispatches.
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_topics do
   topic DT.topics[1] do

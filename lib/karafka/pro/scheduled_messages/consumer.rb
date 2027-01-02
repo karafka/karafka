@@ -48,11 +48,15 @@ module Karafka
 
         # Prepares the initial state of all stateful components
         def initialized
-          clear!
-          # Max epoch is always moving forward with the time. Never backwards, hence we do not
-          # reset it at all.
+          # Built once per assignment, not per day reload: it tracks targets confirmed delivered
+          # whose tombstone is not confirmed yet, so a reload does not send them a second time
+          @dispatcher = dispatcher_class.new(topic.name, partition)
+          @daily_buffer = DailyBuffer.new
           @max_epoch = MaxEpoch.new
-          @state = State.new
+          clear!
+          # A new assignment must load the day from the start of the topic like a reload does,
+          # and `#reload!` only seeks to the earliest while the state is still fresh
+          @state.fresh!
           @reloads = 0
         end
 
@@ -121,18 +125,31 @@ module Karafka
           # that all tombstone events are loaded not to duplicate dispatches
           return unless @state.loaded?
 
-          # We first collect all the data for dispatch and then dispatch it in sync batches. Each
-          # key is removed from the daily buffer only once the batch carrying it is confirmed
-          # delivered - not after the whole flush - so a broker error partway through does not
-          # leave already-produced batches in the buffer to be re-dispatched on the next tick
-          # (a duplicate-dispatch window for non-transactional producers). This keeps the
-          # at-least-once guarantee, and exactly-once when a transactional producer is used.
+          # We first collect all the data for dispatch and then dispatch it in sync batches. A
+          # key leaves the daily buffer only once its message and its tombstone are both
+          # confirmed delivered, so a failure on either half keeps the schedule for the next
+          # tick: at-least-once with a non-transactional producer (a target confirmed just
+          # before the process stopped or the partition moved can be sent again) and
+          # exactly-once with a transactional one. Delivery failures the dispatcher handled
+          # internally are reported here, not raised, so one undeliverable schedule does not
+          # stop the others from being dispatched. A failure WaterDrop raises before producing
+          # (an invalid message, a middleware error) or a broker-wide delivery timeout still
+          # stops the tick and is retried on the next one.
           @daily_buffer.for_dispatch do |message|
             @dispatcher << message
           end
 
-          @dispatcher.flush do |dispatched_keys|
+          @dispatcher.flush do |dispatched_keys, errors|
             dispatched_keys.each { |key| @daily_buffer.delete(key) }
+
+            errors.each do |error|
+              Karafka.monitor.instrument(
+                "error.occurred",
+                error: error,
+                caller: self,
+                type: "consumer.tick.error"
+              )
+            end
           end
 
           @states_reporter.call
@@ -223,20 +240,29 @@ module Karafka
         # Moves the state to loaded and publishes the state update
         def loaded!
           @state.loaded!
+          # Only schedules still held by the daily buffer can still be waiting for their
+          # tombstone. Forget the confirmed targets of everything else, so the dispatcher
+          # does not remember them without a bound on a long assignment.
+          @dispatcher.evict(@daily_buffer)
           tags.add(:state, @state.to_s)
           @states_reporter.call!
         end
 
         # Resets all buffers and states so we can start a new day with a clean slate
-        # We can fully recreate the dispatcher because any undispatched messages will be dispatched
-        # with the new day dispatcher after it is reloaded.
+        # The dispatcher is not reset: it keeps the targets confirmed delivered whose tombstone
+        # is not confirmed yet, so a day reload does not send them a second time.
         def clear!
+          # The max epoch lets the reload skip the schedules already dispatched instead of loading
+          # all of them into memory. It starts over only when it would also skip a schedule that
+          # still waits for its dispatch.
+          oldest_epoch = @daily_buffer.oldest_epoch
+          @max_epoch = MaxEpoch.new if oldest_epoch && oldest_epoch < @max_epoch.to_i
+
           @daily_buffer = DailyBuffer.new
           @today = Day.new
           @tracker = Tracker.new
           @state = State.new
           @state.loading!
-          @dispatcher = dispatcher_class.new(topic.name, partition)
           @states_reporter = Helpers::IntervalRunner.new do
             @tracker.today = @daily_buffer.size
             @tracker.state = @state.to_s

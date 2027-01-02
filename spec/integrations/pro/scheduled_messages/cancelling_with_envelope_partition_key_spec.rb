@@ -33,7 +33,7 @@
 # on that partition key. Replacing it with the message partition sends the schedules elsewhere and
 # the cancel misses them, so the cancelled message would still go out
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 class TrackConsumer < Karafka::BaseConsumer
   def consume

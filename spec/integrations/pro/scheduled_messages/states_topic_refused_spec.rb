@@ -32,7 +32,7 @@
 # because the states topic is never consumed, so such messages would never dispatch. Scheduling
 # to the messages topic itself must still work.
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_routes do
   scheduled_messages(DT.topics[0])

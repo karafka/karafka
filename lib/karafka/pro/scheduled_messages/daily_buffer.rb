@@ -100,6 +100,19 @@ module Karafka
         def delete(key)
           @accu.delete(key)
         end
+
+        # @param key [String]
+        # @return [Integer, nil] offset of the message currently buffered under this key or
+        #   nil when this key holds no schedule
+        def offset(key)
+          _, message = @accu[key]
+          message&.offset
+        end
+
+        # @return [Integer, nil] lowest epoch of the buffered schedules or nil when there are none
+        def oldest_epoch
+          @accu.each_value.min_by(&:first)&.first
+        end
       end
     end
   end

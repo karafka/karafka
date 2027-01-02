@@ -265,4 +265,25 @@ describe_current do
       end
     end
   end
+
+  describe "#oldest_epoch" do
+    it "expect nil when the buffer is empty" do
+      assert_nil buffer.oldest_epoch
+    end
+
+    it "expect the lowest epoch of the buffered schedules" do
+      { "key1" => 300, "key2" => 100, "key3" => 200 }.each do |key, target_epoch|
+        buffer << build(
+          :messages_message,
+          raw_key: key,
+          raw_headers: {
+            "schedule_source_type" => "schedule",
+            "schedule_target_epoch" => target_epoch
+          }
+        )
+      end
+
+      assert_equal 100, buffer.oldest_epoch
+    end
+  end
 end

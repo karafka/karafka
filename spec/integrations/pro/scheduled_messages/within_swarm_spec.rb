@@ -31,6 +31,7 @@
 # When running in swarm things should work as expected
 
 setup_karafka do |config|
+  config.scheduled_messages.group_id = "#{DT.group}-sched"
   # Use a single node — all scheduled messages target partition 0,
   # so only one node does the work. A second node adds rebalancing
   # and shutdown overhead that causes flaky timeouts on macOS CI.

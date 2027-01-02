@@ -54,7 +54,8 @@ describe_current do
 
     Karafka::Pro::ScheduledMessages::Dispatcher.stubs(:new).returns(dispatcher)
     dispatcher.stubs(:<<).with { |message| dispatched << message }
-    dispatcher.stubs(:flush).yields([])
+    dispatcher.stubs(:flush).yields([], [])
+    dispatcher.stubs(:evict)
 
     consumer.stubs(:topic).returns(topic)
     consumer.stubs(:partition).returns(1)
@@ -175,6 +176,137 @@ describe_current do
       it "expect to keep the loaded schedule" do
         assert_equal [10], dispatched_offsets
       end
+    end
+  end
+
+  describe "#tick" do
+    it "expect the first tick of a new assignment to reload from the earliest offset" do
+      fresh = Karafka::Pro::ScheduledMessages::Consumer.new
+      fresh.stubs(:topic).returns(topic)
+      fresh.stubs(:partition).returns(1)
+      fresh.stubs(:mark_as_consumed).returns(nil)
+      fresh.stubs(:eofed?).returns(false)
+      fresh.initialized
+      # Without a fresh state the first tick would resume from the committed offset and a
+      # schedule that failed to dispatch before the restart would never be re-loaded
+      fresh.expects(:seek).with(:earliest).once
+      fresh.tick
+    end
+
+    context "when the dispatcher reports delivery failures" do
+      let(:error) { StandardError.new("delivery failed") }
+      let(:instrument_calls) { [] }
+      let(:state_calls) { [] }
+
+      before do
+        # Zero interval so the state report of this tick is observable
+        Karafka::App.config.internal.stubs(:tick_interval).returns(0)
+        consumer.initialized
+        consumer.tick
+        consume(schedule(10, "key1", today))
+        consumer.eofed
+
+        Karafka.monitor.stubs(:instrument).with { |*args| instrument_calls << args }
+        dispatcher.stubs(:state).with { |*args| state_calls << args }
+      end
+
+      it "expect to instrument each error, not raise and still report state" do
+        dispatcher.stubs(:flush).yields([], [error])
+
+        Time.stubs(:now).returns(Time.at(day_end))
+        consumer.tick
+
+        assert_equal(
+          [["error.occurred", { error: error, caller: consumer, type: "consumer.tick.error" }]],
+          instrument_calls
+        )
+        assert_equal 1, state_calls.size
+      end
+    end
+
+    context "when the flush confirms dispatched keys" do
+      before do
+        consume(schedule(10, "key1", today))
+        consumer.eofed
+      end
+
+      it "expect to evict the confirmed keys and not dispatch them again" do
+        dispatcher.stubs(:flush).yields(["key1"], [])
+
+        Time.stubs(:now).returns(Time.at(day_end))
+        consumer.tick
+        consumer.tick
+
+        assert_equal [10], dispatched.map(&:offset)
+      end
+    end
+
+    context "when the day reloads" do
+      before do
+        consume(schedule(10, "key1", today))
+        consumer.eofed
+      end
+
+      it "expect to keep the dispatcher built at initialization" do
+        builds = []
+        Karafka::Pro::ScheduledMessages::Dispatcher.stubs(:new).with { |*args| builds << args }
+
+        Time.stubs(:now).returns(Time.at(day_end + 1))
+        consumer.tick
+
+        assert_empty builds
+      end
+    end
+
+    context "when the day reloads after later schedules were dispatched" do
+      let(:old) { now.to_i - 7_200 }
+      let(:loaded) { [] }
+
+      # Reads the topic again on the next day and returns the keys loaded for it
+      def reload(*messages)
+        Time.stubs(:now).returns(Time.at(day_end + 1))
+        consumer.tick
+        dispatcher.stubs(:evict).with { |buffer| buffer.for_dispatch { |message| loaded << message.key } }
+        consume(*messages)
+        consumer.eofed
+        loaded.uniq
+      end
+
+      it "expect not to load the already dispatched schedules" do
+        consume(schedule(10, "key1", old), tombstone(11, "key1", old), tombstone(12, "key2", now.to_i))
+        consumer.eofed
+
+        # Without the tombstone of key1, as the schedule must be skipped before it is read
+        assert_equal [], reload(schedule(10, "key1", old))
+      end
+
+      it "expect not to load them when a recent schedule still waits for its dispatch" do
+        consume(schedule(10, "key1", old), tombstone(11, "key1", old))
+        consume(schedule(12, "key2", now.to_i), tombstone(13, "key3", now.to_i))
+        consumer.eofed
+
+        assert_equal %w[key2], reload(schedule(10, "key1", old), schedule(12, "key2", now.to_i))
+      end
+
+      it "expect to load a schedule that still waits for its dispatch" do
+        consume(schedule(10, "key1", old), tombstone(12, "key2", now.to_i))
+        consumer.eofed
+
+        assert_equal %w[key1], reload(schedule(10, "key1", old))
+      end
+    end
+  end
+
+  describe "#eofed" do
+    it "expect to evict from the dispatcher once the day is loaded" do
+      evicted = []
+      dispatcher.stubs(:evict).with { |buffer| evicted << buffer }
+
+      consume(schedule(10, "key1", today))
+      consumer.eofed
+
+      assert_equal 1, evicted.size
+      assert_instance_of Karafka::Pro::ScheduledMessages::DailyBuffer, evicted.first
     end
   end
 end

@@ -30,7 +30,7 @@
 
 # When we cancel future already loaded daily message, it should not go out
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_routes do
   scheduled_messages(DT.topics[0])

@@ -46,10 +46,10 @@ module Karafka
           @topic = topic_name
           @partition = partition
           @buffer = []
-          # Source (daily buffer) key aligned 1:1 with each `@buffer` entry, so `#flush` can report
-          # which keys were confirmed delivered per chunk and the consumer can evict them
-          # incrementally instead of only after the whole flush succeeds
-          @keys = []
+          # Schedules whose target is confirmed delivered but whose tombstone is not confirmed
+          # yet, as source key => source offset. Their targets must not be sent again, only the
+          # missing tombstone is retried.
+          @delivered = {}
           @serializer = Serializer.new
         end
 
@@ -82,21 +82,23 @@ module Karafka
           extract(target, message.headers, :key)
           extract(target, message.headers, :partition_key)
 
-          # `message.key` is pushed to `@keys` once per `@buffer` entry (here and below), not once
-          # per message: `@keys` must stay 1:1 aligned with `@buffer` (see `#flush`) so that
-          # shifting a chunk off both arrays together always yields the correct keys for that
-          # chunk. The target and its tombstone are two separate `@buffer` entries for the same
-          # schedule, so the same key is intentionally paired with each. `DailyBuffer#delete` is a
-          # plain `Hash#delete`, so a key evicted twice within the same yielded chunk (once per
-          # entry) is a harmless no-op the second time.
           @buffer << target
-          @keys << message.key
 
           # Tombstone message so this schedule is no longer in use and gets removed from Kafka by
           # Kafka itself during compacting. It will not cancel it because already dispatched but
           # will cause it not to be sent again and will be marked as dispatched.
           @buffer << Proxy.tombstone(message: message)
-          @keys << message.key
+        end
+
+        # Drops the confirmed targets of schedules that stopped waiting for their tombstone.
+        # Called once the consumer has loaded its day: a schedule the daily buffer does not
+        # hold with the same source offset was cancelled, moved to a later day, skipped after
+        # a reload, or its tombstone landed although its delivery report failed. Keeping such
+        # entries would grow this dispatcher's memory without a bound on a long assignment.
+        #
+        # @param buffer [DailyBuffer] daily buffer with the schedules loaded for today
+        def evict(buffer)
+          @delivered.keep_if { |key, offset| buffer.offset(key).to_s == offset }
         end
 
         # Builds and dispatches the state report message with schedules details
@@ -119,10 +121,20 @@ module Karafka
         # We use sync with batches to prevent overloading.
         # When transactional producer in use, this will be wrapped in a transaction automatically.
         #
-        # @yieldparam [Array<String>] keys of the chunk that was just confirmed delivered. Yielded
-        #   after each chunk's sync produce returns, so the caller can evict those keys from the
-        #   daily buffer incrementally. If a later chunk raises, the chunks already produced have
-        #   still been reported, so a non-transactional producer will not re-dispatch them.
+        # With a non-transactional producer the target and the tombstone of a schedule cannot
+        # share a batch: if the target failed while its tombstone landed, the stray tombstone
+        # would delete the schedule on the next reload and the message would be lost. Targets go
+        # out first and only schedules with a confirmed target get their tombstones produced, so
+        # a failed target stays in the daily buffer and is retried until delivered or cancelled.
+        #
+        # @yieldparam [Array<String>] keys of the schedules confirmed dispatched: the whole chunk
+        #   with a transactional producer; with a non-transactional one only the schedules whose
+        #   target and tombstone are both confirmed. Yielded as soon as they are known, so the
+        #   caller can evict those keys from the daily buffer incrementally.
+        # @yieldparam [Array<StandardError>] delivery failures this flush handled instead of
+        #   raising, reported before anything else is produced, so a later raise still leaves the
+        #   earlier failures observable. The schedules they concern stay in the daily buffer and
+        #   are retried on the next tick. Always empty with a transactional producer.
         # @raise [Errors::InvalidFlushError] when called without a block, since a caller that
         #   cannot observe per-chunk confirmations cannot evict incrementally and would
         #   reintroduce the whole-flush-or-nothing duplicate-dispatch window this method exists
@@ -137,18 +149,31 @@ module Karafka
 
             # A message's target and its tombstone are always buffered as an adjacent pair (see
             # `#<<`). Rounding the chunk size up to even guarantees a chunk boundary can never
-            # fall between them - with an odd (or 1) `flush_batch_size`, a chunk could otherwise
-            # confirm and yield a key whose target was produced but whose tombstone was not, and a
-            # later chunk failing would then leave that schedule non-tombstoned in Kafka, to be
-            # re-dispatched after a restart/reload.
+            # fall between them. With an odd (or 1) `flush_batch_size` a transactional chunk
+            # could otherwise commit a target without its tombstone, and a later chunk failing
+            # would then leave that schedule non-tombstoned in Kafka, to be re-dispatched after
+            # a restart/reload. The non-transactional path needs it too: `#flush_chunk` pairs
+            # each target with its tombstone via `each_slice(2)`, which only holds while chunks
+            # start on a pair boundary.
             batch_size += 1 if batch_size.odd?
 
-            messages = @buffer.shift(batch_size)
-            keys = @keys.shift(batch_size)
+            chunk = @buffer.shift(batch_size)
 
-            config.producer.produce_many_sync(messages)
+            if config.producer.transactional?
+              config.producer.produce_many_sync(chunk)
 
-            yield(keys)
+              yield(chunk.each_slice(2).map { |_, tombstone| tombstone[:key] }, [])
+
+              next
+            end
+
+            errors = flush_chunk(chunk) { |keys, failures| yield(keys, failures) }
+
+            # A delivery timeout means the broker is unreachable or too slow and each further
+            # chunk could block for the full delivery timeout, so stop here. What is left in the
+            # buffer stays scheduled; while the timeout keeps repeating, later chunks wait until
+            # the broker answers again.
+            break if errors.any? { |error| timed_out?(error) }
           end
         ensure
           # Whether flush finished normally (buffer already empty here, so this is a no-op) or
@@ -156,10 +181,138 @@ module Karafka
           # buffer (their keys were never yielded, so never evicted) and will be re-buffered on
           # the next tick, so stale leftovers here must not be dispatched a second time.
           @buffer.clear
-          @keys.clear
         end
 
         private
+
+        # Dispatches one chunk with a non-transactional producer: first the targets that are not
+        # confirmed delivered yet, then the tombstones of the chunk's schedules whose targets
+        # are confirmed. A schedule is confirmed only when both halves landed, so a failure on
+        # either half leaves it in the daily buffer for the next tick.
+        #
+        # @param chunk [Array<Hash>] alternating target and tombstone message hashes
+        # @yieldparam [Array<String>] keys of the schedules confirmed dispatched
+        # @yieldparam [Array<StandardError>] failures of the produce calls
+        # @return [Array<StandardError>] all the failures of this chunk
+        def flush_chunk(chunk)
+          targets = []
+          tombstones = []
+
+          chunk.each_slice(2) do |target, tombstone|
+            key = tombstone[:key]
+            offset = tombstone[:headers]["schedule_source_offset"]
+
+            # A target confirmed by an earlier flush of this process must not be sent again,
+            # only its missing tombstone is retried. A newer schedule re-using the key carries
+            # a different source offset and is sent.
+            targets << [key, offset, target] unless @delivered[key] == offset
+
+            tombstones << [key, offset, tombstone]
+          end
+
+          confirmed, target_errors = produce(targets)
+
+          # Record before any tombstone goes out: a tombstone may only be produced once its
+          # target is confirmed, or a failure between the two calls would lose the schedule
+          confirmed.each { |key, offset, _| @delivered[key] = offset }
+
+          yield([], target_errors) unless target_errors.empty?
+
+          ready = tombstones.select { |key, offset, _| @delivered[key] == offset }
+
+          confirmed, tombstone_errors = produce(ready)
+
+          dispatched = confirmed.map do |key, _, _|
+            @delivered.delete(key)
+            key
+          end
+
+          yield(dispatched, tombstone_errors) unless dispatched.empty? && tombstone_errors.empty?
+
+          target_errors + tombstone_errors
+        end
+
+        # Produces a batch of messages in a sync way, keeping each message's identity alongside
+        # so the caller can tell which entries were confirmed when the batch fails.
+        #
+        # When WaterDrop rejects a message before dispatching it (like one for a partition that
+        # does not exist), it also skips all the messages behind it. Those are produced anyway,
+        # so a schedule that can never be delivered does not starve the others.
+        #
+        # @param entries [Array<Array>] one entry per message: [key, source offset, message]
+        # @return [Array(Array<Array>, Array<StandardError>)] the entries confirmed delivered and
+        #   the failures
+        def produce(entries)
+          return [[], []] if entries.empty?
+
+          config.producer.produce_many_sync(entries.map(&:last))
+
+          [entries, []]
+        rescue WaterDrop::Errors::ProduceManyError => e
+          # `#dispatched` holds the delivery handles in message order and ends before the message
+          # that was rejected. Handles are in final state, unless the wait itself timed out.
+          confirmed = entries.zip(e.dispatched).filter_map do |entry, handle|
+            entry if handle && !handle.pending? && handle.create_result.error.nil?
+          end
+
+          return [confirmed, [e]] if timed_out?(e)
+
+          skipped_confirmed, skipped_errors = produce_skipped(entries.drop(e.dispatched.size + 1))
+
+          [confirmed + skipped_confirmed, [e, *skipped_errors]]
+        end
+
+        # Produces the messages WaterDrop skipped because of a rejected one. They are dispatched
+        # one by one and awaited together: repeating the batch would cost a full wait for each
+        # further rejected message.
+        #
+        # @param entries [Array<Array>] one entry per message: [key, source offset, message]
+        # @return [Array(Array<Array>, Array<StandardError>)] the entries confirmed delivered and
+        #   the failures
+        def produce_skipped(entries)
+          producer = config.producer
+          confirmed = []
+          errors = []
+          handles = []
+
+          entries.each do |entry|
+            handles << [entry, producer.produce_async(entry.last)]
+          rescue => e
+            # Any error is collected, as raising would lose track of the messages already in flight
+            errors << e
+
+            break if timed_out?(e)
+          end
+
+          wait_timeout = producer.config.max_wait_timeout
+
+          handles.each do |entry, handle|
+            handle.wait(max_wait_timeout_ms: wait_timeout)
+            confirmed << entry
+          rescue Rdkafka::AbstractHandle::WaitTimeoutError => e
+            errors << e
+            # The other messages had the same time to be delivered, so do not wait for them again
+            wait_timeout = 0
+          rescue Rdkafka::RdkafkaError => e
+            errors << e
+          end
+
+          [confirmed, errors]
+        end
+
+        # Tells whether a failure means that the broker is unreachable or too slow, as opposed to
+        # a per-message rejection that does not slow down the following messages.
+        #
+        # @param error [StandardError]
+        # @return [Boolean]
+        def timed_out?(error)
+          [error, error.cause].any? do |failure|
+            next true if failure.is_a?(Rdkafka::AbstractHandle::WaitTimeoutError)
+
+            # WaterDrop waits for space in a full queue before it gives up
+            failure.is_a?(Rdkafka::RdkafkaError) && %i[msg_timed_out queue_full].include?(failure.code)
+          end
+        end
 
         # @return [Karafka::Core::Configurable::Node] scheduled messages config node
         def config

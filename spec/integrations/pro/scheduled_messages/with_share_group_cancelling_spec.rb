@@ -31,7 +31,7 @@
 # When we cancel a scheduled message and routing also has a share group drawn before the
 # scheduled messages group, the message should not go out
 
-setup_karafka
+setup_karafka { |config| config.scheduled_messages.group_id = "#{DT.group}-sched" }
 
 draw_topics do
   topic DT.topics[0]
