@@ -235,9 +235,9 @@ module Karafka
       #     $producers.with do |producer|
       #       self.producer = producer
       #       yield
-      #     ensure
-      #       self.producer = default_producer
       #     end
+      #
+      #     self.producer = default_producer
       #   end
       def wrap(_action)
         yield

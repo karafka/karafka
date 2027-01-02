@@ -490,6 +490,7 @@ describe_current do
         assert_consumption_failed
         assert_equal ["consumer.wrap.error"], error_types
         assert_equal "wrap", errors.first.payload[:error].message
+        assert_same consumer, errors.first.payload[:caller]
       end
 
       it "expect to record the error as the cause of the failure" do
@@ -542,12 +543,11 @@ describe_current do
           assert_empty errors
         end
 
-        it "expect to fail the consumption while still in the user #wrap" do
+        it "expect to fail the consumption within the user #wrap and not raise in it" do
           failed_in_wrap = nil
 
           define_wrap do |block|
             block.call
-          ensure
             failed_in_wrap = pauses.size
           end
 
@@ -603,66 +603,6 @@ describe_current do
       end
     end
 
-    context "when a user #wrap raises while it handles an error from its block" do
-      before do
-        define_wrap do |block|
-          block.call
-        rescue
-          raise(StandardError, "wrap")
-        end
-      end
-
-      it "expect to fail the consumption once and report the last error with its cause" do
-        run_job(before: -> { raise(StandardError, "user code") })
-
-        assert_consumption_failed
-        assert_equal ["wrap"], errors.map { |event| event.payload[:error].message }
-        assert_equal "user code", errors.first.payload[:error].cause.message
-      end
-    end
-
-    context "when a user #wrap rescues an error from its block" do
-      before do
-        define_wrap do |block|
-          block.call
-        rescue
-          nil
-        end
-      end
-
-      it "expect to fail the consumption and report the error once" do
-        run_job(before: -> { raise(StandardError, "user code") })
-
-        assert_consumption_failed
-        assert_equal ["user code"], errors.map { |event| event.payload[:error].message }
-      end
-    end
-
-    context "when a user #wrap rescues an error from its block and yields again" do
-      before do
-        define_wrap do |block|
-          block.call
-        rescue
-          block.call
-        end
-      end
-
-      it "expect not to run the finished flow again" do
-        runs = 0
-
-        run_job(
-          before: lambda do
-            runs += 1
-            raise(StandardError) if runs == 1
-          end
-        )
-
-        assert_equal 1, runs
-        assert_consumption_failed
-        assert_equal ["consumer.wrap.error"], error_types
-      end
-    end
-
     context "when a user #wrap raises after the yield" do
       before do
         define_wrap do |block|
@@ -678,11 +618,15 @@ describe_current do
         assert_equal ["consumer.wrap.error"], error_types
       end
 
-      it "expect not to report again the error of a failed batch" do
-        run_job(before: -> { raise(StandardError) })
+      it "expect to report also the error that stopped the flow, if any" do
+        run_job(before: -> { raise(NotImplementedError) })
 
         assert_consumption_failed
-        assert_equal ["consumer.wrap.error"], error_types
+        assert_equal(
+          [NotImplementedError, StandardError],
+          errors.map { |event| event.payload[:error].class }
+        )
+        assert_equal ["consumer.wrap.error"] * 2, error_types
       end
     end
 
@@ -721,7 +665,7 @@ describe_current do
       end
     end
 
-    context "when the same consumer gets a good batch after a failed one" do
+    context "when the same consumer gets another batch after a failed one" do
       let(:next_metadata) do
         Karafka::Messages::BatchMetadata.new(
           topic: topic.name,
@@ -730,15 +674,27 @@ describe_current do
         )
       end
 
-      it "expect to consume it" do
+      before do
         run_job(before: -> { raise(StandardError) })
         pauses.clear
         coordinator.start([first_message])
         coordinator.increment(:consume)
         consumer.messages = Karafka::Messages::Messages.new([last_message], next_metadata)
+      end
+
+      it "expect to consume a good one" do
         run_job
 
         assert_consumption_succeeded
+      end
+
+      it "expect to fail also the next one that did not start" do
+        run_job(before: -> { raise(StandardError) })
+
+        assert_same true, coordinator.failure?
+        assert_equal 2, coordinator.pause_tracker.attempt
+        assert_equal 1, pauses.size
+        assert_job_released
       end
     end
 

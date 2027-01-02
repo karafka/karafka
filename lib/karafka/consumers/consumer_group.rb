@@ -38,17 +38,12 @@ module Karafka
 
         handle_wrap(action) do
           yielded = true
-
-          # A `#wrap` that rescues an error and yields again must not run a finished flow twice
-          next if @consume_stage == :after_consume
-
           yield
+        # Same as with an error in `#consume`, the DLQ dispatch needs to run within the user `#wrap`
+        # and the error must not reach it. It could abort a transaction with the dispatched message
         rescue Exception => e
           failure = e
-          # Needs to run within the user `#wrap`, because the DLQ dispatch may use its producer
           fail_consume(e)
-
-          raise
         end
 
         raise failure if failure
@@ -58,15 +53,13 @@ module Karafka
       rescue Exception => e
         fail_consume(e)
 
+        # `#wrap` itself can also raise after an error from its block
+        report_wrap_error(failure) if failure && !failure.equal?(e)
+
         # The worker reports those
         raise unless e.is_a?(StandardError)
 
-        monitor.instrument(
-          "error.occurred",
-          error: e,
-          caller: self,
-          type: "consumer.wrap.error"
-        )
+        report_wrap_error(e)
       end
 
       # @private
@@ -193,6 +186,16 @@ module Karafka
         end
 
         on_after_consume if @consume_stage == :consume
+      end
+
+      # @param error [Exception] error that stopped the wrapping flow
+      def report_wrap_error(error)
+        monitor.instrument(
+          "error.occurred",
+          error: error,
+          caller: self,
+          type: "consumer.wrap.error"
+        )
       end
 
       # Pauses processing on a given offset or consecutive offset for the current topic partition

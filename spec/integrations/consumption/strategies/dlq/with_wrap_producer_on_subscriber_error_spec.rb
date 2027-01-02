@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # When a `worker.process` subscriber keeps raising, the DLQ dispatch should use the producer that
-# the user `#wrap` provides
+# the user `#wrap` provides and the code of `#wrap` after the `yield` should run
 
 setup_karafka(allow_errors: %w[consumer.wrap.error]) do |config|
   config.max_messages = 1
@@ -19,11 +19,12 @@ class Consumer < Karafka::BaseConsumer
   def wrap(action)
     return yield unless action == :consume
 
+    DT[:defaults] << producer.id
+
     default_producer = producer
     self.producer = WRAP_PRODUCER
     yield
-  ensure
-    self.producer = default_producer if action == :consume
+    self.producer = default_producer
   end
 end
 
@@ -63,4 +64,5 @@ WRAP_PRODUCER.close
 
 assert_equal [1], DT[:consumed]
 assert_equal [WRAP_PRODUCER.id], DT[:producers]
+assert_equal [Karafka.producer.id] * 3, DT[:defaults]
 assert_equal 2, fetch_next_offset(DT.topics[0])
