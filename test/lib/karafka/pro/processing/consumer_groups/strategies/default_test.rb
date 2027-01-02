@@ -56,6 +56,7 @@ describe_current do
     let(:commit_config) { Karafka::App.config.internal.connection.proxy.commit }
     let(:original_max_attempts) { commit_config.max_attempts }
     let(:original_wait_time) { commit_config.wait_time }
+    let(:original_max_wait_time) { commit_config.generation.max_wait_time }
     let(:marking_calls) { [] }
     let(:sleep_calls) { [] }
     let(:commit_calls) { [] }
@@ -67,6 +68,7 @@ describe_current do
     before do
       original_max_attempts
       original_wait_time
+      original_max_wait_time
 
       calls = commit_calls
       producer.define_singleton_method(:transaction) do |&block|
@@ -80,6 +82,7 @@ describe_current do
     after do
       commit_config.max_attempts = original_max_attempts
       commit_config.wait_time = original_wait_time
+      commit_config.generation.max_wait_time = original_max_wait_time
     end
 
     # @param results [Array<Rdkafka::RdkafkaError, nil>] error to raise or nil for a success, one
@@ -218,6 +221,8 @@ describe_current do
         it "expect to raise once the time for the retries is used up" do
           commit_config.max_attempts = 3
           commit_config.wait_time = 20
+          commit_config.generation.max_wait_time = 20
+          consumer.stubs(:sleep).with { |time| Kernel.sleep(time) }
           mark_results(illegal_generation)
           started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC, :float_millisecond)
 
@@ -228,7 +233,8 @@ describe_current do
           time_taken = Process.clock_gettime(Process::CLOCK_MONOTONIC, :float_millisecond) - started_at
 
           assert_equal :illegal_generation, error.code
-          assert_operator marking_calls.size, :>=, 2
+          # A wait never ends early, so at most 3 of them fit within 60 ms
+          assert_includes 2..4, marking_calls.size
           assert_operator time_taken, :>=, 60
           assert_equal 5, consumer.seek_offset
         end
