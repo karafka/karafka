@@ -37,4 +37,17 @@ describe_current do
 
   it { assert_same true, job.non_blocking? }
   it { assert_operator described_class, :<, Karafka::Pro::Processing::ConsumerGroups::Jobs::Periodic }
+
+  describe "#wrap" do
+    let(:fresh_job) { described_class.new(executor) }
+    let(:coordinator) { executor.coordinator }
+
+    it "expect to release the job when user code prevented the call" do
+      coordinator.increment(:periodic)
+      executor.stubs(:wrap)
+      fresh_job.wrap { fresh_job.call }
+
+      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:periodic) }
+    end
+  end
 end
