@@ -33,7 +33,7 @@
 # topic (the broker applies max.message.bytes to the whole record batch, so a good message
 # sharing the partition could fail with the oversized one). With one schedule per flush chunk,
 # the failing chunk must not stop the later chunks of the same tick, and its retries must not
-# re-dispatch the confirmed ones (#41111 must not come back).
+# re-dispatch the confirmed ones.
 
 setup_karafka(allow_errors: %w[consumer.consume.error consumer.tick.error])
 

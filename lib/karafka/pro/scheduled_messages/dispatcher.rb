@@ -139,10 +139,12 @@ module Karafka
 
             # A message's target and its tombstone are always buffered as an adjacent pair (see
             # `#<<`). Rounding the chunk size up to even guarantees a chunk boundary can never
-            # fall between them: with an odd (or 1) `flush_batch_size` a transactional chunk
+            # fall between them. With an odd (or 1) `flush_batch_size` a transactional chunk
             # could otherwise commit a target without its tombstone, and a later chunk failing
             # would then leave that schedule non-tombstoned in Kafka, to be re-dispatched after
-            # a restart/reload.
+            # a restart/reload. The non-transactional path needs it too: `#flush_chunk` pairs
+            # each target with its tombstone via `each_slice(2)`, which only holds while chunks
+            # start on a pair boundary.
             batch_size += 1 if batch_size.odd?
 
             chunk = @buffer.shift(batch_size)
