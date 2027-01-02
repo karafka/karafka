@@ -37,6 +37,11 @@ module Karafka
       module ConsumerGroups
         # Pro executor that supports periodic jobs
         class Executor < Karafka::Processing::ConsumerGroups::Executor
+          # Runs after the non-blocking eofed job, also when it did not run `#eofed`
+          def after_eofed
+            consumer.on_after_eofed
+          end
+
           # Runs the code that should happen before periodic job is scheduled
           #
           # @note While jobs are called `Periodic`, from the consumer perspective it is "ticking".

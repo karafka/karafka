@@ -384,7 +384,7 @@ module Karafka
               # If user wants to run the eofed jobs on eof we do it. Otherwise we just allow it to
               # pass through. This allows to configure if user actually wants to have `#eofed`
               # logic or if he wants to only use fast eof work yield
-              if coordinator.topic.eofed?
+              if coordinator.topic.eofed? && !coordinator.skip_eof!
                 @executors.find_all_or_create(topic, partition, coordinator).each do |executor|
                   coordinator.increment(:eofed)
                   eofed_jobs << jobs_builder.eofed(executor)
@@ -548,8 +548,10 @@ module Karafka
           @jobs_queue.clear(@subscription_group.id)
           @scheduler.on_clear(@subscription_group.id)
           @events_poller.reset
-          @client.reset
+          # Coordinators need to be reset before the client. Non-blocking jobs may still run and they
+          # must not resume partitions of the new client
           @coordinators.reset
+          @client.reset
           @interval_runner.reset
           @executors = Processing::ConsumerGroups::ExecutorsBuffer.new(@client, @subscription_group)
         end

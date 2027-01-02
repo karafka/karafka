@@ -21,6 +21,25 @@ describe_current do
     end
   end
 
+  describe "#hold" do
+    let(:paused) { manager.fetch(topic, 1) }
+    let(:not_paused) { manager.fetch(topic, 2) }
+
+    before do
+      not_paused
+      paused.pause(1_000)
+    end
+
+    it "expect to replace only the active pauses" do
+      started_at = paused.started_at
+      manager.hold
+
+      refute_equal started_at, paused.started_at
+      assert_same true, paused.paused?
+      assert_same false, not_paused.paused?
+    end
+  end
+
   describe "#resume" do
     let(:yielded) { [] }
 

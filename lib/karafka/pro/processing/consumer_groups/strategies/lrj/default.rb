@@ -84,6 +84,34 @@ module Karafka
                 end
               end
 
+              # We also need to pause prior to `#eofed`. It does not block the listener, so new data
+              # would start `#consume` or another `#eofed` of this partition next to it
+              def handle_before_schedule_eofed
+                super
+
+                # Each virtual partition has its own eofed job but one pause is enough for all
+                return if coordinator.paused?
+
+                pause(:consecutive, MAX_PAUSE_TIME, false)
+                coordinator.start_eofed
+              end
+
+              # Runs the consumer `#eofed` method. The job is released in `#handle_after_eofed`
+              def handle_eofed
+                monitor.instrument("consumer.eof", caller: self)
+                monitor.instrument("consumer.eofed", caller: self) do
+                  eofed
+                end
+              end
+
+              # Resumes after the last eofed job, without waiting for the listener to do it, as it
+              # does it only after its current poll
+              def handle_after_eofed
+                coordinator.finish_eofed do
+                  client.resume(topic.name, partition)
+                end
+              end
+
               # We do not un-pause on revokations for LRJ
               def handle_revoked
                 coordinator.on_revoked do
@@ -109,6 +137,14 @@ module Karafka
               end
 
               private
+
+              # Resumes processing of the current topic partition
+              #
+              # @note The pause made for `#eofed` is not a user one. Resuming it would make
+              #   librdkafka report the eof again and start another `#eofed` next to the running one
+              def resume
+                super unless coordinator.eofed_pause?
+              end
 
               # Pauses the current topic partition and holds the pause tracker until the client
               # pause lands

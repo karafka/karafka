@@ -39,15 +39,41 @@ describe_current do
   it { assert_operator described_class, :<, Karafka::Processing::ConsumerGroups::Jobs::Eofed }
 
   describe "#wrap" do
-    let(:fresh_job) { described_class.new(executor) }
-    let(:coordinator) { executor.coordinator }
+    let(:steps) { [] }
+    let(:executor) do
+      stub(wrap: nil, after_eofed: nil)
+        .responds_like_instance_of(Karafka::Pro::Processing::ConsumerGroups::Executor)
+    end
 
-    it "expect to release the job when user code prevented the call" do
-      coordinator.increment(:eofed)
-      executor.stubs(:wrap)
-      fresh_job.wrap { fresh_job.call }
+    before { executor.stubs(:after_eofed).with { steps << :after_eofed } }
 
-      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:eofed) }
+    it "expect to run the wrapped code and then release the job" do
+      executor.stubs(:wrap).with { |action| steps << action }.yields
+      job.wrap { steps << :call }
+
+      assert_equal %i[eofed call after_eofed], steps
+    end
+
+    it "expect to release the job when the code was not run" do
+      job.wrap { steps << :call }
+
+      assert_equal %i[after_eofed], steps
+    end
+
+    it "expect not to release the job in the coordinator as well" do
+      coordinator = mock
+      coordinator.expects(:decrement).never
+      executor.stubs(:coordinator).returns(coordinator)
+      job.wrap { steps << :call }
+
+      assert_equal %i[after_eofed], steps
+    end
+
+    it "expect to release the job and raise when wrapping raised" do
+      executor.stubs(:wrap).raises(StandardError)
+
+      assert_raises(StandardError) { job.wrap { steps << :call } }
+      assert_equal %i[after_eofed], steps
     end
   end
 end

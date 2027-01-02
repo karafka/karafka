@@ -46,6 +46,20 @@ module Karafka
               super
               @non_blocking = true
             end
+
+            # Ends the pause made for this job outside of the user `#wrap`, as `#wrap` may fail or
+            # not yield and then `#eofed` does not run
+            def wrap(&)
+              super
+            ensure
+              executor.after_eofed
+            end
+
+            private
+
+            # Nothing to do, `#wrap` always releases this job
+            def release
+            end
           end
         end
       end

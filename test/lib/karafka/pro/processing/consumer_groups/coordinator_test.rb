@@ -69,6 +69,128 @@ describe_current do
     end
   end
 
+  describe "#start_eofed" do
+    before do
+      pause_tracker.pause
+      coordinator.manual_pause
+      coordinator.manual_seek
+      coordinator.start_eofed
+    end
+
+    it { assert_same false, coordinator.manual_pause? }
+    it { assert_same true, coordinator.manual_seek? }
+  end
+
+  describe "#eofed_pause?" do
+    it { assert_same false, coordinator.eofed_pause? }
+
+    context "when paused for #eofed" do
+      before do
+        pause_tracker.pause(50_000)
+        coordinator.start_eofed
+      end
+
+      it { assert_same true, coordinator.eofed_pause? }
+
+      it "expect not to be for any other pause" do
+        pause_tracker.pause(60_000)
+
+        assert_same false, coordinator.eofed_pause?
+      end
+
+      it "expect not to be after the pause ended" do
+        pause_tracker.resume
+
+        assert_same false, coordinator.eofed_pause?
+      end
+    end
+  end
+
+  describe "#finish_eofed" do
+    let(:yielded) { [] }
+
+    before do
+      2.times { coordinator.increment(:eofed) }
+      pause_tracker.pause(50_000)
+      coordinator.start_eofed
+    end
+
+    it "expect to end the pause only after the last job" do
+      coordinator.finish_eofed { yielded << true }
+
+      assert_empty yielded
+      assert_same true, pause_tracker.paused?
+      assert_same false, coordinator.skip_eof!
+
+      coordinator.finish_eofed { yielded << true }
+
+      assert_equal [true], yielded
+      assert_same false, pause_tracker.paused?
+    end
+
+    it "expect to keep a different pause" do
+      pause_tracker.pause(60_000)
+      2.times { coordinator.finish_eofed { yielded << true } }
+
+      assert_empty yielded
+      assert_same true, pause_tracker.paused?
+      assert_same false, coordinator.skip_eof!
+    end
+
+    it "expect to release all the jobs but keep the pause when done before the last job" do
+      coordinator.finish_eofed { yielded << true }
+      Karafka::App.stubs(:done?).returns(true)
+      coordinator.finish_eofed { yielded << true }
+
+      assert_empty yielded
+      assert_same true, pause_tracker.paused?
+      assert_same false, coordinator.skip_eof!
+      assert_raises(Karafka::Errors::InvalidCoordinatorStateError) { coordinator.decrement(:eofed) }
+    end
+  end
+
+  describe "#skip_eof!" do
+    let(:finish) do
+      coordinator.increment(:eofed)
+      pause_tracker.pause
+      coordinator.start_eofed
+      coordinator.finish_eofed { nil }
+    end
+
+    it { assert_same false, coordinator.skip_eof! }
+
+    it "expect to skip only one eof after #eofed" do
+      finish
+
+      assert_same true, coordinator.skip_eof!
+      assert_same false, coordinator.skip_eof!
+    end
+
+    it "expect not to skip any when messages came first" do
+      finish
+      coordinator.start(messages)
+
+      assert_same false, coordinator.skip_eof!
+    end
+
+    it "expect to skip when the seek was before #eofed" do
+      coordinator.seek_applied
+      finish
+
+      assert_same true, coordinator.skip_eof!
+    end
+
+    it "expect not to skip after a seek during #eofed" do
+      coordinator.increment(:eofed)
+      pause_tracker.pause
+      coordinator.start_eofed
+      coordinator.seek_applied
+      coordinator.finish_eofed { nil }
+
+      assert_same false, coordinator.skip_eof!
+    end
+  end
+
   describe "#finished?" do
     context "when no jobs are running" do
       it { assert_same true, coordinator.finished? }

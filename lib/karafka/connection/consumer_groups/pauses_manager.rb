@@ -66,6 +66,16 @@ module Karafka
           @pauses.delete(topic) if partitions.empty?
         end
 
+        # Restarts all the active pauses without an end
+        #
+        # Used when we abandon the trackers while non-blocking jobs still use them. A job that wants
+        # to end the pause it started will find a different one and will not resume the partition.
+        def hold
+          @pauses.each_value do |partitions|
+            partitions.each_value { |pause| pause.hold if pause.paused? }
+          end
+        end
+
         # Resumes processing of partitions for which pause time has ended.
         #
         # @yieldparam [Karafka::Routing::Topic] topic

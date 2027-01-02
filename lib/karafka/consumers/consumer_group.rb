@@ -202,7 +202,7 @@ module Karafka
           manual_seek: manual_seek,
           reset_offset: reset_offset
         ) do
-          client.seek(message)
+          coordinator.seek_applied if client.seek(message)
 
           # We reset the seek offset only after the seek actually succeeded. Resetting it before the
           # seek would, on a raising seek (for example an unresolvable time-based offset), leave

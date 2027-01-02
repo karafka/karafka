@@ -53,6 +53,12 @@ module Karafka
         coordinator.errors_tracker
       end
 
+      # Used by the executor to end the non-blocking eofed job
+      # @private
+      def on_after_eofed
+        handle_after_eofed
+      end
+
       # @return [Karafka::Pro::Processing::ConsumerGroups::SubscriptionGroupsCoordinator]
       #   Coordinator allowing to pause and resume polling of the given subscription group jobs
       #   queue for postponing further work.

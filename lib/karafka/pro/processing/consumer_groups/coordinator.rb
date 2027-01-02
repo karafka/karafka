@@ -49,6 +49,9 @@ module Karafka
             super
 
             @executed = []
+            @repeated_eof = false
+            @eofed_paused_at = nil
+            @seek_applied = false
             @errors_tracker = errors_tracker_class.new(topic, partition)
             @flow_mutex = Mutex.new
             # Lock for user code synchronization
@@ -82,6 +85,8 @@ module Karafka
           def start(messages)
             super
 
+            @repeated_eof = false
+
             @collapser.refresh!(messages.first.offset)
 
             @filter.apply!(messages)
@@ -101,6 +106,56 @@ module Karafka
             @virtual_offset_manager.clear if topic.virtual_partitions? && !collapsed?
 
             @last_message = messages.last
+          end
+
+          # Starts the coordination of `#eofed` on a partition that was just paused for it
+          def start_eofed
+            @eofed_paused_at = pause_tracker.started_at
+            @seek_applied = false
+            # A manual pause from before would be taken for an active one because of our pause
+            @manual_pause = false
+          end
+
+          # @return [Boolean] is the active pause the one made for `#eofed`
+          # @note Runs on each `#resume`, so it does not use `#paused?`, which locks. There is no
+          #   start time without an active pause
+          def eofed_pause?
+            !@eofed_paused_at.nil? && pause_tracker.started_at == @eofed_paused_at
+          end
+
+          # Releases one eofed job and after the last one ends the pause that was made for them
+          #
+          # @note Any other pause stays. User can pause in `#eofed` and when this pause ends before
+          #   `#eofed` does, `#consume` can start next to it and pause as well
+          # @note Needs to run also when `#eofed` did not, as otherwise the pause would never end
+          def finish_eofed
+            return unless decrement(:eofed).zero?
+            # The listener may still be in its last poll. Resuming now would let it fetch new data
+            # and start `#consume` after the stop or quiet request
+            return if Karafka::App.done?
+
+            pause_tracker.resume_started_at(@eofed_paused_at) do
+              # librdkafka reports the eof again after each resume, also without any new data.
+              # Running `#eofed` for it would pause and resume again and this would never end.
+              @repeated_eof = !@seek_applied
+
+              yield
+            end
+          end
+
+          # Marks, that a seek moved the position, so the next eof will not be a repeated one
+          def seek_applied
+            @seek_applied = true
+          end
+
+          # @return [Boolean] true if the eof that was just received only repeats the previous one
+          # @note It is true only once, as any later eof is a new one
+          def skip_eof!
+            return false unless @repeated_eof
+
+            @repeated_eof = false
+
+            true
           end
 
           # Sets the consumer failure status and additionally starts the collapse until
